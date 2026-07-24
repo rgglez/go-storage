@@ -34,6 +34,27 @@ func main() {
 - See more examples in [go-storage-example](https://github.com/rgglez/go-storage-example).
 - Read [more docs](https://beyondstorage.io/docs/go-storage/services/oss) about go-service-oss. 
 
+## Presigned PUT URLs
+
+OSS signs `Content-Type` and `Content-MD5` into the URL itself, so the uploading
+client must send back **exactly** the headers that were signed — no more, no less.
+Mismatch means `SignatureDoesNotMatch`.
+
+`QuerySignHTTPWrite` returns those headers on the request it hands you, so pass
+them along to whoever performs the upload:
+
+```go
+req, err := store.QuerySignHTTPWrite("hello.png", size, time.Hour,
+	pairs.WithContentType("image/png"))
+// req.URL           -> the presigned URL
+// req.Header         -> {"Content-Type": "image/png"}, the client must replay it
+```
+
+Without `pairs.WithContentType`, the URL is signed with an empty content type and
+the client must not send a `Content-Type` header at all. Watch out for clients
+that add one on their own: browsers do it for `fetch(url, {method: "PUT", body: blob})`,
+and so does axios.
+
 
 ## License
 
