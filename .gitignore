@@ -26,3 +26,5 @@ coverage.*
 
 # Patch files
 *.patch
+
+.claude/

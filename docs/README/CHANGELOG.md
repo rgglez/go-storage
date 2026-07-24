@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## 2026-07-23
+
+### Added
+
+- `services/oss`: `QuerySignHTTPWrite` now accepts the `content_type` and `content_md5` pairs. The returned `*http.Request` carries these headers, and the client uploading to the signed URL must replay them verbatim.
+
+### Fixed
+
+- `services/oss`: presigned PUT URLs failed with `SignatureDoesNotMatch` whenever the client sent a `Content-Type` header (browsers add one automatically for `fetch` with a `Blob` body), because the OSS v1 signature includes `Content-Type` in the string to sign while `QuerySignHTTPWrite` always signed it as empty. Sign with `content_type` to fix; when the pair is omitted the client must not send the header at all.
+
 ## 2026-05-01
 
 ### Added

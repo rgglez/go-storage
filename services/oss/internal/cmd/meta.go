@@ -125,6 +125,10 @@ var Metadata = def.Metadata{
 			def.PairMultipartID,
 			def.PairObjectMode,
 		},
+		QuerySignHTTPWrite: []def.Pair{
+			def.PairContentMD5,
+			def.PairContentType,
+		},
 	},
 }
 

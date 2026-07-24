@@ -700,13 +700,31 @@ func (s *Storage) querySignHTTPRead(ctx context.Context, path string, expire tim
 
 func (s *Storage) querySignHTTPWrite(ctx context.Context, path string, size int64, expire time.Duration, opt pairStorageQuerySignHTTPWrite) (req *http.Request, err error) {
 	rp := s.getAbsPath(path)
-	signedURL, err := s.bucket.SignURL(rp, oss.HTTPPut, int64(expire.Seconds()))
+
+	options := make([]oss.Option, 0, 2)
+	if opt.HasContentMd5 {
+		options = append(options, oss.ContentMD5(opt.ContentMd5))
+	}
+	if opt.HasContentType {
+		options = append(options, oss.ContentType(opt.ContentType))
+	}
+
+	signedURL, err := s.bucket.SignURL(rp, oss.HTTPPut, int64(expire.Seconds()), options...)
 	if err != nil {
 		return
 	}
 	req, err = http.NewRequest("PUT", signedURL, nil)
 	if err != nil {
 		return
+	}
+	// OSS v1 signatures include Content-MD5 and Content-Type in the string to
+	// sign, so the client must replay these headers verbatim, and must not send
+	// them at all when they were not signed.
+	if opt.HasContentMd5 {
+		req.Header.Set("Content-MD5", opt.ContentMd5)
+	}
+	if opt.HasContentType {
+		req.Header.Set("Content-Type", opt.ContentType)
 	}
 	req.ContentLength = size
 	return

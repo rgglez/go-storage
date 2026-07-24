@@ -1026,6 +1026,10 @@ return
 }
 return s.querySignHTTPRead(ctx,strings.ReplaceAll(path, "\\", "/"),expire,opt)}
 type pairStorageQuerySignHTTPWrite struct{pairs []types.Pair
+HasContentMd5 bool
+ContentMd5 string
+HasContentType bool
+ContentType string
 }
 func (s *Storage)parsePairStorageQuerySignHTTPWrite(opts []types.Pair)( pairStorageQuerySignHTTPWrite, error){
 result :=
@@ -1034,6 +1038,18 @@ pairStorageQuerySignHTTPWrite{pairs:opts}
 
 for _, v := range opts{
 switch v.Key{
+case "content_md5":
+if result.HasContentMd5{
+continue
+}
+result.HasContentMd5 = true
+result.ContentMd5 = v.Value.(string)
+case "content_type":
+if result.HasContentType{
+continue
+}
+result.HasContentType = true
+result.ContentType = v.Value.(string)
 default:
 return pairStorageQuerySignHTTPWrite{}, services.PairUnsupportedError{Pair:v}
 }
