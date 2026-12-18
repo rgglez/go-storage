@@ -25,11 +25,9 @@ import (
 //
 // We will generate a Factory struct which implement this interface for each service.
 type Factory interface {
-	// FromString fill factory with data parsed from connection string.
-	//
-	// The connection string will be parsed by the following format:
-	//
-	//     s3://<credential>@<endpoint>/<name>/<work_dir>?force_path_style
+	// FromString receives the body after the type:// separator.
+	// Generated factories accept [name][/work_dir][?key=value&...].
+	// See docs/README/CONNECTION.md for legacy endpoint syntax.
 	FromString(conn string) (err error)
 	// FromMap applies the supplied factory settings. Generated factories
 	// accept exact option names and Go types. Invalid input leaves the
@@ -123,7 +121,7 @@ func NewFactory(ty string, ps ...types.Pair) (Factory, error) {
 func NewFactoryFromString(conn string, ps ...types.Pair) (Factory, error) {
 	ty, value, err := parseConn(conn)
 	if err != nil {
-		return nil, InitError{Op: "parse_conn", Type: ty, Err: err, Pairs: ps}
+		return nil, InitError{Op: "parse_conn", Type: ty, Err: err}
 	}
 
 	f, err := lookupFactory(ty)
@@ -132,6 +130,9 @@ func NewFactoryFromString(conn string, ps ...types.Pair) (Factory, error) {
 	}
 
 	err = f.FromString(value)
+	if errors.Is(err, ErrConnectionStringInvalid) {
+		return nil, InitError{Op: "parse_conn", Type: ty, Err: err}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +225,7 @@ func NewServicerFromString(conn string, ps ...types.Pair) (types.Servicer, error
 	// If the factory is not found, we will try to use the compilable logic.
 	ty, psc, err := parseConnectionString(conn)
 	if err != nil {
-		return nil, InitError{Op: "new_servicer", Type: ty, Err: err, Pairs: ps}
+		return nil, InitError{Op: "new_servicer", Type: ty, Err: err}
 	}
 	// Append ps after connection string to keep pairs order.
 	psc = append(psc, ps...)
@@ -263,7 +264,7 @@ func NewStoragerFromString(conn string, ps ...types.Pair) (types.Storager, error
 	// If the factory is not found, we will try to use the compilable logic.
 	ty, psc, err := parseConnectionString(conn)
 	if err != nil {
-		return nil, InitError{Op: "new_storager", Type: ty, Err: err, Pairs: ps}
+		return nil, InitError{Op: "new_storager", Type: ty, Err: err}
 	}
 	// Append ps after connection string to keep pairs order.
 	psc = append(psc, ps...)
@@ -272,8 +273,16 @@ func NewStoragerFromString(conn string, ps ...types.Pair) (types.Storager, error
 
 func parseConn(conn string) (ty, value string, err error) {
 	ty, value, ok := strings.Cut(conn, "://")
-	if !ok || ty == "" || strings.ContainsAny(ty, ":/?") {
-		return "", "", NewErrorCode("connection string is invalid")
+	if !ok || ty == "" {
+		return "", "", ErrConnectionStringInvalid
+	}
+	for i, c := range ty {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+			continue
+		}
+		if i == 0 || !(c >= '0' && c <= '9' || strings.ContainsRune("+.-_", c)) {
+			return "", "", ErrConnectionStringInvalid
+		}
 	}
 	return ty, value, nil
 }

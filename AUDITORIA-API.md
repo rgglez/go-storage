@@ -251,7 +251,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 
 - [x] **F2.1** Aislar las instancias de `Factory` y probar llamadas sucesivas y concurrentes.
 - [x] **F2.2** Implementar `FromMap`, validar tipos y claves y completar `NewServicerFromMap` y `NewStoragerFromMap`.
-- [ ] **F2.3** Corregir `parseConn` y la interpretación de las cadenas en el generador. Probar cadenas documentadas, heredadas, ambiguas e incompletas.
+- [x] **F2.3** Corregir `parseConn` y la interpretación de las cadenas en el generador. Probar cadenas documentadas, heredadas, ambiguas e incompletas.
 - [ ] **F2.4** Conectar las opciones predeterminadas de servicio y almacenamiento con las operaciones. Verificar la precedencia y las solicitudes resultantes.
 - [ ] **F2.5** Corregir iteradores con estado nulo, páginas vacías y reanudación. Especificar qué devuelve el token cuando el proveedor no admite reanudación.
 - [ ] **F2.6** Corregir `Features()` en los cuatro constructores de la sección 7.1. Normalizar los errores de capacidades ausentes y reemplazar los cinco fallos de inicialización de la sección 5.1 por errores controlados.
@@ -510,3 +510,15 @@ El [generador](definitions/gen_service.go) usa las opciones normalizadas de cada
 Las 27 fábricas pasaron las comprobaciones sin red de mapa vacío, asignación de `work_dir`, precedencia, aislamiento, clave desconocida y tipo incorrecto. Se comprobaron además los tipos específicos de Kodo y QingStor, ambos constructores de S3 sin solicitudes a AWS y una escritura en el directorio configurado mediante mapa en FS. La segunda generación de los 27 módulos, el ejemplo y la fábrica de referencia produjo archivos idénticos. La matriz de operaciones permaneció sin cambios. Véanse las [pruebas y limitaciones](ENTORNO-PRUEBAS.md#2026-12-18--f22--pruebas-de-configuración-mediante-mapas).
 
 **Siguiente paso.** Retomar F2.3 con el caso S3 de la sección 4.3 en `definitions/gen_service.go`, las pruebas de `definitions/tests` y la gramática de `docs/README/CONNECTION.md`. La asignación de opciones predeterminadas a la fábrica queda cubierta por F2.2. Su aplicación a las solicitudes corresponde a F2.4.
+
+### 2026-12-18 · F2.3 · Cadenas de conexión
+
+**Completada** en `maintenance/api-audit` sobre `bef23d6`. Antes del cambio, la [prueba de S3](services/s3/factory_test.go) reprodujo el caso de la sección 4.3. La [fábrica de referencia](definitions/tests/connstr_test.go) también produjo un `panic` con `bucket?endpoint=https://example.com:9000&credential=a+b%26c=d/e?f` al usar sobre la ruta un índice calculado con la consulta incluida.
+
+[parseConn](services/factory.go) valida el esquema y el separador. El [generador](definitions/gen_service.go) deriva los tipos aceptados de las opciones de cada fábrica. El [analizador común](services/connection.go) separa primero la consulta y conserva la ruta específica de TAR. El ejemplo de S3 produce `Name = "my-bucket"`, `WorkDir = "/data/"` y un endpoint vacío. Las opciones de la consulta prevalecen sobre la ruta y los pares explícitos se aplican al final.
+
+**Compatibilidad.** En proveedores con contenedor, un primer componente sin `@` ni `:` se interpreta como nombre, aunque contenga puntos. Para migrar un host ambiguo hay que pasarlo mediante `?endpoint=...`. Se admiten las variantes heredadas con credencial y endpoint, protocolo o puerto. Se documentaron las [reglas y ejemplos de migración](docs/README/CONNECTION.md#names-paths-and-legacy-endpoints). Las opciones desconocidas o mal formadas devuelven un error compatible con `ErrConnectionStringInvalid`. Las pruebas cubren también la precedencia, los valores booleanos falsos y la ausencia de valores sensibles en los errores de análisis.
+
+Las 27 fábricas pasaron las pruebas de cadenas y mapas. La segunda generación produjo archivos idénticos y la matriz de operaciones se mantuvo sin cambios. Véanse los [resultados y las limitaciones](ENTORNO-PRUEBAS.md#2026-12-18--f23--pruebas-de-cadenas-de-conexión).
+
+**Siguiente paso.** En F2.4, reproducir con una operación de escritura el caso de la sección 4.4. Revisar cómo [el generador](definitions/gen_service.go) y los constructores de servicio y almacenamiento inicializan `defaultPairs` y comprobar la precedencia de las opciones de la operación.

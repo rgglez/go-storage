@@ -578,18 +578,22 @@ Provider-specific checks such as credential parsing run during initialization.
 ### 8.3 Connection String Format
 
 ```
-<type>://<name>/<work_dir>?<key>=<value>&<key>=<value>
+<type>://[<name>][<work_dir>][?key=value&...]
 ```
 
 Examples:
 ```
-s3://my-bucket/data/2024?force_path_style=true&storage_class=STANDARD_IA
+s3://my-bucket/data/2024?force_path_style=true&default_storage_class=STANDARD_IA
 gcs://my-bucket/backups
 fs:///tmp/storage
 azblob://container/path?endpoint=https://account.blob.core.windows.net
 ```
 
-Query string values are automatically coerced to the declared type of the pair (string, bool, int64, []byte, etc.).
+The generator derives each factory's query schema from its options.
+`services.ParseFactoryString` separates the path from the query and converts
+values to the declared types. Explicit pairs take precedence. See the
+[connection string guide](CONNECTION.md#names-paths-and-legacy-endpoints)
+for the treatment of ambiguous names and legacy endpoints.
 
 ---
 

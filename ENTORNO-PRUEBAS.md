@@ -682,3 +682,32 @@ for modulo in kodo qingstor; do
 done
 (cd services/oss && go test -mod=readonly -race -count=1 -json -run '^TestQuerySign' .)
 ```
+
+### 2026-12-18 · F2.3 · Pruebas de cadenas de conexión
+
+Se trabajó sobre `bef23d6` en `maintenance/api-audit`, con Go 1.27.5 en Linux amd64 y `GOPROXY=off`. Se usó la caché de módulos existente, sin instalaciones, cuentas ni servidores externos. Compilaron por separado los 27 proveedores y el ejemplo. Se verificó por SHA-256 que dos generaciones consecutivas produjeron los mismos 29 archivos, incluida la fábrica de referencia. La matriz regenerada coincidió con `docs/README/API-MATRIX.csv`.
+
+| Grupo con detector de carreras | Pasaron | Fallaron | Omitidas |
+|---|---:|---:|---:|
+| Núcleo, generador y auditoría | 174 | 0 | 5 |
+| FS con integración local | 157 | 0 | 0 |
+| Memory y TAR | 56 | 0 | 0 |
+| S3 local | 8 | 0 | 0 |
+| OSS, Kodo y QingStor | 6 | 0 | 0 |
+| **Total de pruebas y subpruebas** | **401** | **0** | **5** |
+
+Pasaron las pruebas de `FromString` y `FromMap` en los 27 proveedores. Las omisiones se limitan a la apertura de almacenamiento en Azure Files, FTP, HDFS, IPFS y Storj. Se comprobaron los dos constructores de S3 con datos ficticios, la configuración de OSS, una escritura en un directorio temporal de FS y el acceso a un archivo TAR local.
+
+Además, se extrajeron 31 cadenas de las fichas de los 22 proveedores con implementación. Todas fueron aceptadas por `NewFactoryFromString` en el módulo correspondiente. Esta comprobación cubre el análisis de las cadenas. La autenticación y las operaciones remotas quedan fuera de su alcance. Las cinco fichas restantes describen interfaces previstas para proveedores aún sin implementar.
+
+Para reproducir las pruebas se usaron los comandos de F2.2 para la raíz, FS, Memory, TAR y S3. Se ampliaron los filtros de las demás pruebas y se ejecutó una prueba de entradas generadas automáticamente, con 1 438 630 ejecuciones en 15 segundos sin fallos.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+for modulo in kodo qingstor; do
+  (cd "services/$modulo" && go test -mod=readonly -race -count=1 -json -run '^TestFactory' .)
+done
+(cd services/oss && go test -mod=readonly -race -count=1 -json -run '^Test(QuerySign|FactoryString)' .)
+go test -mod=readonly -run '^$' -parallel=4 -fuzz '^FuzzConnectionString$' -fuzztime=15s ./services
+go vet -mod=readonly ./services ./definitions ./definitions/tests ./internal/cmd/audit
+```

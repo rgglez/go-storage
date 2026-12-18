@@ -18,3 +18,10 @@ func TestFactoryMapHTTPClientOptions(t *testing.T) {
 		t.Fatal("unexpected map conversion")
 	}
 }
+
+func TestFactoryStringHTTPClientOptions(t *testing.T) {
+	f := Factory{}
+	if err := f.FromString("bucket?http_client_options=value"); !errors.Is(err, services.ErrConnectionStringInvalid) {
+		t.Fatal("expected rejection of pointer option in connection string")
+	}
+}

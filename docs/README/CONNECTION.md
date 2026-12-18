@@ -41,7 +41,7 @@ import _ "github.com/rgglez/go-storage/services/s3/v3"
 ## Connection string format
 
 ```
-<type>://<name><work_dir>[?key=value&...]
+<type>://[<name>][<work_dir>][?key=value&...]
 ```
 
 | Component | Required | Description |
@@ -51,7 +51,60 @@ import _ "github.com/rgglez/go-storage/services/s3/v3"
 | `work_dir` | No | Path prefix inside the container. Must start with `/`. |
 | `?key=value` | No | Additional pairs encoded as URL query parameters. |
 
+Pass the whole string to the functions in `services`. When calling
+`Factory.FromString` directly, pass only the part after `://`. The service
+type starts with an ASCII letter. Subsequent characters can also include
+digits and `+`, `.`, `-` or `_`. An empty body such as `memory://` is valid.
+The provider checks required settings when it opens the service or storage.
+
+### Names, paths and legacy endpoints
+
+For a factory with a container name, the first component identifies that
+container. Dots in a name have no special meaning. A leading slash starts a
+path with no container. The parser preserves the slashes in the path and
+splits off the query before looking for path separators. TAR uses its own
+[archive path rules](services/tar.md#connection-string).
+
+| Connection | Name | Work directory | Endpoint |
+|---|---|---|---|
+| `s3://my-bucket/data/` | `my-bucket` | `/data/` | unset |
+| `s3://archive.example.com/bucket/` | `archive.example.com` | `/bucket/` | unset |
+| `s3://bucket/?endpoint=https://archive.example.com` | `bucket` | `/` | `https://archive.example.com` |
+| `s3://http:localhost:9000/bucket/data/` | `bucket` | `/data/` | `http:localhost:9000` |
+| `s3://hmac:AK:SK@https://host/bucket/data/` | `bucket` | `/data/` | `https://host` |
+| `fs:///tmp/myapp` | unset | `/tmp/myapp` | unset |
+
+A bare host is ambiguous. To migrate an old connection such as
+`s3://archive.example.com/bucket/`, move the host to the `endpoint` query
+option as shown above. For factories with a name, `:` or `@` in the first
+component selects the legacy syntax. An endpoint-capable provider accepts
+`[credential@]endpoint/name/path`, including `host:port` and protocol-prefixed
+endpoints. Providers without an endpoint can use a credential prefix if
+they support credentials. Use `?name=...` for a literal name containing a
+reserved marker. Endpoint protocols and credentials must be supported by
+the provider.
+
+Providers without a name use the entire absolute path as the work directory.
+If they support an endpoint or credential, a nonempty first component
+retains its legacy service meaning. For local files use `fs:///tmp/myapp`.
+
+### Query options and precedence
+
+Generated factories apply path settings first, then query options from left
+to right, followed by explicit pairs in call order. The last assignment wins.
+A bare boolean flag means `true`. Use `flag=false` to disable it. Other
+options require `=`. An empty string can be supplied as `key=`.
+
+Query values can include `/`, `?`, `=` and literal `+`. Use `%26` for an
+ampersand, `%25` for a percent sign and `%20` for a space. Only query values
+are percent-decoded. Invalid escapes, unknown options and invalid values
+return an error before any changes are applied to the factory. Each factory
+accepts only its declared options. Pass complex values such as client
+configuration pointers via pairs or a [map](ARCHITECTURE.md#map-options-and-precedence).
+
 ### Supported parameter types in query strings
+
+These examples illustrate the supported conversions across schemas. Availability depends on the provider.
 
 | Go type | Example |
 |---------|---------|
@@ -255,7 +308,7 @@ import (
     "github.com/rgglez/go-storage/v5/services"
 )
 
-store, err := services.NewStoragerFromString("s3://my-bucket/?...")
+store, err := services.NewStoragerFromString("s3://my-bucket/?force_path_style=invalid")
 if err != nil {
     var initErr services.InitError
     if errors.As(err, &initErr) {
@@ -275,7 +328,7 @@ Common errors:
 | Error | Cause |
 |-------|-------|
 | `ErrServiceNotRegistered` | The service package was not imported (missing blank import). |
-| `ErrConnectionStringInvalid` | The connection string does not follow the `type://…` format. |
+| `ErrConnectionStringInvalid` | The scheme, legacy prefix or a query option is invalid. Check with `errors.Is`. |
 | Service-specific init error | A required pair (`credential`, `location`, `endpoint`, …) is missing. |
 
 ---

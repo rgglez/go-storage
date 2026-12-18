@@ -55,7 +55,7 @@ func probe(dir string) (map[string]observation, error) {
 		return nil, err
 	}
 	result := map[string]observation{}
-	for _, kind := range []string{"Factory", "Service", "Storage"} {
+	for _, kind := range []string{"Factory", "FromString", "Service", "Storage"} {
 		var o observation
 		if err := json.Unmarshal(values[kind], &o.status); err != nil {
 			if err := json.Unmarshal(values[kind], &o.features); err != nil {

@@ -317,101 +317,25 @@ func (gs *genService) generateFactory() {
 		st.AddField(templateutils.ToPascal(v.Name), v.Type.FullName(gs.data.Name))
 	}
 
-	pm := make(map[string]bool)
-	for _, v := range fd {
-		pm[v.Name] = true
+	// Derive the query schema from the same options used by FromMap.
+	var schema strings.Builder
+	for _, v := range SortPairs(fd) {
+		fmt.Fprintf(&schema, "%q: %q,\n", v.Name, v.Type.FullName(gs.data.Name))
 	}
-
-	fromString := f.NewFunction("FromString").
+	parsePath := "nil"
+	if gs.implemented[NamespaceFactory]["parse_storage_path"] {
+		parsePath = "f.parseStoragePath"
+	}
+	f.NewFunction("FromString").
 		WithReceiver("f", "*Factory").
 		AddParameter("conn", "string").
-		AddResult("err", "error")
-	fromString.AddBody(
-		gg.S(`	slash := strings.IndexByte(conn, '/')
-	question := strings.IndexByte(conn, '?')
-
-	var partService, partStorage, partParams string
-
-	if question != -1 {
-		if len(conn) > question {
-			partParams = conn[question+1:]
-		}
-		conn = conn[:question]
-	}
-
-	if slash != -1 {
-		partService = conn[:slash]
-		partStorage = conn[slash:]
-	} else {
-		partService = conn
-	}
-`))
-	parseService := gg.If(`partService != ""`)
-	if pm["credential"] && pm["endpoint"] {
-		parseService.AddBody(
-			gg.S(`at := strings.IndexByte(partService, '@')
-		if at == -1 {
-			f.Endpoint = partService
-		} else {
-			xs := strings.SplitN(partService, "@", 2)
-			f.Credential, f.Endpoint = xs[0], xs[1]
-		}`))
-	} else if pm["credential"] {
-		parseService.AddBody(gg.S("f.Credential = partService"))
-	} else if pm["endpoint"] {
-		parseService.AddBody(gg.S("f.Endpoint = partService"))
-	}
-	fromString.AddBody(parseService)
-
-	parseStorage := gg.If(`partStorage != ""`)
-	// WorkDir is required.
-	if gs.implemented[NamespaceFactory]["parse_storage_path"] {
-		parseStorage.AddBody(gg.S("f.parseStoragePath(partStorage)"))
-	} else if pm["name"] {
-		parseStorage.AddBody(gg.S(`slash := strings.IndexByte(partStorage[1:], '/')
-		if slash == -1 {
-			f.Name = partStorage[1:]
-		} else {
-			f.Name, f.WorkDir = partStorage[1:slash+1], partStorage[slash+1:]
-		}
-`))
-	} else {
-		parseStorage.AddBody(gg.S("f.WorkDir = partStorage"))
-	}
-	fromString.AddBody(parseStorage)
-
-	parseParams := gg.If(`partParams != ""`)
-	parseParams.AddBody(
-		gg.S(`xs := strings.Split(partParams, "&")`),
-		gg.For("_, v := range xs").AddBody(
-			gg.S(`var key, value string
-			vs := strings.SplitN(v, "=", 2)
-			key = vs[0]
-			if len(vs) > 1 {
-				value = vs[1]
-			}`),
-			gg.Embed(func() gg.Node {
-				s := gg.Switch("key")
-
-				for _, v := range SortPairs(fd) {
-					nameP := templateutils.ToPascal(v.Name)
-
-					ca := s.NewCase(gg.Lit(v.Name))
-					switch v.Type.Name {
-					case "bool":
-						ca.AddBody(gg.S("f.%s = true", nameP))
-					case "string":
-						ca.AddBody(gg.S("f.%s = value", nameP))
-					}
-				}
-				return s
-			}),
-		),
-	)
-
-	fromString.AddBody(parseParams)
-
-	fromString.AddBody(gg.Return("nil"))
+		AddResult("err", "error").
+		AddBody(gg.S(`ps, err := services.ParseFactoryString(conn, map[string]string{
+%s}, %s)
+if err != nil {
+	return err
+}
+return f.WithPairs(ps...)`, schema.String(), parsePath))
 
 	// Both entry points use the same normalized list of factory options.
 	// Existing pair callers can pass unrelated options. Maps are strict.

@@ -132,75 +132,21 @@ type Factory struct {
 }
 
 func (f *Factory) FromString(conn string) (err error) {
-	slash := strings.IndexByte(conn, '/')
-	question := strings.IndexByte(conn, '?')
-
-	var partService, partStorage, partParams string
-
-	if question != -1 {
-		if len(conn) > question {
-			partParams = conn[question+1:]
-		}
-		conn = conn[:question]
+	ps, err := services.ParseFactoryString(conn, map[string]string{
+		"credential":           "string",
+		"disable_uri_cleaning": "bool",
+		"enable_virtual_dir":   "bool",
+		"enable_virtual_link":  "bool",
+		"endpoint":             "string",
+		"http_client_options":  "*httpclient.Options",
+		"location":             "string",
+		"name":                 "string",
+		"work_dir":             "string",
+	}, nil)
+	if err != nil {
+		return err
 	}
-
-	if slash != -1 {
-		partService = conn[:slash]
-		partStorage = conn[slash:]
-	} else {
-		partService = conn
-	}
-
-	if partService != "" {
-		at := strings.IndexByte(partService, '@')
-		if at == -1 {
-			f.Endpoint = partService
-		} else {
-			xs := strings.SplitN(partService, "@", 2)
-			f.Credential, f.Endpoint = xs[0], xs[1]
-		}
-	}
-	if partStorage != "" {
-		slash := strings.IndexByte(partStorage[1:], '/')
-		if slash == -1 {
-			f.Name = partStorage[1:]
-		} else {
-			f.Name, f.WorkDir = partStorage[1:slash+1], partStorage[slash+1:]
-		}
-
-	}
-	if partParams != "" {
-		xs := strings.Split(partParams, "&")
-		for _, v := range xs {
-			var key, value string
-			vs := strings.SplitN(v, "=", 2)
-			key = vs[0]
-			if len(vs) > 1 {
-				value = vs[1]
-			}
-			switch key {
-			case "credential":
-				f.Credential = value
-			case "disable_uri_cleaning":
-				f.DisableURICleaning = true
-			case "enable_virtual_dir":
-				f.EnableVirtualDir = true
-			case "enable_virtual_link":
-				f.EnableVirtualLink = true
-			case "endpoint":
-				f.Endpoint = value
-			case "http_client_options":
-
-			case "location":
-				f.Location = value
-			case "name":
-				f.Name = value
-			case "work_dir":
-				f.WorkDir = value
-			}
-		}
-	}
-	return nil
+	return f.WithPairs(ps...)
 }
 func (f *Factory) setOption(key string, value interface{}, strict bool) error {
 	var ok bool

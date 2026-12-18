@@ -23,7 +23,7 @@ import (
 srv, sto, err := kodo.New(
     ps.WithCredential("hmac:<access_key>:<secret_key>"),
     ps.WithName("<bucket_name>"),
-    ps.WithLocation("<zone>"),     // e.g. "z0" (East China), "z1" (North China)
+    ps.WithEndpoint("https://cdn.example.com"),
     ps.WithWorkDir("/optional/prefix/"),
 )
 
@@ -31,7 +31,7 @@ srv, sto, err := kodo.New(
 sto, err := kodo.NewStorager(
     ps.WithCredential("hmac:<access_key>:<secret_key>"),
     ps.WithName("<bucket_name>"),
-    ps.WithLocation("z0"),
+    ps.WithEndpoint("https://cdn.example.com"),
 )
 ```
 
@@ -44,7 +44,7 @@ import (
 )
 
 store, err := services.NewStoragerFromString(
-    "kodo://my-bucket/data/?credential=hmac:ACCESS_KEY:SECRET_KEY&location=z0",
+    "kodo://my-bucket/data/?credential=hmac:ACCESS_KEY:SECRET_KEY&endpoint=https://cdn.example.com",
 )
 ```
 
@@ -54,7 +54,7 @@ store, err := services.NewStoragerFromString(
 | name | `my-bucket` | Bucket name — placed right after `://` |
 | work_dir | `/data/` | Optional key prefix |
 | `credential` | `hmac:AK:SK` | Qiniu access key and secret key |
-| `location` | `z0` | Required zone (`z0` East China, `z1` North China, `z2` South China, `na0` North America, `as0` Southeast Asia) |
+| `endpoint` | `https://cdn.example.com` | Replace with the domain configured for the bucket. |
 
 ## Configuration
 
@@ -62,7 +62,7 @@ store, err := services.NewStoragerFromString(
 |------|------|----------|-------------|
 | `credential` | string | Yes | Authentication. Format: `hmac:<access_key>:<secret_key>` |
 | `name` | string | Yes | Bucket name |
-| `location` | string | Yes | Zone/region (e.g. `z0`, `z1`, `z2`, `na0`, `as0`) |
+| `endpoint` | string | Yes for storage | HTTP or HTTPS domain for the bucket |
 | `work_dir` | string | No | Working directory (key prefix). Defaults to `/` |
 
 ## Supported Interfaces

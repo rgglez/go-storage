@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 
 	backend "PROVIDER"
 	"github.com/rgglez/go-storage/v5/pairs"
@@ -67,6 +68,36 @@ func checkFactoryMap() string {
 	return "ok"
 }
 
+// Compare the generated parser with the same configuration supplied as pairs.
+// No constructor or backend access is needed, even for remote providers.
+func checkFactoryString() string {
+	body := "/data/"
+	opts := []types.Pair{pairs.WithWorkDir(body)}
+	if backend.Type == "tar" {
+		body = "/tmp/example.tar/data/"
+		opts = []types.Pair{pairs.WithName("/tmp/example.tar"), pairs.WithWorkDir("data/")}
+	} else if _, named := reflect.TypeOf(backend.Factory{}).FieldByName("Name"); named {
+		body = "audit.bucket" + body
+		opts = append(opts, pairs.WithName("audit.bucket"))
+	}
+	want, err := services.NewFactory(backend.Type, opts...)
+	if err != nil {
+		return "invalid fixture"
+	}
+	got, err := services.NewFactoryFromString(backend.Type + "://" + body)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		return "path parsed incorrectly"
+	}
+	got, err = services.NewFactoryFromString(backend.Type+"://?work_dir=/from-query/", pairs.WithWorkDir("/override/"))
+	if err != nil || got.(*backend.Factory).WorkDir != "/override/" {
+		return "query or override error"
+	}
+	if _, err := services.NewFactoryFromString(backend.Type + ":"); !errors.Is(err, services.ErrConnectionStringInvalid) {
+		return "invalid separator accepted"
+	}
+	return "ok"
+}
+
 func main() {
 	credential := "hmac:audit:dGVzdA=="
 	endpoint := "http:127.0.0.1:1"
@@ -85,7 +116,7 @@ func main() {
 	if backend.Type == "fs" {
 		opts = append(opts, pairs.WithWorkDir(os.Args[1]))
 	}
-	result := map[string]interface{}{"Factory": checkFactoryMap()}
+	result := map[string]interface{}{"Factory": checkFactoryMap(), "FromString": checkFactoryString()}
 	for _, kind := range []string{"Service", "Storage"} {
 		result[kind] = inspect(kind, opts)
 	}

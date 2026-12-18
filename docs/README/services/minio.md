@@ -50,7 +50,7 @@ store, err := services.NewStoragerFromString(
 
 // Remote MinIO with TLS
 store, err := services.NewStoragerFromString(
-    "minio://my-bucket/?credential=hmac:ACCESS_KEY:SECRET_KEY&endpoint=https:minio.example.com:9000&location=us-east-1",
+    "minio://my-bucket/?credential=hmac:ACCESS_KEY:SECRET_KEY&endpoint=https:minio.example.com:9000",
 )
 ```
 
@@ -61,7 +61,6 @@ store, err := services.NewStoragerFromString(
 | work_dir | `/data/` | Optional key prefix |
 | `credential` | `hmac:AK:SK` | MinIO access key and secret key |
 | `endpoint` | `http:localhost:9000` | MinIO server address |
-| `location` | `us-east-1` | Optional region; defaults to `us-east-1` |
 
 ## Configuration
 
@@ -70,7 +69,6 @@ store, err := services.NewStoragerFromString(
 | `credential` | string | Yes | Authentication. Format: `hmac:<access_key>:<secret_key>` |
 | `endpoint` | string | Yes | MinIO server address. Format: `http:<host>:<port>` or `https:<host>:<port>` |
 | `name` | string | Yes | Bucket name |
-| `location` | string | No | Region/location (e.g. `us-east-1`). Defaults to `us-east-1` |
 | `work_dir` | string | No | Working directory (key prefix). Defaults to `/` |
 
 ## Supported Interfaces

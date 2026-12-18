@@ -52,3 +52,17 @@ func TestNewStoragerFromMap(t *testing.T) {
 		t.Fatalf("read file in configured work_dir: %q, %v", data, err)
 	}
 }
+
+func TestNewStoragerFromString(t *testing.T) {
+	dir := t.TempDir()
+	s, err := services.NewStoragerFromString("fs://?work_dir=" + dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Write("via-string", strings.NewReader("local"), 5); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "via-string")); err != nil || string(data) != "local" {
+		t.Fatalf("unexpected file contents: %q, %v", data, err)
+	}
+}

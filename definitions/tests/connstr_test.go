@@ -13,161 +13,58 @@
 // limitations under the License.
 package main
 
-//func TestFromString(t *testing.T) {
-//	cases := []struct {
-//		name    string
-//		connStr string
-//		pairs   []types.Pair
-//		err     error
-//	}{
-//		{
-//			"empty",
-//			"",
-//			nil,
-//			services.ErrConnectionStringInvalid,
-//		},
-//		{
-//			"simplest",
-//			"tests://",
-//			nil,
-//			nil,
-//		},
-//		{
-//			"only options",
-//			"tests://?size=200",
-//			[]types.Pair{
-//				pairs.WithSize(200),
-//			},
-//			nil,
-//		},
-//		{
-//			"only root dir",
-//			"tests:///",
-//			[]types.Pair{
-//				pairs.WithWorkDir("/"),
-//			},
-//			nil,
-//		},
-//		{
-//			"end with ?",
-//			"tests:///?",
-//			[]types.Pair{
-//				pairs.WithWorkDir("/"),
-//			},
-//			nil,
-//		},
-//		{
-//			"stupid, but valid (ignored)",
-//			"tests:///?&&&",
-//			[]types.Pair{
-//				pairs.WithWorkDir("/"),
-//			},
-//			nil,
-//		},
-//		{
-//			"value can contain all characters except &",
-//			"tests:///?string_pair=a=b:/c?d&size=200",
-//			[]types.Pair{
-//				pairs.WithWorkDir("/"),
-//				WithStringPair("a=b:/c?d"),
-//				pairs.WithSize(200),
-//			},
-//			nil,
-//		},
-//		{
-//			"full format",
-//			"tests://abc/tmp/tmp1?size=200&storage_class=sc",
-//			[]types.Pair{
-//				pairs.WithName("abc"),
-//				pairs.WithWorkDir("/tmp/tmp1"),
-//				pairs.WithSize(200),
-//				WithStorageClass("sc"),
-//			},
-//			nil,
-//		},
-//		{
-//			"duplicate key, appear in order (finally, first will be picked)",
-//			"tests://abc/tmp/tmp1?size=200&name=def&size=300",
-//			[]types.Pair{
-//				pairs.WithName("abc"),
-//				pairs.WithWorkDir("/tmp/tmp1"),
-//				pairs.WithSize(200),
-//				pairs.WithName("def"),
-//				pairs.WithSize(300),
-//			},
-//			nil,
-//		},
-//		{
-//			"not registered pair",
-//			"tests://abc/tmp?not_a_pair=a",
-//			nil,
-//			services.ErrConnectionStringInvalid,
-//		},
-//		{
-//			"key without value (not registered pair)",
-//			"tests://abc/tmp?not_a_pair&&",
-//			nil,
-//			services.ErrConnectionStringInvalid,
-//		},
-//		{
-//			"not parsable pair",
-//			"tests://abc/tmp?io_call_back=a",
-//			nil,
-//			services.ErrConnectionStringInvalid,
-//		},
-//		{
-//			"key with features",
-//			"tests://abc/tmp?enable_loose_pair",
-//			[]types.Pair{
-//				pairs.WithName("abc"),
-//				pairs.WithWorkDir("/tmp"),
-//				WithEnableLoosePair(),
-//			},
-//			nil,
-//		},
-//		{
-//			"key with default paris",
-//			"tests://abc/tmp?default_storage_class=STANDARD",
-//			[]types.Pair{
-//				pairs.WithName("abc"),
-//				pairs.WithWorkDir("/tmp"),
-//				WithDefaultStorageClass("STANDARD"),
-//			},
-//			nil,
-//		},
-//	}
-//
-//	for _, tt := range cases {
-//		t.Run(tt.name, func(t *testing.T) {
-//			t.Run("NewServicerFromString", func(t *testing.T) {
-//				servicer, err := services.NewServicerFromString(tt.connStr)
-//				service, ok := servicer.(*Service)
-//
-//				if tt.err == nil {
-//					assert.Nil(t, err)
-//					assert.True(t, ok)
-//				} else {
-//					assert.True(t, errors.Is(err, tt.err))
-//					return
-//				}
-//
-//				assert.Equal(t, service.Pairs, tt.pairs)
-//			})
-//			t.Run("NewStoragerFromString", func(t *testing.T) {
-//				storager, err := services.NewStoragerFromString(tt.connStr)
-//				storage, ok := storager.(*Storage)
-//
-//				if tt.err == nil {
-//					assert.Nil(t, err)
-//					assert.True(t, ok)
-//				} else {
-//					assert.True(t, errors.Is(err, tt.err))
-//					return
-//				}
-//
-//				assert.Equal(t, storage.Pairs, tt.pairs)
-//			})
-//
-//		})
-//	}
-//}
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/services"
+)
+
+func TestConnectionStrings(t *testing.T) {
+	for _, tt := range []struct {
+		label, body string
+		want        Factory
+	}{
+		{"empty", "", Factory{}},
+		{"root", "/?", Factory{WorkDir: "/"}},
+		{"name", "bucket", Factory{Name: "bucket"}},
+		{"prefix", "bucket/a//b/", Factory{Name: "bucket", WorkDir: "/a//b/"}},
+		{"no name", "/data/?credential=env", Factory{WorkDir: "/data/", Credential: "env"}},
+		{"dotted name", "archive.example.com/data", Factory{Name: "archive.example.com", WorkDir: "/data"}},
+		{"explicit endpoint", "bucket?endpoint=https://example.com:9000&credential=a+b%26c=d/e?f", Factory{Name: "bucket", Endpoint: "https://example.com:9000", Credential: "a+b&c=d/e?f"}},
+		{"query only", "?endpoint=https://example.com&name=test&work_dir=/data/", Factory{Name: "test", Endpoint: "https://example.com", WorkDir: "/data/"}},
+		{"legacy protocol", "http:localhost:9000/bucket/path", Factory{Endpoint: "http:localhost:9000", Name: "bucket", WorkDir: "/path"}},
+		{"legacy host port", "localhost:9000/bucket", Factory{Endpoint: "localhost:9000", Name: "bucket"}},
+		{"legacy credential", "hmac:test:fake@example.org/bucket/", Factory{Credential: "hmac:test:fake", Endpoint: "example.org", Name: "bucket", WorkDir: "/"}},
+		{"legacy URL", "hmac:test:fake@https://example.org/bucket/data", Factory{Credential: "hmac:test:fake", Endpoint: "https://example.org", Name: "bucket", WorkDir: "/data"}},
+		{"override", "bucket/data?name=first&name=last&work_dir=/dir/&disable_uri_cleaning&disable_uri_cleaning=false&&default_storage_class=cold", Factory{Name: "last", WorkDir: "/dir/", DefaultStorageClass: "cold"}},
+	} {
+		t.Run(tt.label, func(t *testing.T) {
+			got, err := services.NewFactoryFromString(Type + "://" + tt.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if *got.(*Factory) != tt.want {
+				t.Error("incorrect connection fields")
+			}
+		})
+	}
+}
+
+func TestInvalidConnectionStrings(t *testing.T) {
+	for _, body := range []string{"@host/bucket", "user@/bucket", "user@@host/bucket", "https:///bucket", "http:/bucket", "bucket?disable_uri_cleaning=private", "bucket?credential=private&unknown=true", "bucket?location", "?credential=private%XX", "bucket?=private"} {
+		initial := Factory{Name: "original"}
+		f := initial
+		err := f.FromString(body)
+		if !errors.Is(err, services.ErrConnectionStringInvalid) || strings.Contains(err.Error(), "private") || f != initial {
+			t.Errorf("expected a redacted error and unchanged factory for %q", body)
+		}
+	}
+	got, err := services.NewFactoryFromString(Type+"://bucket?disable_uri_cleaning=private", pairs.WithCredential("private"))
+	var initErr services.InitError
+	if got != nil || !errors.As(err, &initErr) || initErr.Op != "parse_conn" || !errors.Is(err, services.ErrConnectionStringInvalid) || strings.Contains(err.Error(), "private") {
+		t.Fatal("expected a redacted parse_conn error")
+	}
+}

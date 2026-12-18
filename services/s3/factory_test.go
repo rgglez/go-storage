@@ -138,3 +138,31 @@ func TestMapInitializationFailure(t *testing.T) {
 		t.Error("expected nil storage and provider initialization error")
 	}
 }
+
+func TestStringConstructors(t *testing.T) {
+	isolateAWSConfig(t)
+	const conn = "s3://my-bucket/data/?credential=hmac:ACCESS:SECRET&location=us-east-1"
+	got, err := services.NewFactoryFromString(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Factory{Name: "my-bucket", WorkDir: "/data/", Credential: "hmac:ACCESS:SECRET", Location: "us-east-1"}
+	if *got.(*Factory) != want {
+		t.Fatal("documented S3 connection parsed incorrectly")
+	}
+	store, err := services.NewStoragerFromString(conn, pairs.WithName("override"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta := store.Metadata(); meta.Name != "override" || meta.WorkDir != "/data/" {
+		t.Fatal("unexpected storage metadata")
+	}
+	srv, err := services.NewServicerFromString("s3://my-bucket/uploads/?credential=hmac:ACCESS:SECRET&endpoint=https://nyc3.digitaloceanspaces.com&location=nyc3&force_path_style=true", pairs.WithLocation("override"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := srv.(*Service).f
+	if f.Endpoint != "https://nyc3.digitaloceanspaces.com" || f.Name != "my-bucket" || f.WorkDir != "/uploads/" || !f.ForcePathStyle || f.Location != "override" {
+		t.Fatal("unexpected S3-compatible service configuration")
+	}
+}

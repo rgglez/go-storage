@@ -30,6 +30,11 @@ func TestConstructors(t *testing.T) {
 					t.Fatal(status)
 				}
 			})
+			t.Run("FromString", func(t *testing.T) {
+				if status := got["FromString"].status; status != "ok" {
+					t.Fatal(status)
+				}
+			})
 			src, err := readSource(dir)
 			if err != nil {
 				t.Fatal(err)
