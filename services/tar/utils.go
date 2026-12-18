@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/rgglez/go-storage/endpoint"
 	ps "github.com/rgglez/go-storage/v5/pairs"
@@ -92,6 +93,19 @@ func NewStorager(pairs ...types.Pair) (types.Storager, error) {
 	return f.newStorage()
 }
 
+// A TAR connection contains an absolute archive path and an optional prefix.
+func (f *Factory) parseStoragePath(path string) {
+	name, dir, found := strings.Cut(path, ".tar/")
+	if found {
+		f.Name, f.WorkDir = name+".tar", dir
+		return
+	}
+	f.Name = path
+}
+
+// Close releases the open archive.
+func (s *Storage) Close() error { return s.file.Close() }
+
 func (f *Factory) newStorage() (store types.Storager, err error) {
 	defer func() {
 		if err != nil {
@@ -99,7 +113,11 @@ func (f *Factory) newStorage() (store types.Storager, err error) {
 		}
 	}()
 
-	ep, err := endpoint.Parse(f.Endpoint)
+	location := f.Endpoint
+	if location == "" && f.Name != "" {
+		location = endpoint.NewFile(f.Name).String()
+	}
+	ep, err := endpoint.Parse(location)
 	if err != nil {
 		return
 	}
@@ -115,7 +133,7 @@ func (f *Factory) newStorage() (store types.Storager, err error) {
 	s := &Storage{
 		f:        *f,
 		features: f.storageFeatures(),
-		path:     f.Endpoint,
+		path:     location,
 		file:     file,
 		r:        tar.NewReader(file),
 
@@ -124,6 +142,7 @@ func (f *Factory) newStorage() (store types.Storager, err error) {
 	}
 	err = s.parse()
 	if err != nil {
+		s.Close()
 		return
 	}
 
@@ -131,7 +150,6 @@ func (f *Factory) newStorage() (store types.Storager, err error) {
 }
 
 // formatError converts errors returned by SDK into errors defined in go-storage and go-service-*.
-// The original error SHOULD NOT be wrapped.
 func (s *Storage) formatError(op string, err error, path ...string) error {
 	if err == nil {
 		return nil
@@ -152,7 +170,10 @@ func (s *Storage) parse() (err error) {
 		}
 	}()
 
-	index := uint(0)
+	prefix := strings.Trim(s.f.WorkDir, "/")
+	if prefix != "" {
+		prefix += "/"
+	}
 
 	for {
 		h, err := s.r.Next()
@@ -163,19 +184,22 @@ func (s *Storage) parse() (err error) {
 			return err
 		}
 
+		if !strings.HasPrefix(h.Name, prefix) || h.Name == prefix {
+			continue
+		}
 		o, err := s.formatTarHeader(h)
 		if err != nil {
 			return err
 		}
 
+		o.Path = strings.TrimPrefix(h.Name, prefix)
+		index := uint(len(s.objects))
 		s.objects = append(s.objects, o)
 		s.objectsIndex[o.Path] = index
 		s.objectsOffset[o.Path], err = s.file.Seek(0, io.SeekCurrent)
 		if err != nil {
 			return err
 		}
-
-		index += 1
 	}
 }
 
@@ -183,6 +207,11 @@ func (s *Storage) formatTarHeader(h *tar.Header) (o *types.Object, err error) {
 	o = s.newObject(true)
 	o.Path = h.Name
 	o.ID = h.Name
+	o.Mode = types.ModeRead
+	if h.FileInfo().IsDir() {
+		o.Mode = types.ModeDir
+	}
+	o.SetLastModified(h.ModTime)
 
 	o.SetContentLength(h.Size)
 	return
@@ -197,5 +226,5 @@ func formatError(err error) error {
 		return err
 	}
 
-	return fmt.Errorf("%w: %v", services.ErrUnexpected, err)
+	return fmt.Errorf("%w: %w", services.ErrUnexpected, err)
 }

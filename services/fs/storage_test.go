@@ -1,0 +1,54 @@
+package fs
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/services"
+)
+
+func TestWriteOffset(t *testing.T) {
+	dir := t.TempDir()
+	s, err := NewStorager(pairs.WithWorkDir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, []byte("abcdef"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.Write("file", strings.NewReader("XY"), 2, pairs.WithOffset(2))
+	if err != nil || n != 2 {
+		t.Fatalf("write: %d, %v", n, err)
+	}
+	if _, err := s.Write("file", strings.NewReader("Z"), 1, pairs.WithOffset(-1)); err == nil {
+		t.Error("negative offset accepted")
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "abXYef" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if _, err := s.Write("file", strings.NewReader("Z"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "Z" {
+		t.Fatalf("overwrite: %q, %v", got, err)
+	}
+}
+
+func TestNewStoragerFromMap(t *testing.T) {
+	dir := t.TempDir()
+	opts := map[string]interface{}{"work_dir": dir}
+	s, err := services.NewStoragerFromMap(Type, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Write("via-map", strings.NewReader("local"), 5); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "via-map")); err != nil || string(data) != "local" {
+		t.Fatalf("read file in configured work_dir: %q, %v", data, err)
+	}
+}

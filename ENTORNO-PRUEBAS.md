@@ -1,0 +1,684 @@
+# Entorno de pruebas local de go-storage v5
+
+**Diagnóstico del 18 de diciembre de 2026** sobre Debian GNU/Linux forky/sid, arquitectura x86-64. La revisión de referencia del proyecto es `9ba44a14c0eebd4ea9e5129e0d5c4358b694f062`. Este informe complementa [la auditoría de la API](AUDITORIA-API.md) y permite preparar el entorno en sesiones posteriores.
+
+## 1. Conclusiones y prioridades
+
+La máquina permite comenzar las primeras tres fases de la auditoría con las herramientas actuales. El núcleo, las pruebas locales y las firmas de OSS se pueden ejecutar sin cuentas cloud. La mayor ampliación de cobertura vendrá de añadir servidores locales para S3 y MinIO, Azure Blob, Google Cloud Storage y FTP.
+
+| Prioridad | Software o entorno | Servicios | Acción propuesta |
+|---|---|---|---|
+| Inmediata | OSS Emulator | `oss` | Conservar la instalación existente y separar las pruebas compatibles de las que requieren un entorno más completo. |
+| Alta | MinIO Server y AWS CLI | `s3`, `minio` | Construir MinIO en Docker y preparar el bucket con AWS CLI en un contenedor efímero. |
+| Alta | Azurite y Azure CLI | `azblob` | Crear el contenedor de blobs y validar el formato del endpoint. |
+| Alta | fake-gcs-server | `gcs` | Crear un bucket local y adaptar la autenticación del cliente Go. |
+| Alta | vsftpd | `ftp` | Reproducir la modalidad de FTP pasivo que usa la integración continua. |
+| Media | Kubo | `ipfs` | Proporcionar una API RPC y un gateway locales. |
+| Media | Apache Hadoop | `hdfs` | Ejecutar NameNode y DataNode de prueba con la JVM de la imagen. |
+| Media | rclone | `webdav` | Preparar un servidor de referencia para cuando se implemente el backend. |
+| Baja | MicroCeph | `cephfs` | Usar una máquina virtual desechable para el clúster. |
+| Baja | Storj Up | `storj` | Preparar una red local de varios contenedores bajo demanda. |
+
+**Alcance de la verificación.** Se inspeccionaron programas, servicios, imágenes locales, puertos, dependencias Go y workflows. Se ejecutaron las pruebas de las secciones 3 y 4. Para las instalaciones propuestas se consultaron fuentes oficiales y manifiestos de imágenes. La configuración de Compose se validó sintácticamente. Queda pendiente descargar las capas, construir MinIO, arrancar los contenedores y comprobar las integraciones. No se instaló software ni se cambió la configuración del sistema durante el diagnóstico.
+
+## 2. Inventario de la computadora
+
+| Recurso | Resultado observado |
+|---|---|
+| CPU y memoria | 32 procesadores lógicos y 62 GiB de RAM. |
+| Espacio libre | 45 GiB en `/`, 428 GiB en `/home` y unos 633 GiB en el sistema de archivos de `/var/lib/docker`. |
+| Go | 1.27.1, en `/usr/local/go/bin/go`. En sesiones no interactivas puede faltar en `PATH`. |
+| Compilación | GCC, Make y CGO habilitado. |
+| Docker | Engine 29.10.2 operativo, Compose v5.8.1 y Buildx disponibles. El usuario de la máquina pertenece al grupo `docker`. |
+| Java | OpenJDK 21 y 25. No se encontró Java 11, utilizado en el workflow de HDFS. |
+| Otros lenguajes | Node.js 24.12.0, Python 3 y Ruby 3.3.14. |
+| Alibaba Cloud | OSS Emulator 1.0.0, `ossutil` 1.7.19, Thor 1.3.2, Builder 3.3.0 y WEBrick 1.9.2. |
+| Clientes y servidores ausentes | No se encontraron AWS CLI, Azure CLI, MinIO Server, Azurite, fake-gcs-server, Kubo, Hadoop HDFS, rclone ni un servidor FTP preparado para estas pruebas. Hay clientes FTP instalados. |
+| Imágenes | No se identificaron imágenes locales preparadas para los servicios propuestos. El ejecutable `/usr/bin/mc` corresponde a Midnight Commander, no al cliente de MinIO. |
+
+Los recursos permiten levantar varios servicios simultáneamente. Conviene ejecutar los entornos más pesados, en especial Ceph y Storj, solo cuando se necesiten. El inventario es una fotografía de la máquina y puede cambiar entre sesiones.
+
+### Comprobación al iniciar otra sesión
+
+Ejecutar los bloques Bash desde la raíz del repositorio, en la misma terminal, salvo que se indique otro entorno. El acceso al socket de Docker y a los puertos de escucha puede estar restringido dentro de un agente aislado, aun cuando funcione en la sesión normal del usuario.
+
+```bash
+export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"
+GO_STORAGE_ROOT="$(git rev-parse --show-toplevel)" || exit 1
+export GO_STORAGE_ROOT
+cd "$GO_STORAGE_ROOT" || exit 1
+git status --short
+go version
+go env CGO_ENABLED
+docker version
+docker compose version
+docker info --format '{{.DockerRootDir}}'
+docker system df
+df -h / /home /var/lib/docker
+ss -lnt
+```
+
+## 3. Pruebas disponibles sin instalaciones adicionales
+
+| Grupo comprobado con `go test -race` | Resultado |
+|---|---|
+| Módulo principal, `credential` y `endpoint` | Satisfactorio. |
+| `services/tar` | Satisfactorio. |
+| `services/memory` y su paquete de integración | Satisfactorio. |
+| `services/fs` y su integración habilitada expresamente | Satisfactorio. |
+| `services/oss`, prueba de firma local de escritura | Satisfactorio. |
+
+Estos resultados se refieren a los casos existentes en la revisión auditada. Los casos adicionales de [AUDITORIA-API.md](AUDITORIA-API.md) muestran defectos que todavía carecen de pruebas de regresión permanentes.
+
+```bash
+(
+  set -e
+  for modulo in . credential endpoint services/tar services/memory services/fs; do
+    (cd "$modulo" && STORAGE_FS_INTEGRATION_TEST=on \
+      go test -mod=readonly -count=1 -race ./...)
+  done
+  (cd services/oss && go test -mod=readonly -count=1 -race -run '^TestQuerySign' -v .)
+)
+```
+
+Cada servicio tiene su propio `go.mod`. Las pruebas de la raíz no recorren automáticamente los módulos anidados. En los ejemplos siguientes se invoca `go test` directamente para evitar que un `Makefile.env` local cambie los destinos. Revisar siempre los mensajes `SKIP` y el número de pruebas ejecutadas.
+
+## 4. OSS Emulator instalado
+
+### 4.1. Estado y resultados
+
+El emulador está en `/usr/local/ossemulator/`. Existen el lanzador `run.sh`, los datos en `/var/lib/oss-emulator/`, los registros en `/var/log/oss/` y la unidad `/etc/systemd/system/ossemulator.service`. La unidad estaba inactiva y deshabilitada. No especifica el directorio de trabajo ni los parámetros de almacenamiento y puerto utilizados por el lanzador. No hace falta habilitarla para ejecutar una prueba aislada.
+
+Durante la comprobación se abrió un puerto efímero en `127.0.0.1`, se creó un bucket temporal con HTTP 200 y se ejecutó [la suite OSS](services/oss/tests/storage_test.go) con credenciales ficticias. La instancia se detuvo al terminar.
+
+| Prueba | Resultado observado |
+|---|---|
+| Creación del bucket, eliminación, listado, metadatos del almacenamiento y rutas | Pasaron. |
+| Lectura normal, con desplazamiento, tamaño, ambos parámetros y callback | Pasaron. |
+| Escritura normal, con tamaño, callback y casos de lector vacío | Pasaron. |
+| `Stat` | Falló con HTTP 400. El grupo `TestStorage` quedó fallido. |
+| `Append` | Falló la comprobación inicial de existencia. |
+| `CreateDir` y verificación posterior | Falló al consultar metadatos. |
+| Multipart completo | Falló en operaciones de consulta, listado o cancelación. |
+| Enlaces | Fallaron las operaciones de enlaces simbólicos. |
+| Firma HTTP de escritura | Pasó por separado en [la prueba unitaria](services/oss/sign_test.go), sin depender del emulador. |
+
+El SDK Go de OSS llama a `HEAD /bucket/objeto?objectMeta` desde `GetObjectMeta` y utiliza la misma operación en `IsObjectExist`. El emulador instalado clasifica la petición como `GET_OBJECT_META`. En `lib/emulator/server.rb`, el manejador `do_HEAD` solo acepta `HEAD_OBJECT`. El caso `GET_OBJECT_META` está en `do_GET`. La respuesta HTTP 400 se pudo correlacionar con el registro de la petición. Esto afecta a [Stat y CreateAppend](services/oss/storage.go).
+
+Además, el [proyecto de Alibaba Cloud](https://github.com/aliyun/oss-emulator) documenta que no implementa `PutSymlink`, `GetSymlink`, `AbortMultipartUpload`, `ListMultipartUpload`, `ListParts` ni `UploadPartCopy`. Las pruebas de multipart y enlaces necesitan simulaciones adicionales o un bucket de pruebas real para cubrir el ciclo completo.
+
+### 4.2. Repetir la prueba con datos aislados
+
+Se puede utilizar la instalación Ruby directamente. El bloque redirige el registro y los objetos a un directorio temporal sin tocar los datos de la instalación. Comprueba que el puerto esté libre y que el proceso siga vivo antes de crear el bucket. El ejemplo reserva el puerto 8080 para OSS. La selección predeterminada ejecuta el subconjunto compatible.
+
+```bash
+(
+  set -eu
+  cd "$GO_STORAGE_ROOT/services/oss"
+  puerto=8080
+  if ss -H -lnt "sport = :$puerto" | grep -q .; then
+    echo "El puerto $puerto está ocupado"
+    exit 1
+  fi
+  temporal=$(mktemp -d)
+  mkdir "$temporal/store"
+  printf 'Datos y registro temporales en %s\n' "$temporal"
+  ruby -I/usr/local/ossemulator/lib -remulator/cmdline \
+    -e 'OssEmulator::Log.init(ARGV.shift); OssEmulator::CommandLine.start(ARGV)' \
+    "$temporal/server.log" server -a 127.0.0.1 -p "$puerto" -r "$temporal/store" &
+  pid=$!
+  trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+  sleep 1
+  kill -0 "$pid"
+  curl --noproxy '*' -fsS --max-time 5 -X PUT "http://127.0.0.1:$puerto/gostorage-test"
+  export STORAGE_OSS_ENDPOINT="http:127.0.0.1:$puerto"
+  export STORAGE_OSS_CREDENTIAL=hmac:AccessKeyId:AccessKeySecret
+  export STORAGE_OSS_NAME=gostorage-test STORAGE_OSS_INTEGRATION_TEST=on
+  go test -mod=readonly -count=1 -v ./tests \
+    -run '^TestStorage$/^Test(Delete|List|Metadata|Path|Read|String|Write)$'
+)
+```
+
+Para repetir el diagnóstico completo, sustituir las dos últimas líneas de `go test` por `go test -mod=readonly -count=1 -v ./tests` dentro del mismo bloque. Se esperan los fallos indicados en la tabla. Si se decide adaptar el emulador, hacerlo en una copia versionada y probar primero la compatibilidad de `HEAD ?objectMeta`. Conservar la ejecución con el emulador original como referencia.
+
+## 5. Preparación de los servicios Docker
+
+### 5.1. Puertos y aislamiento
+
+| Servicio | Puerto TCP del host | Uso |
+|---|---:|---|
+| vsftpd | 2121 y 21000–21009 | Control y conexiones pasivas. |
+| fake-gcs-server | 4443 | API de GCS en HTTP local. |
+| Kubo | 5001 y 8081 | API RPC y gateway. |
+| HDFS | 8020, 9866 y 9870 | RPC, datos e interfaz del NameNode. |
+| OSS Emulator | 8080 | Servidor Ruby de la sección 4. |
+| WebDAV | 8082 | Servidor de rclone. |
+| MinIO | 9000 y 9002 | API S3 y consola. Se observó el puerto 9001 ocupado. |
+| Azurite | 10000 | API de blobs. |
+
+Los puertos del archivo de Compose se publican en la interfaz de bucle local. Los valores de autenticación son exclusivos de este laboratorio y se incluyen para poder repetir las pruebas. Los ejemplos crean y eliminan objetos. Verificar el endpoint antes de ejecutar una suite y evitar utilizar cuentas, directorios o buckets de producción.
+
+### 5.2. Archivo de Compose incorporado
+
+El siguiente comando extrae el bloque YAML de este documento en un directorio temporal vacío y define la función `almacen_lab` para la terminal actual. La función fija el proyecto y el archivo de Compose, de modo que los comandos se pueden ejecutar desde cualquier subdirectorio. Al abrir una terminal nueva se puede recuperar la ruta impresa y volver a definir la función. Usar un nombre de proyecto distinto si ya hay otro laboratorio en ejecución.
+
+```bash
+LAB_STORAGE="$(mktemp -d)" || exit 1
+export LAB_STORAGE
+printf 'Directorio de Compose: %s\n' "$LAB_STORAGE"
+awk '/^```yaml$/ {copiar=1; next} copiar && /^```$/ {exit} copiar' \
+  "$GO_STORAGE_ROOT/ENTORNO-PRUEBAS.md" > "$LAB_STORAGE/compose.yaml"
+almacen_lab() {
+  docker compose -p gostorage-lab -f "$LAB_STORAGE/compose.yaml" "$@"
+}
+almacen_lab --profile herramientas config --quiet
+almacen_lab --profile herramientas config --services
+```
+
+También se puede copiar el YAML manualmente a `compose.yaml` dentro del directorio temporal. El servicio MinIO se construye desde el código oficial mediante [dockerfile_inline](https://docs.docker.com/reference/compose-file/build/). El directorio vacío evita enviar el repositorio o archivos de configuración personales al proceso de construcción.
+
+```yaml
+services:
+  minio:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM golang:1.25-bookworm AS build
+        RUN CGO_ENABLED=0 GOBIN=/out go install github.com/minio/minio@RELEASE.2025-10-15T17-29-55Z
+        FROM debian:bookworm-slim
+        COPY --from=build /out/minio /usr/local/bin/minio
+        ENV HOME=/tmp
+        USER 65534:65534
+        ENTRYPOINT ["/usr/local/bin/minio"]
+    command: ["server", "/tmp/objetos", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: gostoragelab
+      MINIO_ROOT_PASSWORD: local-minio-pruebas
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9002:9001"
+
+  aws:
+    image: public.ecr.aws/aws-cli/aws-cli:2.27.41
+    profiles: ["herramientas"]
+    environment:
+      AWS_ACCESS_KEY_ID: gostoragelab
+      AWS_SECRET_ACCESS_KEY: local-minio-pruebas
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+      AWS_PAGER: ""
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--location", "/data"]
+    ports:
+      - "127.0.0.1:10000:10000"
+
+  azcli:
+    image: mcr.microsoft.com/azure-cli:2.77.0
+    profiles: ["herramientas"]
+    network_mode: "service:azurite"
+    entrypoint: ["az"]
+
+  gcs:
+    image: fsouza/fake-gcs-server:1.52.3
+    command: ["-scheme", "http", "-external-url", "http://127.0.0.1:4443"]
+    ports:
+      - "127.0.0.1:4443:4443"
+
+  ftp:
+    image: fauria/vsftpd@sha256:6d71d7c7f1b0ab2844ec7dc7999a30aef6d758b6d8179cf5967513f87c79c177
+    environment:
+      FTP_USER: user
+      FTP_PASS: password
+      PASV_ADDRESS: "127.0.0.1"
+      PASV_MIN_PORT: "21000"
+      PASV_MAX_PORT: "21009"
+    ports:
+      - "127.0.0.1:2121:21"
+      - "127.0.0.1:21000-21009:21000-21009"
+
+  ipfs:
+    image: ipfs/kubo:v0.43.1
+    command: ["daemon", "--offline"]
+    ports:
+      - "127.0.0.1:5001:5001"
+      - "127.0.0.1:8081:8080"
+
+  webdav:
+    image: rclone/rclone:1.70.3
+    command: ["serve", "webdav", "/data", "--addr", ":8080", "--user", "lab", "--pass", "local-dav"]
+    ports:
+      - "127.0.0.1:8082:8080"
+
+  hdfs:
+    image: apache/hadoop:3.4.1
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        base=$$(mktemp -d)
+        cp -R /opt/hadoop/etc/hadoop "$$base/conf"
+        export HADOOP_CONF_DIR="$$base/conf"
+        export HADOOP_LOG_DIR="$$base/logs"
+        mkdir -p "$$HADOOP_LOG_DIR"
+        cat > "$$HADOOP_CONF_DIR/core-site.xml" <<XML
+        <configuration>
+          <property><name>fs.defaultFS</name><value>hdfs://hdfs:8020</value></property>
+          <property><name>hadoop.tmp.dir</name><value>$$base/datos</value></property>
+        </configuration>
+        XML
+        cat > "$$HADOOP_CONF_DIR/hdfs-site.xml" <<XML
+        <configuration>
+          <property><name>dfs.replication</name><value>1</value></property>
+          <property><name>dfs.permissions.enabled</name><value>false</value></property>
+          <property><name>dfs.namenode.rpc-bind-host</name><value>0.0.0.0</value></property>
+          <property><name>dfs.namenode.http-address</name><value>0.0.0.0:9870</value></property>
+          <property><name>dfs.datanode.address</name><value>0.0.0.0:9866</value></property>
+        </configuration>
+        XML
+        hdfs namenode -format -nonInteractive
+        hdfs --daemon start namenode
+        exec hdfs datanode
+    ports:
+      - "127.0.0.1:8020:8020"
+      - "127.0.0.1:9866:9866"
+      - "127.0.0.1:9870:9870"
+```
+
+Los datos del laboratorio son desechables. En particular, Hadoop crea un directorio nuevo y formatea **únicamente el NameNode temporal dentro del contenedor** en cada arranque. Se desactivan los permisos HDFS para permitir que las pruebas creen directorios de primer nivel. Esta configuración está destinada a una máquina de desarrollo aislada.
+
+Los manifiestos de AWS CLI, Azure CLI, Azurite, fake-gcs-server, vsftpd, Kubo, Hadoop y rclone se pudieron consultar para Linux amd64. Se fijó el identificador de contenido de vsftpd porque la etiqueta consultada era `latest`. Las consultas a las imágenes de MinIO en Quay y Docker Hub devolvieron errores de autorización. Se eligió la [versión de código publicada por MinIO en octubre de 2025](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z). Las imágenes base de compilación y las dependencias de Go se resolverán durante la construcción.
+
+## 6. Instalación y pruebas por servicio
+
+Los bloques presuponen que se ejecutaron las secciones 2 y 5.2. Se puede levantar un servicio a la vez. Si un proceso todavía está arrancando, comprobar `almacen_lab ps -a` y `almacen_lab logs --tail 80 SERVICIO` y repetir la comprobación de disponibilidad antes de ejecutar Go. Los comandos `pull` descargan imágenes, `build` construye la imagen local y `up -d` inicia los contenedores.
+
+### 6.1. MinIO Server y AWS CLI para S3 y MinIO
+
+Los workflows de [S3](.github/workflows/services-test-s3.yml) y [MinIO](.github/workflows/services-test-minio.yml) utilizan un servidor MinIO y AWS CLI para crear un bucket. La configuración de este informe utiliza la [imagen oficial de AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-docker.html) y un servidor construido desde una versión específica de MinIO. El [repositorio comunitario](https://github.com/minio/minio) está archivado desde el 25 de abril de 2026. Mantener este servidor como referencia de compatibilidad local.
+
+**Instalación y preparación del bucket.** La primera construcción requiere acceso a las dependencias de Go. El cliente AWS se ejecuta en la red de Compose y accede al nombre interno `minio`. Los procesos Go de la máquina utilizan `127.0.0.1`.
+
+```bash
+almacen_lab build minio
+almacen_lab up -d minio
+almacen_lab --profile herramientas pull aws
+almacen_lab run --rm aws --version
+curl -fsS --retry 15 --retry-connrefused --retry-delay 2 \
+  http://127.0.0.1:9000/minio/health/ready
+almacen_lab run --rm aws --endpoint-url http://minio:9000 s3 mb s3://gostorage-test
+almacen_lab run --rm aws --endpoint-url http://minio:9000 \
+  s3api head-bucket --bucket gostorage-test
+```
+
+Si el bucket ya existe, omitir `s3 mb` y comprobarlo con `head-bucket`. La consola web está en `http://127.0.0.1:9002`. El contenedor de AWS CLI recibe únicamente las credenciales locales definidas en Compose.
+
+**Integración con ambos módulos.** Ejecutar desde la raíz. S3 activa el direccionamiento por ruta en [setupTest](services/s3/tests/utils_test.go). Se usa la región local `us-east-1` para mantener la configuración alineada con el cliente AWS del laboratorio.
+
+```bash
+(
+  cd "$GO_STORAGE_ROOT/services/s3" || exit 1
+  export STORAGE_S3_INTEGRATION_TEST=on STORAGE_S3_NAME=gostorage-test
+  export STORAGE_S3_ENDPOINT=http:127.0.0.1:9000 STORAGE_S3_LOCATION=us-east-1
+  export STORAGE_S3_CREDENTIAL=hmac:gostoragelab:local-minio-pruebas
+  export AWS_EC2_METADATA_DISABLED=true AWS_REGION=us-east-1
+  go test -count=1 -race -v ./tests
+)
+(
+  cd "$GO_STORAGE_ROOT/services/minio" || exit 1
+  export STORAGE_MINIO_INTEGRATION_TEST=on STORAGE_MINIO_NAME=gostorage-test
+  export STORAGE_MINIO_ENDPOINT=http:127.0.0.1:9000
+  export STORAGE_MINIO_CREDENTIAL=hmac:gostoragelab:local-minio-pruebas
+  go test -count=1 -race -v ./tests
+)
+```
+
+**Alternativa opcional.** Para contrastar el comportamiento de la API S3 con un segundo servidor se puede usar [SeaweedFS](https://github.com/seaweedfs/seaweedfs). La comprobación de su manifiesto permitió fijar el siguiente digest. El modo `mini` ofrece un entorno de desarrollo y puede crear un bucket inicial. Se publica en el puerto 8333 para que pueda coexistir con MinIO.
+
+```bash
+docker run -d --rm --name gostorage-seaweed \
+  -p 127.0.0.1:8333:8333 \
+  -e AWS_ACCESS_KEY_ID=gostoragelab -e AWS_SECRET_ACCESS_KEY=local-minio-pruebas \
+  -e S3_BUCKET=gostorage-test \
+  chrislusf/seaweedfs@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168 \
+  mini -dir=/data
+docker logs --tail 30 gostorage-seaweed
+```
+
+Repetir el bloque de S3 con `STORAGE_S3_ENDPOINT=http:127.0.0.1:8333` y verificar que existe el bucket. Para apagarlo, ejecutar `docker stop gostorage-seaweed`. Para detener MinIO, usar `almacen_lab stop minio`. LocalStack queda fuera de la instalación inicial porque el proyecto ya dispone de pruebas sobre un servidor compatible con S3.
+
+### 6.2. Azurite para Azure Blob Storage
+
+[Azurite](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azurite) admite blobs, colas y tablas. **Azure Files queda fuera de su cobertura.** Para `azblob` permite preparar las pruebas actuales de almacenamiento, directorios y append, y experimentar más adelante con Block y Page.
+
+**Instalación y creación del contenedor.** El bloque emplea la [cuenta pública para desarrollo de Azurite](https://learn.microsoft.com/en-us/azure/storage/common/storage-connect-azurite) y [Azure CLI en Docker](https://learn.microsoft.com/en-us/cli/azure/run-azure-cli-docker). La CLI comparte el espacio de red de Azurite para que su dirección local llegue al emulador.
+
+```bash
+almacen_lab pull azurite
+almacen_lab --profile herramientas pull azcli
+almacen_lab up -d azurite
+almacen_lab logs --tail 15 azurite
+export AZURITE_LAB_KEY='Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=='
+conexion="DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=$AZURITE_LAB_KEY;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;"
+almacen_lab run --rm azcli storage container create \
+  --name gostorage-test --connection-string "$conexion"
+almacen_lab run --rm azcli storage container exists \
+  --name gostorage-test --connection-string "$conexion" --query exists -o tsv
+```
+
+**Adaptación del endpoint.** El [parser](endpoint/endpoint.go) admite host y puerto, pero no interpreta la ruta de cuenta que aparece después de `:10000`. Usar el formato de nombre de host documentado por Microsoft. Comprobar con `getent ahostsv4 devstoreaccount1.blob.localhost` que el nombre apunta a `127.0.0.1`. Si la resolución local falla, se puede añadir una entrada específica en `/etc/hosts` con permisos administrativos.
+
+```text
+127.0.0.1 devstoreaccount1.blob.localhost
+```
+
+Una vez comprobado el nombre, ejecutar la suite. El cliente usa [credenciales HMAC y una URL de servicio](services/azblob/utils.go#L123). Si falla la firma, comprobar primero el nombre de la cuenta y el host recibido por Azurite.
+
+```bash
+(
+  cd "$GO_STORAGE_ROOT/services/azblob" || exit 1
+  export STORAGE_AZBLOB_INTEGRATION_TEST=on STORAGE_AZBLOB_NAME=gostorage-test
+  export STORAGE_AZBLOB_ENDPOINT=http:devstoreaccount1.blob.localhost:10000
+  export STORAGE_AZBLOB_CREDENTIAL="hmac:devstoreaccount1:${AZURITE_LAB_KEY:?Falta la clave de Azurite}"
+  go test -count=1 -race -v ./tests
+)
+```
+
+Para detenerlo, ejecutar `almacen_lab stop azurite`. Si se añadió un alias temporal en `/etc/hosts`, retirarlo al desmantelar el laboratorio.
+
+### 6.3. fake-gcs-server para Google Cloud Storage
+
+El proyecto [fake-gcs-server](https://github.com/fsouza/fake-gcs-server) ofrece una imagen Docker y una biblioteca para pruebas Go. Se utiliza HTTP local en el puerto 4443 para evitar que el certificado de desarrollo interfiera con el cliente. El siguiente bloque crea un bucket de prueba. En ejecuciones posteriores, si ya existe, basta con consultarlo.
+
+```bash
+almacen_lab pull gcs
+almacen_lab up -d gcs
+curl -fsS --retry 12 --retry-connrefused --retry-delay 1 \
+  http://127.0.0.1:4443/storage/v1/b
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"name":"gostorage-test"}' \
+  'http://127.0.0.1:4443/storage/v1/b?project=gostorage-lab'
+curl -fsS http://127.0.0.1:4443/storage/v1/b/gostorage-test
+```
+
+**Cambio pendiente en el proyecto.** El [SDK de Google fijado en go.mod](services/gcs/go.mod) reconoce `STORAGE_EMULATOR_HOST`. Sin embargo, [newService](services/gcs/utils.go#L131) procesa credenciales y configura un transporte OAuth2 antes de crear el cliente. Definir únicamente el endpoint no resuelve ese requisito. La propuesta es añadir una ruta explícita de pruebas que construya el cliente sin OAuth2 cuando se seleccione el emulador local y conservar la autenticación habitual para destinos reales.
+
+Cuando esa ruta exista, la suite se podrá verificar con el siguiente entorno. Hasta entonces, las consultas HTTP anteriores solo comprueban el servidor.
+
+```bash
+(
+  cd "$GO_STORAGE_ROOT/services/gcs" || exit 1
+  unset STORAGE_GCS_CREDENTIAL GOOGLE_APPLICATION_CREDENTIALS
+  export STORAGE_EMULATOR_HOST=http://127.0.0.1:4443
+  export STORAGE_GCS_INTEGRATION_TEST=on STORAGE_GCS_NAME=gostorage-test
+  export STORAGE_GCS_PROJECT_ID=gostorage-lab
+  go test -count=1 -race -v ./tests
+)
+```
+
+Para detenerlo, ejecutar `almacen_lab stop gcs`.
+
+### 6.4. FTP mediante vsftpd
+
+El [workflow de FTP](.github/workflows/services-test-ftp.yml) usa [fauria/vsftpd](https://github.com/fauria/docker-vsftpd) y también contempla [fclairamb/ftpserver](https://github.com/fclairamb/ftpserver). El repositorio incluye [la configuración de este último](services/ftp/tests/fclairamb-ftpserver/ftpserver.json), pero no se encontró el ejecutable en la máquina. Basta con instalar uno de los dos para empezar. Se eligió vsftpd para reproducir el trabajo de CI que usa Docker.
+
+```bash
+almacen_lab pull ftp
+almacen_lab up -d ftp
+curl -fsS --retry 12 --retry-connrefused --retry-delay 1 \
+  --ftp-pasv --user user:password ftp://127.0.0.1:2121/
+(
+  cd "$GO_STORAGE_ROOT/services/ftp" || exit 1
+  export STORAGE_FTP_INTEGRATION_TEST=on STORAGE_FTP_CREDENTIAL=basic:user:password
+  export STORAGE_FTP_ENDPOINT=tcp:127.0.0.1:2121
+  go test -count=1 -race -v ./tests
+)
+```
+
+Un listado vacío puede ser correcto en una cuenta nueva. Se redujo el rango pasivo de CI a diez puertos para el laboratorio. Si el inicio de sesión funciona pero falla el listado, revisar el mapeo de esos puertos y `PASV_ADDRESS`. Comprobar los casos omitidos por la inicialización de `Features()` en FTP descrita en la auditoría. Para detener el servicio, ejecutar `almacen_lab stop ftp`.
+
+### 6.5. Kubo para IPFS
+
+El [workflow de IPFS](.github/workflows/services-test-ipfs.yml) utiliza las series antiguas 0.8 y 0.9. La propuesta usa [Kubo en Docker](https://docs.ipfs.tech/install/run-ipfs-inside-docker/) en modo sin conexión a la red pública, con la API y el gateway disponibles localmente. La compatibilidad del cliente Go con esta versión se debe comprobar.
+
+```bash
+almacen_lab pull ipfs
+almacen_lab up -d ipfs
+curl -fsS --retry 15 --retry-connrefused --retry-delay 2 \
+  -X POST http://127.0.0.1:5001/api/v0/version
+cid=$(printf 'prueba local' | almacen_lab exec -T ipfs ipfs add -Q)
+curl -fsS "http://127.0.0.1:8081/ipfs/$cid"
+(
+  cd "$GO_STORAGE_ROOT/services/ipfs" || exit 1
+  export STORAGE_IPFS_INTEGRATION_TEST=on
+  export STORAGE_IPFS_ENDPOINT=http:127.0.0.1:5001
+  export STORAGE_IPFS_GATEWAY=http:127.0.0.1:8081
+  go test -count=1 -race -v ./tests
+)
+```
+
+El gateway debería devolver `prueba local`. El puerto 8081 evita colisionar con OSS. Para detener el nodo, ejecutar `almacen_lab stop ipfs`.
+
+### 6.6. Hadoop HDFS en un solo nodo
+
+El [workflow de HDFS](.github/workflows/services-test-hdfs.yml) utiliza Java 11 y varias versiones de Hadoop entre 2.10.1 y 3.3.1. La [imagen de Apache Hadoop 3.4.1](https://hub.docker.com/r/apache/hadoop/tags) incluye su propia JVM. La receta adapta el [modo de un solo nodo](https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-common/SingleCluster.html) a un contenedor sin YARN. Para reproducir exactamente la matriz histórica de CI se necesitarían entornos adicionales con esas versiones.
+
+```bash
+almacen_lab pull hdfs
+almacen_lab up -d hdfs
+almacen_lab logs --tail 40 hdfs
+almacen_lab exec -T hdfs hdfs dfsadmin -fs hdfs://hdfs:8020 -report
+```
+
+Esperar a que el informe muestre un DataNode activo y el NameNode salga del modo seguro. La consola web está en `http://127.0.0.1:9870`. Verificar una transferencia antes de ejecutar Go.
+
+```bash
+almacen_lab exec -T hdfs bash -ec '
+  printf "prueba HDFS\n" | hdfs dfs -fs hdfs://hdfs:8020 -put -f - /comprobacion
+  hdfs dfs -fs hdfs://hdfs:8020 -cat /comprobacion
+'
+(
+  cd "$GO_STORAGE_ROOT/services/hdfs" || exit 1
+  unset HADOOP_CONF_DIR HADOOP_HOME
+  export STORAGE_HDFS_INTEGRATION_TEST=on STORAGE_HDFS_ENDPOINT=tcp:127.0.0.1:8020
+  go test -count=1 -race -v ./tests
+)
+```
+
+El cliente contacta primero con el NameNode y después con la dirección de datos que este anuncia. Si la prueba dentro del contenedor funciona pero Go falla al transferir bloques, revisar el acceso desde Linux a la dirección del DataNode en la red de Docker. Publicar el puerto RPC por sí solo no garantiza esa conectividad. Para detenerlo, ejecutar `almacen_lab stop hdfs`.
+
+### 6.7. WebDAV mediante rclone
+
+La imagen de [rclone](https://rclone.org/install/) permite levantar [un servidor WebDAV](https://rclone.org/commands/rclone_serve_webdav/) sobre un directorio local del contenedor. El [backend WebDAV](services/webdav/utils.go#L83) sigue sin constructor funcional. Por ahora se puede verificar el servidor independientemente.
+
+```bash
+almacen_lab pull webdav
+almacen_lab up -d webdav
+curl -fsS --retry 12 --retry-connrefused --retry-delay 1 \
+  -u lab:local-dav -X PROPFIND -H 'Depth: 0' http://127.0.0.1:8082/
+printf 'prueba WebDAV' | curl -fsS -u lab:local-dav -T - http://127.0.0.1:8082/prueba.txt
+curl -fsS -u lab:local-dav http://127.0.0.1:8082/prueba.txt
+curl -fsS -u lab:local-dav -X DELETE http://127.0.0.1:8082/prueba.txt
+```
+
+La lectura debe devolver el contenido enviado. La primera prueba de conformidad del futuro backend podría repetir esta secuencia. Para detenerlo, ejecutar `almacen_lab stop webdav`.
+
+### 6.8. CephFS mediante MicroCeph en una máquina virtual
+
+El [constructor de CephFS](services/cephfs/utils.go#L80) todavía produce `panic`. Aplazar la preparación del clúster hasta abordar F5.5 de la auditoría. Para este caso se propone una máquina virtual Ubuntu Server desechable con `snapd`, red privada y espacio para el sistema y tres archivos de 4 GiB. La máquina virtual permite aislar los servicios de almacenamiento, los dispositivos de bucle y los permisos de administración del equipo Debian.
+
+Ejecutar **dentro de la máquina virtual nueva** los pasos de [MicroCeph](https://github.com/canonical/microceph) y [creación de volúmenes de CephFS](https://docs.ceph.com/en/latest/cephfs/fs-volumes/). El ejemplo usa archivos de bucle y no requiere entregar discos físicos al clúster.
+
+```bash
+sudo snap install microceph
+sudo microceph cluster bootstrap
+sudo microceph disk add loop,4G,3
+sudo microceph status
+sudo microceph.ceph status
+sudo microceph.ceph fs volume create gostorage
+sudo microceph.ceph fs ls
+sudo microceph.ceph fs status gostorage
+```
+
+Confirmar que los tres OSD estén activos y que haya un MDS activo para el sistema de archivos. Si falta el MDS, revisar la configuración de los servicios del clúster antes de probar el cliente. El clúster por sí solo no implementa el backend Go. Aún hay que decidir si se accederá mediante una biblioteca nativa o un montaje CephFS y definir la autenticación de prueba. Para pausar el entorno, apagar la máquina virtual de forma ordenada.
+
+### 6.9. Red local de Storj con Docker Compose
+
+[Storj Up](https://github.com/storj/up) genera un proyecto Compose con satélite, nodos y servicios auxiliares. El generador se instala con Go en un directorio temporal dedicado. Los servidores se ejecutan en Docker. Comprobar los puertos que publique la configuración generada, ya que este proyecto es independiente del anterior y puede tener otros valores predeterminados.
+
+```bash
+STORJ_LAB="$(mktemp -d)" || exit 1
+export STORJ_LAB
+mkdir "$STORJ_LAB/bin" "$STORJ_LAB/cluster"
+GOBIN="$STORJ_LAB/bin" go install storj.io/storj-up@latest
+go version -m "$STORJ_LAB/bin/storj-up"
+(
+  cd "$STORJ_LAB/cluster" || exit 1
+  "$STORJ_LAB/bin/storj-up" init db,core,admin,edge,minimal
+  docker compose -p gostorage-storj config --services
+  docker compose -p gostorage-storj config --quiet
+)
+```
+
+Registrar la versión resuelta del generador para repetir la instalación. Revisar el archivo de Compose en `$STORJ_LAB/cluster`, los puertos ocupados y las direcciones anunciadas por los nodos. Si la configuración expone puertos fuera de la máquina, limitar las publicaciones al entorno de pruebas o usar una máquina virtual privada. Arrancar la red cuando la configuración sea adecuada.
+
+```bash
+(
+  cd "$STORJ_LAB/cluster" || exit 1
+  docker compose -p gostorage-storj up -d
+  docker compose -p gostorage-storj ps
+  "$STORJ_LAB/bin/storj-up" credentials
+)
+```
+
+El último comando muestra datos de acceso. Conservarlos fuera de Git y de las bitácoras. Si la red todavía está arrancando, revisar los registros y volver a solicitar las credenciales. Crear un bucket `gostorage-test` desde la consola del satélite local o mediante Uplink con el acceso de esa red. Confirmar que el permiso de acceso corresponde a la red de pruebas y al bucket elegido.
+
+[El cliente Storj](services/storj/utils.go) llama a `uplink.ParseAccess`. Aunque el formato de la biblioteca usa el prefijo `apikey:`, su valor debe ser el **access grant serializado** de Storj. Las claves del gateway S3 no sirven para esta llamada.
+
+```bash
+(
+  cd "$GO_STORAGE_ROOT/services/storj" || exit 1
+  read -r -s -p 'Access grant de la red local: ' grant
+  printf '\n'
+  export STORAGE_STORJ_CREDENTIAL="apikey:${grant:?Falta el access grant}"
+  export STORAGE_STORJ_NAME=gostorage-test STORAGE_STORJ_INTEGRATION_TEST=on
+  export STORAGE_STORJ_LOCATION=local
+  go test -count=1 -race -v ./tests
+)
+```
+
+Para detener esta red de manera independiente, ejecutar lo siguiente.
+
+```bash
+(cd "$STORJ_LAB/cluster" && docker compose -p gostorage-storj down)
+```
+
+## 7. Cobertura prevista y servicios externos
+
+Los 27 servicios quedan repartidos en los siguientes grupos. La disponibilidad de un servidor de referencia es independiente de la madurez del cliente Go.
+
+| Cobertura | Backends | Condición |
+|---|---|---|
+| Local comprobada | `memory`, `fs`, `tar` | Pasaron las suites locales actuales. Persisten los defectos documentados en la auditoría. |
+| Local parcial comprobada | `oss` | OSS Emulator cubre operaciones básicas. Véanse las incompatibilidades de la sección 4. |
+| Local propuesta con contenedores | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs` | Pendiente de ejecutar las integraciones. GCS requiere adaptar la autenticación. |
+| Local con red de desarrollo | `storj` | Requiere una red de nodos, un bucket y un permiso de acceso local. |
+| Pendiente de implementación | `zip`, `webdav`, `cephfs` | ZIP puede probarse con archivos de prueba creados mediante `archive/zip` de Go. WebDAV y CephFS tienen instrucciones de preparación en este informe. |
+| Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `obs`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI y US3 tienen además constructores sin implementar. |
+
+Para el último grupo, empezar con servidores de prueba de [net/http/httptest](https://pkg.go.dev/net/http/httptest), incluido en Go. Cuando el SDK lo permita, inyectar el endpoint o el transporte HTTP y reproducir respuestas válidas, errores y paginación. Una cuenta específica de pruebas sigue siendo importante para comprobar autenticación, permisos, firmas, límites y particularidades de cada proveedor. Un endpoint compatible con S3 solo ejercita el adaptador nativo del proveedor si ese adaptador utiliza realmente dicho protocolo.
+
+## 8. Operación y continuidad entre sesiones
+
+### 8.1. Verificación y apagado
+
+```bash
+almacen_lab ps -a
+almacen_lab logs --tail 50
+almacen_lab stop
+```
+
+`almacen_lab stop` conserva los contenedores. Para retirar los contenedores y la red del proyecto, ejecutar `almacen_lab down` cuando se haya terminado con sus datos. Para retirar también los volúmenes de prueba, usar `almacen_lab down --volumes` únicamente si se pueden descartar. Storj, SeaweedFS, OSS y la máquina virtual de Ceph tienen sus propios procedimientos de apagado. Las imágenes descargadas y la caché de construcción permanecen disponibles.
+
+Para recuperar una sesión, consultar `docker compose ls -a`, localizar el archivo generado y volver a definir `LAB_STORAGE` y la función de la sección 5.2. Si el directorio temporal desapareció, extraer otra vez el YAML. Conservar el mismo nombre de proyecto para gestionar los contenedores de esa instalación.
+
+### 8.2. Siguiente paso recomendado
+
+Primero validar S3 y MinIO con un bucket local. Después ejecutar las pruebas sobre vsftpd y Azurite, preparar el cliente de GCS y aislar las incompatibilidades del emulador OSS. Incorporar IPFS y HDFS una vez consolidada esa base.
+
+Cuando las recetas estén comprobadas, la propuesta es trasladar el bloque de Compose a `compose.test.yaml`, documentar las variables en `.env.test.example` y organizar la preparación de servicios en `tests/infrastructure/`. Los futuros objetivos `make test-env-up`, `make test-env-status`, `make test-integration-local` y `make test-env-down` podrían automatizar la operación. Esos archivos y objetivos siguen siendo propuestas. Este informe contiene la configuración necesaria para empezar sin depender de ellos.
+
+### 8.3. Registro de nuevas ejecuciones
+
+Anotar la fecha, el commit, el servicio, la versión o digest de la imagen, el comando ejecutado y el resultado. Separar las pruebas que pasaron, las que fallaron y las omitidas. Si hay fallos, distinguir entre un problema de arranque o conectividad, una limitación del emulador y un defecto del cliente. Evitar copiar credenciales, cabeceras de autorización o URL firmadas en el registro.
+
+| Fecha | Servicio | Verificación | Resultado o siguiente paso |
+|---|---|---|---|
+| 2026-12-18 | Núcleo, auxiliares, FS, Memory, TAR y firma OSS | Pruebas Go con detector de carreras | Satisfactorias en el alcance de la sección 3. |
+| 2026-12-18 | OSS Emulator 1.0.0 | Suite de integración con bucket temporal | Resultado parcial. Reproducir primero `HEAD ?objectMeta` y mantener separado el ciclo multipart. |
+| 2026-12-18 | Laboratorio Compose | Validación local del archivo y consulta de manifiestos | Pendientes la construcción de MinIO y las pruebas de ejecución de los contenedores. |
+
+### 2026-12-18 · Ejecución local tras las primeras correcciones
+
+Revisión de partida `9ba44a14c0eebd4ea9e5129e0d5c4358b694f062` con los cambios locales de la [primera ejecución de la auditoría](AUDITORIA-API.md#2026-12-18--primera-ejecución-sin-instalaciones). Se usaron Go 1.27.1 en Linux amd64, CGO, los módulos ya disponibles en caché y `GOPROXY=off`. No hubo instalaciones, contenedores ni acceso a cuentas reales.
+
+La tabla cuenta las pruebas y subpruebas individuales que Go registró con `pass` o `skip`, incluidos los grupos que contienen subpruebas. Se excluyen los paquetes sin archivos de prueba y las repeticiones de diagnóstico. Las suites de Go para Linux se ejecutaron con `-mod=readonly -count=1 -race`. El registro JSON permitió separar las omisiones de los resultados satisfactorios.
+
+| Grupo | Pasaron | Fallaron | Omitidas | Procedimiento |
+|---|---:|---:|---:|---|
+| Núcleo y auditoría | 81 | 0 | 5 | `STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...`. Las comprobaciones por módulo heredan el detector de carreras. |
+| Credential y Endpoint | 57 | 0 | 0 | Sección 3, con 9 y 48 resultados respectivamente. |
+| Memory | 49 | 0 | 0 | Sección 3, incluidas las pruebas de los adaptadores de archivos. |
+| FS | 155 | 0 | 0 | Sección 3 con `STORAGE_FS_INTEGRATION_TEST=on`. |
+| TAR | 7 | 0 | 0 | Sección 3 con archivos temporales. |
+| S3 | 4 | 0 | 0 | `go test -mod=readonly -count=1 -race .` en `services/s3`. Solo configuración, capacidades y operaciones deshabilitadas. |
+| FTP | 1 | 0 | 0 | `go test -mod=readonly -count=1 -race -run '^TestStorageFeatures$' .` en `services/ftp`, con inicio de sesión simulado en loopback. |
+| Firma OSS | 1 | 0 | 0 | Sección 3, firma de escritura calculada localmente. |
+| OSS Emulator 1.0.0 | 25 | 0 | 0 | Filtro de la sección 4.2 con `-race -json`, puerto efímero y almacenamiento temporal. |
+| **Total Linux** | **380** | **0** | **5** | El filtro de OSS selecciona expresamente el subconjunto compatible. |
+
+La comprobación general de `Storage` omitió Azure Files, FTP, HDFS, IPFS y Storj porque sus constructores requieren un servidor o un permiso de acceso. FTP se verificó por separado con una simulación. La prueba no cubre el canal de datos. En los cinco proveedores sin implementación se comprobó la devolución controlada de `ErrNotImplemented`. No se probaron transferencias en esos proveedores.
+
+En OSS se aisló además la consulta de metadatos sobre un mismo objeto temporal. `PUT` y `HEAD` devolvieron HTTP 200. `HEAD ?objectMeta` devolvió HTTP 400, como en la sección 4. El filtro excluyó las operaciones incompatibles y no se repitió la suite completa. Las instancias del emulador se detuvieron al terminar.
+
+Los 27 proveedores compilaron individualmente con `go build -buildvcs=false -mod=readonly ./...`. Se verificó con `go vet` el comando de auditoría, el registro de servicios, los tipos, los adaptadores, FS, Memory y TAR. La matriz se generó dos veces con resultados idénticos.
+
+También pasaron dos pruebas de FS en JavaScript con Node.js 24.12.0, fuera del recuento de Linux y sin detector de carreras. El siguiente comando reproduce la ejecución desde la raíz.
+
+```bash
+(cd services/fs && GOOS=js GOARCH=wasm go test -mod=readonly -count=1 \
+  -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" -run '^Test(JSList|WriteOffset)$' .)
+```
+
+### 2026-12-18 · F2.2 · Pruebas de configuración mediante mapas
+
+Sobre `9ba44a14c0eebd4ea9e5129e0d5c4358b694f062` y los cambios locales de la auditoría, se usó Go 1.27.5 en Linux amd64 con `GOPROXY=off`. No se instalaron dependencias ni se usaron cuentas o servidores externos. Los 27 proveedores y `services/example` compilaron por separado con `go build -buildvcs=false -mod=readonly ./...`. Dos generaciones consecutivas produjeron los mismos 29 archivos, incluida la fábrica de referencia de `definitions/tests`. Se respetó el formato previo de OSS.
+
+| Grupo | Pasaron | Fallaron | Omitidas |
+|---|---:|---:|---:|
+| Núcleo, generador y auditoría | 117 | 0 | 5 |
+| FS con integración local, última ejecución | 156 | 0 | 0 |
+| Memory y TAR | 56 | 0 | 0 |
+| S3 local | 7 | 0 | 0 |
+| Kodo y QingStor, pruebas de tipos | 2 | 0 | 0 |
+| Firma OSS local | 1 | 0 | 0 |
+| **Total de pruebas y subpruebas en las ejecuciones finales** | **339** | **0** | **5** |
+
+Las 27 pruebas de `FromMap` pasaron, incluso en los módulos sin constructor operativo. Las cinco omisiones corresponden únicamente a la apertura de `Storage` en Azure Files, FTP, HDFS, IPFS y Storj, que requiere servicios o credenciales adicionales. La matriz de operaciones regenerada coincidió con el CSV anterior.
+
+**Incidencia independiente.** En la primera ejecución de FS falló `TestStorage/TestList/TestListWithoutListMode`. La [preparación del listado](tests/storager_list.go#L40) puede elegir cero objetos con `rand.Intn(16)`, de modo que ninguna escritura crea el directorio. Al repetir ese caso 100 veces en una copia limpia del commit de referencia con `GODEBUG=randautoseed=0`, se reprodujo el fallo cinco veces. La suite completa pasó al repetirla en el árbol de trabajo. Se dejó la prueba de listados sin cambios.
+
+Para reproducir las verificaciones de F2.2 desde la raíz, usar una caché de módulos ya preparada.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+for modulo in fs memory tar; do
+  (cd "services/$modulo" && STORAGE_FS_INTEGRATION_TEST=on go test -mod=readonly -race -count=1 -json ./...)
+done
+(cd services/s3 && go test -mod=readonly -race -count=1 -json .)
+for modulo in kodo qingstor; do
+  (cd "services/$modulo" && go test -mod=readonly -race -count=1 -json -run '^TestFactoryMap' .)
+done
+(cd services/oss && go test -mod=readonly -race -count=1 -json -run '^TestQuerySign' .)
+```

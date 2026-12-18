@@ -127,7 +127,7 @@ func (f *Factory) newService() (srv *Service, err error) {
 		}
 	}()
 
-	srv = &Service{}
+	srv = &Service{f: *f, features: f.serviceFeatures()}
 
 	ep, err := endpoint.Parse(f.Endpoint)
 	if err != nil {

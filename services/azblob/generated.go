@@ -3,7 +3,7 @@ package azblob
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -168,25 +168,55 @@ func (f *Factory) FromString(conn string) (err error) {
 	}
 	return nil
 }
-func (f *Factory) WithPairs(ps ...types.Pair) (err error) {
-	for _, v := range ps {
-		switch v.Key {
-		case "credential":
-			f.Credential = v.Value.(string)
-		case "enable_virtual_dir":
-			f.EnableVirtualDir = v.Value.(bool)
-		case "endpoint":
-			f.Endpoint = v.Value.(string)
-		case "name":
-			f.Name = v.Value.(string)
-		case "work_dir":
-			f.WorkDir = v.Value.(string)
+func (f *Factory) setOption(key string, value interface{}, strict bool) error {
+	var ok bool
+	var expected string
+	switch key {
+	case "credential":
+		f.Credential, ok = value.(string)
+		expected = "string"
+	case "enable_virtual_dir":
+		f.EnableVirtualDir, ok = value.(bool)
+		expected = "bool"
+	case "endpoint":
+		f.Endpoint, ok = value.(string)
+		expected = "string"
+	case "name":
+		f.Name, ok = value.(string)
+		expected = "string"
+	case "work_dir":
+		f.WorkDir, ok = value.(string)
+		expected = "string"
+	default:
+		if strict {
+			return services.PairUnsupportedError{Pair: types.Pair{Key: key}}
 		}
+		return nil
+	}
+	if !ok {
+		return fmt.Errorf("%w: factory option %q expects %s, got %T", services.ErrRestrictionDissatisfied, key, expected, value)
 	}
 	return nil
 }
+func (f *Factory) WithPairs(ps ...types.Pair) (err error) {
+	next := *f
+	for _, p := range ps {
+		if err := next.setOption(p.Key, p.Value, false); err != nil {
+			return err
+		}
+	}
+	*f = next
+	return nil
+}
 func (f *Factory) FromMap(m map[string]interface{}) (err error) {
-	return errors.New("FromMap not implemented")
+	next := *f
+	for key, value := range m {
+		if err := next.setOption(key, value, true); err != nil {
+			return err
+		}
+	}
+	*f = next
+	return nil
 }
 func (f *Factory) NewServicer() (srv types.Servicer, err error) {
 	return f.newService()

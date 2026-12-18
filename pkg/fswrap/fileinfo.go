@@ -15,6 +15,7 @@ package fswrap
 
 import (
 	"os"
+	"path"
 	"time"
 
 	"github.com/rgglez/go-storage/v5/types"
@@ -25,11 +26,12 @@ type fileInfoWrapper struct {
 }
 
 func (o fileInfoWrapper) Name() string {
-	return o.object.Path
+	return path.Base(o.object.Path)
 }
 
 func (o fileInfoWrapper) Size() int64 {
-	return o.object.MustGetContentLength()
+	size, _ := o.object.GetContentLength()
+	return size
 }
 
 func (o fileInfoWrapper) Mode() os.FileMode {
@@ -37,7 +39,8 @@ func (o fileInfoWrapper) Mode() os.FileMode {
 }
 
 func (o fileInfoWrapper) ModTime() time.Time {
-	return o.object.MustGetLastModified()
+	mtime, _ := o.object.GetLastModified()
+	return mtime
 }
 
 func (o fileInfoWrapper) IsDir() bool {

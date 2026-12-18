@@ -141,7 +141,7 @@ func (gs *genService) generateHeader() {
 		AddPath("net/http").
 		AddPath("strings").
 		AddPath("time").
-		AddPath("errors").
+		AddPath("fmt").
 		AddLine().
 		AddPath("github.com/rgglez/go-storage/v5/services").
 		AddPath("github.com/rgglez/go-storage/v5/types")
@@ -365,7 +365,9 @@ func (gs *genService) generateFactory() {
 
 	parseStorage := gg.If(`partStorage != ""`)
 	// WorkDir is required.
-	if pm["name"] {
+	if gs.implemented[NamespaceFactory]["parse_storage_path"] {
+		parseStorage.AddBody(gg.S("f.parseStoragePath(partStorage)"))
+	} else if pm["name"] {
 		parseStorage.AddBody(gg.S(`slash := strings.IndexByte(partStorage[1:], '/')
 		if slash == -1 {
 			f.Name = partStorage[1:]
@@ -411,32 +413,57 @@ func (gs *genService) generateFactory() {
 
 	fromString.AddBody(gg.Return("nil"))
 
-	withPairs := f.NewFunction("WithPairs").
-		WithReceiver("f", "*Factory").
-		AddParameter("ps", "...types.Pair").
-		AddResult("err", "error")
-	withPairs.AddBody(
-		gg.For("_, v := range ps").AddBody(gg.Embed(func() gg.Node {
-			s := gg.Switch("v.Key")
-
-			for _, v := range SortPairs(fd) {
-				nameP := templateutils.ToPascal(v.Name)
-
-				s.NewCase(gg.Lit(v.Name)).AddBody(
-					gg.S("f.%s = v.Value.(%s)",
-						nameP, v.Type.FullName(gs.data.Name)))
-			}
-
-			return s
-		})),
+	// Both entry points use the same normalized list of factory options.
+	// Existing pair callers can pass unrelated options. Maps are strict.
+	options := gg.Switch("key")
+	for _, v := range SortPairs(fd) {
+		name := templateutils.ToPascal(v.Name)
+		typ := v.Type.FullName(gs.data.Name)
+		options.NewCase(gg.Lit(v.Name)).AddBody(
+			gg.S("f.%s, ok = value.(%s)", name, typ),
+			gg.S("expected = %q", typ),
+		)
+	}
+	options.NewDefault().AddBody(
+		gg.If("strict").AddBody(gg.Return("services.PairUnsupportedError{Pair: types.Pair{Key: key}}")),
 		gg.Return("nil"),
 	)
+	f.NewFunction("setOption").
+		WithReceiver("f", "*Factory").
+		AddParameter("key", "string").
+		AddParameter("value", "interface{}").
+		AddParameter("strict", "bool").
+		AddResult("", "error").
+		AddBody("var ok bool", "var expected string", options,
+			gg.If("!ok").AddBody(gg.Return(`fmt.Errorf("%w: factory option %q expects %s, got %T", services.ErrRestrictionDissatisfied, key, expected, value)`)),
+			gg.Return("nil"),
+		)
 
-	fromMap := f.NewFunction("FromMap").
+	f.NewFunction("WithPairs").
+		WithReceiver("f", "*Factory").
+		AddParameter("ps", "...types.Pair").
+		AddResult("err", "error").
+		AddBody(`next := *f
+for _, p := range ps {
+    if err := next.setOption(p.Key, p.Value, false); err != nil {
+        return err
+    }
+}
+*f = next
+return nil`)
+
+	f.NewFunction("FromMap").
 		WithReceiver("f", "*Factory").
 		AddParameter("m", "map[string]interface{}").
-		AddResult("err", "error")
-	fromMap.AddBody(`return errors.New("FromMap not implemented")`)
+		AddResult("err", "error").
+		AddBody(`next := *f
+for key, value := range m {
+    if err := next.setOption(key, value, true); err != nil {
+        return err
+    }
+}
+*f = next
+return nil`)
 
 	// Generate NewServicer
 	newServicer := f.NewFunction("NewServicer").
@@ -444,7 +471,7 @@ func (gs *genService) generateFactory() {
 		AddResult("srv", "types.Servicer").
 		AddResult("err", "error")
 	if gs.data.Service == nil {
-		newServicer.AddBody(`return nil, errors.New("servicer not implemented")`)
+		newServicer.AddBody(`return nil, fmt.Errorf("servicer not implemented")`)
 	} else if !gs.implemented[NamespaceFactory]["new_service"] {
 		log.Error("We should implement operation [newService], but not")
 		log.Infof("Please implement them like the following:")
@@ -462,7 +489,7 @@ func (gs *genService) generateFactory() {
 		AddResult("sto", "types.Storager").
 		AddResult("err", "error")
 	if gs.data.Storage == nil {
-		newStorager.AddBody(`return nil, errors.New("storager not implemented")`)
+		newStorager.AddBody(`return nil, fmt.Errorf("storager not implemented")`)
 	} else if !gs.implemented[NamespaceFactory]["new_storage"] {
 		log.Error("We should implement operation [newStorage], but not")
 		log.Infof("Please implement them like the following:")

@@ -1,9 +1,12 @@
 # ocios — Oracle Cloud Infrastructure Object Storage
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/ocios.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/ocios)
-[![Status](https://img.shields.io/badge/status-stable-brightgreen)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stub-lightgrey)](https://github.com/rgglez/go-storage)
 
 Backend for [Oracle Cloud Infrastructure (OCI) Object Storage](https://www.oracle.com/cloud/storage/object-storage/).
+
+> **Stub** — `NewStorager` returns an error that matches `types.ErrNotImplemented`.
+> The examples and configuration below describe the planned API.
 
 ## Install
 
@@ -62,13 +65,9 @@ store, err := services.NewStoragerFromString(
 
 | Interface | Supported |
 |-----------|-----------|
-| `Storager` | Yes |
-| `Servicer` | Yes |
-| `Multiparter` | Yes |
-
-## Notes
-
-> **Alpha/stub status**: some operations may not be fully implemented.
+| `Storager` | No |
+| `Servicer` | No |
+| `Multiparter` | No |
 
 ## References
 

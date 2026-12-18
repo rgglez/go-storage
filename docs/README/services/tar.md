@@ -46,7 +46,11 @@ store, err := services.NewStoragerFromString(
 | name | `/path/to/archive.tar` | Absolute path to the `.tar` file — placed right after `://` |
 | work_dir | `/subdir/` | Optional path prefix inside the archive |
 
-No credential or endpoint required.
+The first `.tar/` separates the archive from the optional prefix. Paths returned
+by `List` and accepted by `Read` and `Stat` are relative to that prefix.
+For existing callers, an explicit `WithEndpoint("file:/path/to/archive.tar")`
+takes precedence over `WithName`. Close the archive when finished using
+`defer sto.(*tar.Storage).Close()` after checking the constructor error.
 
 ## Configuration
 

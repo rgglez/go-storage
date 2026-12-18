@@ -20,8 +20,10 @@ package fswrap
 import (
 	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"path"
+	"sort"
 
 	"github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/types"
@@ -52,6 +54,9 @@ type fsWrapper struct {
 }
 
 func (w fsWrapper) Open(name string) (fs.File, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
 	o, err := w.store.Stat(name)
 	if err != nil {
 		return nil, err
@@ -60,33 +65,14 @@ func (w fsWrapper) Open(name string) (fs.File, error) {
 }
 
 func (w fsWrapper) Glob(name string) ([]string, error) {
-	it, err := w.store.List("", pairs.WithListMode(types.ListModePrefix))
-	if err != nil {
-		return nil, err
-	}
-
-	s := make([]string, 0)
-	for {
-		o, err := it.Next()
-		if err != nil && errors.Is(err, types.IterateDone) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-
-		ok, err := path.Match(name, o.Path)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			s = append(s, o.Path)
-		}
-	}
-	return s, nil
+	// Hide GlobFS to let the standard library walk nested directories.
+	return fs.Glob(struct{ fs.ReadDirFS }{w}, name)
 }
 
 func (w fsWrapper) ReadDir(name string) ([]fs.DirEntry, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "readdir", Path: name, Err: fs.ErrInvalid}
+	}
 	it, err := w.store.List(name, pairs.WithListMode(types.ListModeDir))
 	if err != nil {
 		return nil, err
@@ -104,10 +90,14 @@ func (w fsWrapper) ReadDir(name string) ([]fs.DirEntry, error) {
 
 		ds = append(ds, dirEntryWrapper{o})
 	}
+	sort.Slice(ds, func(i, j int) bool { return ds[i].Name() < ds[j].Name() })
 	return ds, nil
 }
 
 func (w fsWrapper) ReadFile(name string) ([]byte, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "readfile", Path: name, Err: fs.ErrInvalid}
+	}
 	var buf bytes.Buffer
 
 	_, err := w.store.Read(name, &buf)
@@ -118,6 +108,9 @@ func (w fsWrapper) ReadFile(name string) ([]byte, error) {
 }
 
 func (w fsWrapper) Stat(name string) (fs.FileInfo, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrInvalid}
+	}
 	o, err := w.store.Stat(name)
 	if err != nil {
 		return nil, err
@@ -126,7 +119,8 @@ func (w fsWrapper) Stat(name string) (fs.FileInfo, error) {
 }
 
 func (w fsWrapper) Sub(dir string) (fs.FS, error) {
-	panic("implement me")
+	// Hide SubFS to delegate validation and path translation to io/fs.
+	return fs.Sub(struct{ fs.ReadDirFS }{w}, dir)
 }
 
 type fileWrapper struct {
@@ -137,25 +131,35 @@ type fileWrapper struct {
 	buf    bytes.Buffer
 }
 
-func (o fileWrapper) Stat() (fs.FileInfo, error) {
+func (o *fileWrapper) Stat() (fs.FileInfo, error) {
 	return &fileInfoWrapper{o.object}, nil
 }
 
-func (o fileWrapper) Read(bs []byte) (int, error) {
-	size := int64(len(bs))
-
-	n, err := o.store.Read(o.object.Path, &o.buf, pairs.WithSize(size), pairs.WithOffset(o.offset))
-	if err != nil {
-		return int(n), err
+func (o *fileWrapper) Read(bs []byte) (int, error) {
+	if len(bs) == 0 {
+		return 0, nil
 	}
-	o.offset += n
-
-	nn := copy(bs, o.buf.Bytes())
-	o.buf.Reset() // Reset internal buffer after copy
-	return nn, nil
+	if o.object.Mode.IsDir() {
+		return 0, fs.ErrInvalid
+	}
+	size := int64(len(bs))
+	if length, ok := o.object.GetContentLength(); ok {
+		if o.offset >= length {
+			return 0, io.EOF
+		}
+		size = min(size, length-o.offset)
+	}
+	o.buf.Reset()
+	_, err := o.store.Read(o.object.Path, &o.buf, pairs.WithSize(size), pairs.WithOffset(o.offset))
+	n := copy(bs, o.buf.Bytes())
+	o.offset += int64(n)
+	if n == 0 && err == nil {
+		err = io.EOF
+	}
+	return n, err
 }
 
-func (o fileWrapper) Close() error {
+func (o *fileWrapper) Close() error {
 	return nil
 }
 
@@ -164,7 +168,7 @@ type dirEntryWrapper struct {
 }
 
 func (d dirEntryWrapper) Name() string {
-	return d.object.Path
+	return path.Base(d.object.Path)
 }
 
 func (d dirEntryWrapper) IsDir() bool {

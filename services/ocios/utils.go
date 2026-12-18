@@ -74,15 +74,9 @@ func NewStorager(pairs ...types.Pair) (types.Storager, error) {
 	return f.newStorage()
 }
 
-// newStorage will create a storage client.
-func (f *Factory) newStorage() (store *Storage, err error) {
-	defer func() {
-		if err != nil {
-			err = services.InitError{Op: "new_storager", Type: Type, Err: formatError(err)}
-		}
-	}()
-
-	panic("implement me")
+// Return a nil interface until the storage operations are implemented.
+func (f *Factory) newStorage() (types.Storager, error) {
+	return nil, services.InitError{Op: "new_storager", Type: Type, Err: types.ErrNotImplemented}
 }
 
 func (s *Storage) formatError(op string, err error, path ...string) error {

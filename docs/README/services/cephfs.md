@@ -1,11 +1,12 @@
 # cephfs — Ceph Filesystem
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/cephfs.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/cephfs)
-[![Status](https://img.shields.io/badge/status-beta-yellow)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stub-lightgrey)](https://github.com/rgglez/go-storage)
 
 Backend for [Ceph Filesystem (CephFS)](https://docs.ceph.com/en/latest/cephfs/).
 
-> **Beta**: implemented but not fully integration-tested.
+> **Stub** — `NewStorager` returns an error that matches `types.ErrNotImplemented`.
+> The examples and configuration below describe the planned API.
 
 ## Install
 
@@ -60,7 +61,7 @@ store, err := services.NewStoragerFromString(
 
 | Interface | Supported |
 |-----------|-----------|
-| `Storager` | Yes |
+| `Storager` | No |
 
 ## References
 

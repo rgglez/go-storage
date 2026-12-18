@@ -1,11 +1,12 @@
 # zip — ZIP Archive Files
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/zip.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/zip)
-[![Status](https://img.shields.io/badge/status-alpha-red)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stub-lightgrey)](https://github.com/rgglez/go-storage)
 
 Read-access backend for ZIP archive files.
 
-> **Alpha**: still under active development; API may change and some operations may not be implemented.
+> **Stub** — `NewStorager` returns an error that matches `types.ErrNotImplemented`.
+> The examples and configuration below describe the planned API.
 
 ## Install
 
@@ -59,7 +60,7 @@ No credential or endpoint required.
 
 | Interface | Supported |
 |-----------|-----------|
-| `Storager` | Partial (read-only) |
+| `Storager` | No |
 
 ## References
 

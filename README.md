@@ -111,24 +111,25 @@ Each storage backend has its own reference page covering installation, configura
 | [memory](services/memory/) | In-memory storage (testing / ephemeral data) | [docs](docs/README/services/memory.md) | Stable |
 | [minio](services/minio/) | [MinIO](https://min.io) | [docs](docs/README/services/minio.md) | Stable |
 | [obs](services/obs/) | [Huawei Object Storage Service](https://www.huaweicloud.com/product/obs.html) | [docs](docs/README/services/obs.md) | Stable |
-| [ocios](services/ocios/) | [Oracle Cloud Infrastructure Object Storage](https://www.oracle.com/cloud/storage/object-storage/) | [docs](docs/README/services/ocios.md) | Stable |
+| [ocios](services/ocios/) | [Oracle Cloud Infrastructure Object Storage](https://www.oracle.com/cloud/storage/object-storage/) | [docs](docs/README/services/ocios.md) | Stub |
 | [oss](services/oss/) | [Aliyun Object Storage Service](https://www.aliyun.com/product/oss) | [docs](docs/README/services/oss.md) | Stable |
 | [qingstor](services/qingstor/) | [QingStor Object Storage](https://www.qingcloud.com/products/qingstor/) | [docs](docs/README/services/qingstor.md) | Stable |
 | [s3](services/s3/) | [Amazon S3](https://aws.amazon.com/s3/) (and S3-compatible services) | [docs](docs/README/services/s3.md) | Stable |
-| [cephfs](services/cephfs/) | [Ceph Filesystem](https://docs.ceph.com/en/latest/cephfs/) | [docs](docs/README/services/cephfs.md) | Beta |
+| [cephfs](services/cephfs/) | [Ceph Filesystem](https://docs.ceph.com/en/latest/cephfs/) | [docs](docs/README/services/cephfs.md) | Stub |
 | [hdfs](services/hdfs/) | [Hadoop Distributed File System](https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-hdfs/HdfsDesign.html) | [docs](docs/README/services/hdfs.md) | Beta |
 | [tar](services/tar/) | TAR archive files | [docs](docs/README/services/tar.md) | Beta |
-| [us3](services/us3/) | [UCloud Object Storage](https://www.ucloud.cn/site/product/ufile.html) | [docs](docs/README/services/us3.md) | Beta |
+| [us3](services/us3/) | [UCloud Object Storage](https://www.ucloud.cn/site/product/ufile.html) | [docs](docs/README/services/us3.md) | Stub |
 | [uss](services/uss/) | [UPYUN Storage Service](https://www.upyun.com/products/file-storage) | [docs](docs/README/services/uss.md) | Beta |
 | [onedrive](services/onedrive/) | [Microsoft OneDrive](https://www.microsoft.com/en-ww/microsoft-365/onedrive/online-cloud-storage) | [docs](docs/README/services/onedrive.md) | Alpha |
 | [storj](services/storj/) | [Storj Decentralized Cloud Storage](https://www.storj.io/) | [docs](docs/README/services/storj.md) | Alpha |
-| [webdav](services/webdav/) | [WebDAV](http://www.webdav.org/) | [docs](docs/README/services/webdav.md) | Alpha |
-| [zip](services/zip/) | ZIP archive files | [docs](docs/README/services/zip.md) | Alpha |
+| [webdav](services/webdav/) | [WebDAV](http://www.webdav.org/) | [docs](docs/README/services/webdav.md) | Stub |
+| [zip](services/zip/) | ZIP archive files | [docs](docs/README/services/zip.md) | Stub |
 
 **Status legend:**
 - **Stable** — Production-ready and fully integration-tested.
 - **Beta** — Implemented but not fully integration-tested.
 - **Alpha** — Still under active development.
+- **Stub** — The storage constructor returns an error matching `types.ErrNotImplemented`.
 
 ### 🧠 `docs/rfcs/` — Request for Comments
 

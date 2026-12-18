@@ -115,7 +115,7 @@ func (f *Factory) newService() (srv *Service, err error) {
 		}
 	}()
 
-	srv = &Service{}
+	srv = &Service{f: *f, features: f.serviceFeatures()}
 
 	cp, err := credential.Parse(f.Credential)
 	if err != nil {

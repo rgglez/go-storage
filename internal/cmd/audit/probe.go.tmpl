@@ -1,0 +1,95 @@
+// Compiled in the provider's own module so SDK versions stay isolated.
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+
+	backend "PROVIDER"
+	"github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/services"
+	"github.com/rgglez/go-storage/v5/types"
+)
+
+// Keep failures separate: a broken storage constructor must not hide service features.
+func inspect(kind string, opts []types.Pair) (result interface{}) {
+	defer func() {
+		if recover() != nil {
+			result = "panic"
+		}
+	}()
+	if kind == "Service" {
+		s, err := services.NewServicer(backend.Type, opts...)
+		if err != nil {
+			return "error"
+		}
+		return s.Features()
+	}
+	switch backend.Type {
+	case "azfile", "ftp", "hdfs", "ipfs", "storj":
+		return "pending"
+	}
+	s, err := services.NewStorager(backend.Type, opts...)
+	if errors.Is(err, types.ErrNotImplemented) && s == nil {
+		return "ErrNotImplemented"
+	}
+	if err != nil {
+		return "error"
+	}
+	if closer, ok := s.(interface{ Close() error }); ok {
+		defer closer.Close()
+	}
+	return s.Features()
+}
+
+// Every provider accepts work_dir, including those that need servers to open storage.
+func checkFactoryMap() string {
+	if _, err := services.NewFactoryFromMap(backend.Type, map[string]interface{}{}); err != nil {
+		return "empty map rejected"
+	}
+	opts := map[string]interface{}{"work_dir": "/from-map/"}
+	first, err := services.NewFactoryFromMap(backend.Type, opts)
+	if err != nil || first.(*backend.Factory).WorkDir != "/from-map/" {
+		return "work_dir not applied"
+	}
+	second, err := services.NewFactoryFromMap(backend.Type, opts, pairs.WithWorkDir("/override/"))
+	if err != nil || second.(*backend.Factory).WorkDir != "/override/" || first.(*backend.Factory).WorkDir != "/from-map/" {
+		return "override or isolation error"
+	}
+	if _, err := services.NewFactoryFromMap(backend.Type, map[string]interface{}{"work_dir": false}); !errors.Is(err, services.ErrRestrictionDissatisfied) {
+		return "invalid type not rejected"
+	}
+	if _, err := services.NewFactoryFromMap(backend.Type, map[string]interface{}{"unknown": true}); !errors.Is(err, services.ErrCapabilityInsufficient) {
+		return "unknown key not rejected"
+	}
+	return "ok"
+}
+
+func main() {
+	credential := "hmac:audit:dGVzdA=="
+	endpoint := "http:127.0.0.1:1"
+	switch backend.Type {
+	case "tar":
+		endpoint = "file:" + os.Args[1] + "/empty.tar"
+	case "dropbox":
+		credential = "apikey:audit"
+	case "onedrive":
+		credential = "base64:dGVzdA=="
+	case "gdrive", "gcs":
+		credential = "base64:" + base64.StdEncoding.EncodeToString([]byte(`{"type":"authorized_user","client_id":"test","client_secret":"test","refresh_token":"test"}`))
+	}
+	opts := []types.Pair{pairs.WithName("audit-test"), pairs.WithCredential(credential),
+		pairs.WithEndpoint(endpoint), pairs.WithLocation("us-east-1")}
+	if backend.Type == "fs" {
+		opts = append(opts, pairs.WithWorkDir(os.Args[1]))
+	}
+	result := map[string]interface{}{"Factory": checkFactoryMap()}
+	for _, kind := range []string{"Service", "Storage"} {
+		result[kind] = inspect(kind, opts)
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
+		panic(err)
+	}
+}

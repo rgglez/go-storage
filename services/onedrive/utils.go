@@ -129,8 +129,9 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 		workDir = f.WorkDir
 	}
 	store = &Storage{
-		client:  &onedriveClient{client},
-		workDir: workDir,
+		features: f.storageFeatures(),
+		client:   &onedriveClient{client},
+		workDir:  workDir,
 	}
 
 	return

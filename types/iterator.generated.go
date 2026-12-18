@@ -3,7 +3,8 @@ package types
 
 import ("context"
 "errors"
-"fmt")
+"fmt"
+"io")
 type Continuable interface{
 ContinuationToken()( string)}
 // NextBlockFunc is the func used in iterator.
@@ -27,38 +28,36 @@ o BlockPage
 }
 func NewBlockIterator(ctx context.Context,next NextBlockFunc,status Continuable)( *BlockIterator){
 return &BlockIterator{ctx:ctx,next:next,o:BlockPage{Status:status}}}
+// ContinuationToken returns the provider's page token or an empty string when no status is available.
 func (it *BlockIterator)ContinuationToken()( string){
+if it.o.Status == nil {
+    return ""
+}
 return it.o.Status.ContinuationToken()}
 func (it *BlockIterator)Next()(object *Block,err error){
-// Consume Data via index.
-// Consume Data via index.
-if it.index < len(it.o.Data) {
-	it.index++
-	return it.o.Data[it.index-1], nil
+for empty := 0; it.index >= len(it.o.Data); empty++ {
+    if it.done {
+        return nil, IterateDone
+    }
+    if err := it.ctx.Err(); err != nil {
+        return nil, err
+    }
+    // A filtered page may be empty. Bound retries even for providers without tokens.
+    if empty >= 100 {
+        return nil, io.ErrNoProgress
+    }
+    it.index = 0
+    it.o.Data = it.o.Data[:0]
+    err = it.next(it.ctx, &it.o)
+    if err != nil && !errors.Is(err, IterateDone) {
+        it.o.Data = it.o.Data[:0]
+        return nil, fmt.Errorf("iterator next failed: %w", err)
+    }
+    // The final page may still contain items.
+    it.done = err != nil
 }
-// Return IterateDone if iterator is already done.
-if it.done {
-	return nil, IterateDone
-}
-
-// Reset buf before call next.
-it.o.Data = it.o.Data[:0]
-
-err = it.next(it.ctx ,&it.o)
-if err != nil && !errors.Is(err, IterateDone) {
-	return nil, fmt.Errorf("iterator next failed: %w", err)
-}
-// Make iterator to done so that we will not fetch from upstream anymore.
-if err != nil {
-	it.done = true
-}
-// Return IterateDone directly if we don't have any data.
-if len(it.o.Data) == 0 {
-	return nil, IterateDone
-}
-// Return the first object.
-it.index = 1
-return it.o.Data[0], nil}
+it.index++
+return it.o.Data[it.index-1], nil}
 // NextObjectFunc is the func used in iterator.
 // 
 // Notes
@@ -80,38 +79,36 @@ o ObjectPage
 }
 func NewObjectIterator(ctx context.Context,next NextObjectFunc,status Continuable)( *ObjectIterator){
 return &ObjectIterator{ctx:ctx,next:next,o:ObjectPage{Status:status}}}
+// ContinuationToken returns the provider's page token or an empty string when no status is available.
 func (it *ObjectIterator)ContinuationToken()( string){
+if it.o.Status == nil {
+    return ""
+}
 return it.o.Status.ContinuationToken()}
 func (it *ObjectIterator)Next()(object *Object,err error){
-// Consume Data via index.
-// Consume Data via index.
-if it.index < len(it.o.Data) {
-	it.index++
-	return it.o.Data[it.index-1], nil
+for empty := 0; it.index >= len(it.o.Data); empty++ {
+    if it.done {
+        return nil, IterateDone
+    }
+    if err := it.ctx.Err(); err != nil {
+        return nil, err
+    }
+    // A filtered page may be empty. Bound retries even for providers without tokens.
+    if empty >= 100 {
+        return nil, io.ErrNoProgress
+    }
+    it.index = 0
+    it.o.Data = it.o.Data[:0]
+    err = it.next(it.ctx, &it.o)
+    if err != nil && !errors.Is(err, IterateDone) {
+        it.o.Data = it.o.Data[:0]
+        return nil, fmt.Errorf("iterator next failed: %w", err)
+    }
+    // The final page may still contain items.
+    it.done = err != nil
 }
-// Return IterateDone if iterator is already done.
-if it.done {
-	return nil, IterateDone
-}
-
-// Reset buf before call next.
-it.o.Data = it.o.Data[:0]
-
-err = it.next(it.ctx ,&it.o)
-if err != nil && !errors.Is(err, IterateDone) {
-	return nil, fmt.Errorf("iterator next failed: %w", err)
-}
-// Make iterator to done so that we will not fetch from upstream anymore.
-if err != nil {
-	it.done = true
-}
-// Return IterateDone directly if we don't have any data.
-if len(it.o.Data) == 0 {
-	return nil, IterateDone
-}
-// Return the first object.
-it.index = 1
-return it.o.Data[0], nil}
+it.index++
+return it.o.Data[it.index-1], nil}
 // NextPartFunc is the func used in iterator.
 // 
 // Notes
@@ -133,38 +130,36 @@ o PartPage
 }
 func NewPartIterator(ctx context.Context,next NextPartFunc,status Continuable)( *PartIterator){
 return &PartIterator{ctx:ctx,next:next,o:PartPage{Status:status}}}
+// ContinuationToken returns the provider's page token or an empty string when no status is available.
 func (it *PartIterator)ContinuationToken()( string){
+if it.o.Status == nil {
+    return ""
+}
 return it.o.Status.ContinuationToken()}
 func (it *PartIterator)Next()(object *Part,err error){
-// Consume Data via index.
-// Consume Data via index.
-if it.index < len(it.o.Data) {
-	it.index++
-	return it.o.Data[it.index-1], nil
+for empty := 0; it.index >= len(it.o.Data); empty++ {
+    if it.done {
+        return nil, IterateDone
+    }
+    if err := it.ctx.Err(); err != nil {
+        return nil, err
+    }
+    // A filtered page may be empty. Bound retries even for providers without tokens.
+    if empty >= 100 {
+        return nil, io.ErrNoProgress
+    }
+    it.index = 0
+    it.o.Data = it.o.Data[:0]
+    err = it.next(it.ctx, &it.o)
+    if err != nil && !errors.Is(err, IterateDone) {
+        it.o.Data = it.o.Data[:0]
+        return nil, fmt.Errorf("iterator next failed: %w", err)
+    }
+    // The final page may still contain items.
+    it.done = err != nil
 }
-// Return IterateDone if iterator is already done.
-if it.done {
-	return nil, IterateDone
-}
-
-// Reset buf before call next.
-it.o.Data = it.o.Data[:0]
-
-err = it.next(it.ctx ,&it.o)
-if err != nil && !errors.Is(err, IterateDone) {
-	return nil, fmt.Errorf("iterator next failed: %w", err)
-}
-// Make iterator to done so that we will not fetch from upstream anymore.
-if err != nil {
-	it.done = true
-}
-// Return IterateDone directly if we don't have any data.
-if len(it.o.Data) == 0 {
-	return nil, IterateDone
-}
-// Return the first object.
-it.index = 1
-return it.o.Data[0], nil}
+it.index++
+return it.o.Data[it.index-1], nil}
 // NextStoragerFunc is the func used in iterator.
 // 
 // Notes
@@ -186,35 +181,33 @@ o StoragerPage
 }
 func NewStoragerIterator(ctx context.Context,next NextStoragerFunc,status Continuable)( *StoragerIterator){
 return &StoragerIterator{ctx:ctx,next:next,o:StoragerPage{Status:status}}}
+// ContinuationToken returns the provider's page token or an empty string when no status is available.
 func (it *StoragerIterator)ContinuationToken()( string){
+if it.o.Status == nil {
+    return ""
+}
 return it.o.Status.ContinuationToken()}
 func (it *StoragerIterator)Next()(object Storager,err error){
-// Consume Data via index.
-// Consume Data via index.
-if it.index < len(it.o.Data) {
-	it.index++
-	return it.o.Data[it.index-1], nil
+for empty := 0; it.index >= len(it.o.Data); empty++ {
+    if it.done {
+        return nil, IterateDone
+    }
+    if err := it.ctx.Err(); err != nil {
+        return nil, err
+    }
+    // A filtered page may be empty. Bound retries even for providers without tokens.
+    if empty >= 100 {
+        return nil, io.ErrNoProgress
+    }
+    it.index = 0
+    it.o.Data = it.o.Data[:0]
+    err = it.next(it.ctx, &it.o)
+    if err != nil && !errors.Is(err, IterateDone) {
+        it.o.Data = it.o.Data[:0]
+        return nil, fmt.Errorf("iterator next failed: %w", err)
+    }
+    // The final page may still contain items.
+    it.done = err != nil
 }
-// Return IterateDone if iterator is already done.
-if it.done {
-	return nil, IterateDone
-}
-
-// Reset buf before call next.
-it.o.Data = it.o.Data[:0]
-
-err = it.next(it.ctx ,&it.o)
-if err != nil && !errors.Is(err, IterateDone) {
-	return nil, fmt.Errorf("iterator next failed: %w", err)
-}
-// Make iterator to done so that we will not fetch from upstream anymore.
-if err != nil {
-	it.done = true
-}
-// Return IterateDone directly if we don't have any data.
-if len(it.o.Data) == 0 {
-	return nil, IterateDone
-}
-// Return the first object.
-it.index = 1
-return it.o.Data[0], nil}
+it.index++
+return it.o.Data[it.index-1], nil}

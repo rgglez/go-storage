@@ -1,0 +1,512 @@
+# Auditoría funcional y plan de trabajo de go-storage v5
+
+- **Fecha de corte:** 18 de diciembre de 2026
+- **Revisión auditada:** `9ba44a14c0eebd4ea9e5129e0d5c4358b694f062`
+- **Alcance:** módulo principal, módulos auxiliares y 27 backends. Se excluye `services/example` del recuento de proveedores.
+- **Estado inicial:** análisis terminado. Las correcciones y las pruebas permanentes del plan están pendientes.
+
+## 1. Resumen ejecutivo
+
+El problema más urgente es que algunas operaciones aceptan una solicitud y devuelven éxito después de ejecutar una acción distinta. En las pruebas locales, una escritura con desplazamiento truncó un archivo, una escritura en memoria guardó un solo byte de seis y una segunda fábrica de S3 heredó las credenciales de la primera. Además, cinco servicios fallaron con `panic` al inicializarlos, entre ellos `ocios`, clasificado como estable.
+
+La recomendación es empezar por las fases 1 a 3. Estas fases establecen pruebas de conformidad, corrigen defectos comunes a todos los proveedores y protegen la integridad de los datos. Después conviene completar S3, OBS y Azure Blob como referencias para las operaciones avanzadas.
+
+| Indicador en la revisión auditada | Resultado |
+|---|---:|
+| Backends analizados | 27 |
+| Backends que compilan | 27 |
+| Backends cuyo constructor produce `panic` | 5 |
+| Operaciones de `Storager`, sin contar `String`, `Features` ni duplicar las variantes `WithContext` | 32 |
+| Operaciones de `Storager` sin implementación habilitada en ningún backend | 10 |
+| Backends con `Factory.FromMap` funcional | 0 |
+| Backends que declaran las cuatro operaciones multipart | 4 |
+| Backends que aceptan `PairContinuationToken` al listar | 5 |
+
+Los cuatro backends que declaran el ciclo multipart completo son `cos`, `oss`, `qingstor` y `s3`. La declaración indica que el código generado dirige las llamadas a los métodos internos. La auditoría no comprobó esas operaciones contra los proveedores remotos.
+
+## 2. Cómo retomar el trabajo
+
+Este archivo reúne los hallazgos de la revisión de referencia y un plan que puede actualizarse entre sesiones. Las secciones 3 a 7 conservan la evidencia inicial. La sección 8 contiene las tareas y los criterios de cierre. Las secciones 9 a 11 recogen las pruebas, las estimaciones y la bitácora.
+
+1. Consultar `git status --short`, `git rev-parse HEAD` y la última entrada de la bitácora. Si el código ha cambiado, revisar el historial de los archivos implicados y volver a comprobar el hallazgo.
+2. Elegir una tarea pendiente por su identificador y revisar sus dependencias. El punto de partida recomendado es **F1.1**, seguido de **F1.2** y **F2.1**.
+3. Convertir el caso observado en una prueba de regresión. Registrar qué falla antes del cambio y qué resultado se espera después.
+4. Aplicar la corrección en la fuente correspondiente. Si cambia un generador, comprobar sus efectos en todos los módulos afectados.
+5. Ejecutar las pruebas pertinentes, distinguir las omitidas de las ejecutadas y registrar las limitaciones del entorno.
+6. Actualizar la casilla de la tarea y la bitácora. Si queda trabajo, indicar el siguiente paso concreto y los archivos relevantes. Una tarea parcialmente resuelta conserva la casilla abierta.
+
+Los identificadores y los nombres de los símbolos permiten localizar cada tarea aunque cambien los números de línea. Las referencias a líneas corresponden a la revisión auditada.
+
+## 3. Arquitectura y método de análisis
+
+Se contrastaron [la arquitectura](docs/README/ARCHITECTURE.md), [las cadenas de conexión](docs/README/CONNECTION.md), [el README principal](README.md), [las fichas de los servicios](docs/README/services/), las interfaces públicas, los generadores, el código manual y las pruebas.
+
+| Capa | Archivos de referencia | Qué determina |
+|---|---|---|
+| Contrato de la API | [types/operation.generated.go](types/operation.generated.go), [types/operation.deprecated.go](types/operation.deprecated.go) | Operaciones y firmas públicas, incluidas las interfaces antiguas. |
+| Definiciones comunes | [definitions/operations.go](definitions/operations.go), [definitions/pairs.go](definitions/pairs.go), [definitions/features.go](definitions/features.go) | Semántica, parámetros y características comunes. |
+| Capacidades del proveedor | `services/<servicio>/internal/cmd/meta.go`, por ejemplo [S3](services/s3/internal/cmd/meta.go) | Operaciones habilitadas, opciones admitidas y capacidades virtuales. |
+| Generación | [definitions/gen_service.go](definitions/gen_service.go), [definitions/gen_op.go](definitions/gen_op.go), [definitions/gen_iterator.go](definitions/gen_iterator.go) | Implementación de fábricas, métodos públicos, validación de opciones, iteradores y stubs. |
+| Ejecución | `generated.go`, `utils.go`, `storage.go`, `service.go` e `iterator.go` de cada servicio | Qué métodos se alcanzan realmente y qué estado reciben. |
+| Conformidad | [tests/](tests/) y los paquetes de prueba de cada módulo | Qué comportamientos se verifican y qué pruebas se omiten según las capacidades declaradas. |
+
+El generador proporciona métodos para las operaciones opcionales aunque el proveedor no las admita. Normalmente devuelven [`types.ErrNotImplemented`](types/error.go#L36). Las operaciones locales que carecen de resultado de error, como `Create` y `Metadata`, pueden devolver el valor cero. Por eso hay que comprobar la tabla de capacidades, el método generado, el constructor y la implementación interna antes de clasificar un hallazgo.
+
+Se distinguen tres situaciones. Un **stub** deja la operación sin implementar. Una **implementación parcial** acepta la llamada, pero incumple parte del contrato. Una **discrepancia documental** anuncia una capacidad ausente o describe una interfaz anterior. Una operación opcional deshabilitada deliberadamente puede ser una limitación válida del proveedor.
+
+## 4. Funcionalidades pendientes en el núcleo
+
+### 4.1. Inicialización mediante mapas
+
+**Prioridad P0 · F2.2.** [Factory](services/factory.go#L26) declara `FromMap` y [NewFactoryFromMap](services/factory.go#L122) lo invoca. Sin embargo, [el generador](definitions/gen_service.go#L435) emite el mismo stub en todos los servicios.
+
+```go
+func (f *Factory) FromMap(m map[string]interface{}) (err error) {
+    return errors.New("FromMap not implemented")
+}
+```
+
+Las pruebas reprodujeron ese error en los 27 backends. Hay que generar la asignación y la validación de claves y tipos, definir la precedencia de las opciones explícitas y probar entradas inválidas. `NewServicerFromMap` y `NewStoragerFromMap` figuran como trabajo futuro en el código. Su incorporación completaría la familia de constructores.
+
+### 4.2. Registro de fábricas y aislamiento de configuración
+
+**Prioridad P0 · F2.1.** El [registro global](services/factory.go#L66) almacena una instancia mutable por tipo de servicio. El [generador del registro](definitions/gen_service.go#L743) produce llamadas como `services.RegisterFactory(Type, &Factory{})`. Las funciones que recuperan la fábrica modifican esa misma instancia.
+
+En una prueba con credenciales ficticias, la segunda fábrica S3 heredó las credenciales de la primera y cambió el nombre del bucket observado desde la primera referencia. El problema apareció con llamadas secuenciales. La concurrencia añade un riesgo de carreras que debe comprobarse con `go test -race`.
+
+Se propone registrar constructores que entreguen instancias independientes, revisar la compatibilidad con los usuarios de `RegisterFactory` y probar el aislamiento de credenciales, endpoints, nombres, directorios y características.
+
+### 4.3. Cadenas de conexión
+
+**Prioridad P0 · F2.3.** La gramática de [CONNECTION.md](docs/README/CONNECTION.md#L41) difiere de la que aplica [la fábrica generada para S3](services/s3/generated.go#L193). Se probó el ejemplo documentado con datos ficticios.
+
+```text
+s3://my-bucket/data/?credential=hmac:ACCESS:SECRET&location=us-east-1
+```
+
+| Campo | Según la documentación | Resultado observado |
+|---|---|---|
+| `Endpoint` | Sin especificar | `my-bucket` |
+| `Name` | `my-bucket` | `data` |
+| `WorkDir` | `/data/` | `/` |
+
+Además, `services.NewFactoryFromString("memory:")` produjo un `panic` al calcular el inicio de la cadena en [parseConn](services/factory.go#L219). La corrección debe validar el separador antes de indexar, definir una gramática canónica y establecer cómo se reconocerán las cadenas heredadas que contienen un endpoint. Los casos ambiguos requieren una regla explícita y pruebas de compatibilidad.
+
+### 4.4. Valores predeterminados
+
+**Prioridad P0 · F2.4.** La [arquitectura](docs/README/ARCHITECTURE.md) y el [ejemplo de cifrado del README](README.md#L375) describen `DefaultStoragePairs` y `DefaultServicePairs`. Las estructuras existen y los métodos generados consultan `s.defaultPairs`, pero falta la conexión entre la configuración inicial y las operaciones.
+
+- Los ejemplos llaman a `WithDefaultStoragePairs`, un constructor ausente.
+- Las fábricas no inicializan efectivamente las opciones predeterminadas de servicio y almacenamiento.
+- En S3, `WithDefaultStorageClass` asigna un valor a la fábrica que no llega a las operaciones.
+
+La corrección debe cubrir las opciones predeterminadas de cada operación, la precedencia de los valores explícitos y la propagación de parámetros como clase de almacenamiento y cifrado. Conviene comprobar los parámetros de la solicitud resultante. La mera presencia del valor en la fábrica resulta insuficiente.
+
+Referencias de implementación en [definitions/metadata.go](definitions/metadata.go#L36) y [definitions/gen_service.go](definitions/gen_service.go#L712).
+
+### 4.5. Iteradores y reanudación de listados
+
+**Prioridad P0 · F2.5.** [El generador de iteradores](definitions/gen_iterator.go#L93) llama directamente a `it.o.Status.ContinuationToken()`. Algunos iteradores se crean con estado nulo. Se reprodujo un `panic` al consultar el token de un listado de [memory](services/memory/storage.go#L131). También hay iteradores con estado nulo en TAR, IPFS, Storj y los listados de contenedores de COS y GCS.
+
+Solamente `fs`, `ftp`, `hdfs`, `onedrive` y `uss` declaran `PairContinuationToken`. Otros servicios, entre ellos S3, mantienen información interna de paginación sin aceptar el token mediante la misma API para reanudar un listado.
+
+Hay que definir el resultado cuando la reanudación no esté disponible y documentar si el token señala una página o una posición dentro de ella. `Next()` también debe distinguir una página intermedia vacía del final de la iteración y evitar ciclos sin progreso.
+
+### 4.6. Adaptadores de sistemas de archivos
+
+**Prioridad P0 · F3.3.** Los adaptadores declaran compatibilidad con interfaces de la biblioteca estándar que todavía cumplen parcialmente.
+
+| Operación | Hallazgo |
+|---|---|
+| [fs.Sub](pkg/fswrap/iofs.go#L128) | Ejecuta `panic("implement me")`. |
+| [fs.File.Read](pkg/fswrap/iofs.go#L144) | El receptor por valor pierde el desplazamiento entre llamadas. |
+| [http.File.Read](pkg/fswrap/httpfs.go#L62) | Tiene el mismo problema de persistencia del desplazamiento. |
+| [http.File.Seek](pkg/fswrap/httpfs.go#L76) | Pierde el desplazamiento y calcula `SeekEnd` restando el valor proporcionado. |
+| [http.File.Readdir](pkg/fswrap/httpfs.go#L91) | Vuelve a abrir el listado en cada llamada. |
+
+En `fswrap.Fs`, dos lecturas consecutivas de dos bytes sobre `abcdef` devolvieron `ab` y `ab`. La segunda debería devolver `cd`. También se reprodujo el fallo de `fs.Sub`. Hay que verificar el final del archivo, los desplazamientos inválidos, las rutas relativas de subdirectorios y la continuidad de las lecturas de directorios.
+
+## 5. Cobertura de los servicios
+
+### 5.1. Cinco backends sin constructor funcional
+
+Se invocó `services.NewStorager(Type)` en cada módulo. En los cinco casos se reprodujo `panic("implement me")`. Las operaciones básicas de sus archivos `storage.go` también son esqueletos.
+
+| Backend | Estado en el README | Alcance inicial propuesto |
+|---|---|---|
+| [ocios](services/ocios/utils.go#L85) | Stable | Autenticación, región, buckets, lectura, escritura, eliminación, metadatos, paginación y multipart. |
+| [cephfs](services/cephfs/utils.go#L87) | Beta | Conexión, autenticación, archivos, directorios, lectura por rangos y operaciones del sistema de archivos. |
+| [us3](services/us3/utils.go#L89) | Beta | Autenticación, buckets, operaciones básicas, paginación y multipart. |
+| [webdav](services/webdav/utils.go#L84) | Alpha | Autenticación, lectura, escritura, eliminación, listado, creación de directorios, copia y movimiento. |
+| [zip](services/zip/utils.go#L84) | Alpha | Apertura, indexación, listado, lectura por rangos y metadatos en modo de solo lectura. |
+
+El [README principal](README.md#L94) define Stable como apto para producción y probado mediante integración. La [ficha de OCI](docs/README/services/ocios.md) advierte que se trata de un stub, aunque anuncia tres interfaces. Es prioritario corregir esa clasificación y sustituir los fallos de inicialización por errores controlados mientras se completa cada proveedor.
+
+### 5.2. Diferencias entre las fichas y las capacidades habilitadas
+
+La tabla recoge las operaciones anunciadas cuya implementación pública falta o está deshabilitada. La clasificación procede de las fichas, los metadatos y el código generado. En los casos de soporte parcial, conviene especificar las operaciones disponibles individualmente.
+
+| Servicio | Funciones pendientes o discrepancias |
+|---|---|
+| [azblob](docs/README/services/azblob.md) | Multipart y Copy. |
+| [azfile](docs/README/services/azfile.md) | Servicer y Append. |
+| [bos](docs/README/services/bos.md) | Multipart y Append. |
+| [cos](docs/README/services/cos.md) | Append y Copy. |
+| [dropbox](docs/README/services/dropbox.md) | Copy y Move. |
+| [ftp](docs/README/services/ftp.md) | CreateDir. |
+| [gcs](docs/README/services/gcs.md) | Multipart y Copy. |
+| [gdrive](docs/README/services/gdrive.md) | Move. |
+| [kodo](docs/README/services/kodo.md) | Multipart. |
+| [minio](docs/README/services/minio.md) | Multipart. |
+| [obs](docs/README/services/obs.md) | Multipart y Read. |
+| [ocios](docs/README/services/ocios.md) | Servicer, Multipart y operaciones básicas. |
+| [qingstor](docs/README/services/qingstor.md) | Reach. |
+| [s3](docs/README/services/s3.md) | Copy y Reach. |
+| [storj](docs/README/services/storj.md) | Servicer anunciado como parcial, sin operaciones habilitadas. |
+| [us3](docs/README/services/us3.md) | Servicer, Multipart y operaciones básicas. |
+| [uss](docs/README/services/uss.md) | Multipart. |
+
+**S3.** La ficha anuncia `Copier`. Se confirmó que [Copy](services/s3/generated.go#L645) devuelve `ErrNotImplemented`.
+
+**Huawei OBS.** Existe [una lectura interna](services/obs/storage.go#L205), pero [los metadatos](services/obs/internal/cmd/meta.go#L52) fijan `Read: false`. [La API pública](services/obs/generated.go#L1082) devuelve `ErrNotImplemented`. Antes de habilitarla hay que completar la lectura por rangos y el cierre del cuerpo de la respuesta.
+
+**FTP.** El método interno [createDir](services/ftp/storage.go#L59) carece del parámetro de opciones que espera el generador. La capacidad está deshabilitada.
+
+**Reach.** El [README](README.md#L256) y las fichas de S3 y QingStor mencionan `Reacher` y `Reach()`. Esa interfaz ya no existe en la API actual. Hay que decidir si se recupera para generar URL públicas o se retira de la documentación. Una URL pública y una URL firmada con caducidad tienen semánticas diferentes.
+
+## 6. Operaciones sin implementación habilitada en ningún backend
+
+Al comparar [Storager](types/operation.generated.go#L102) con las capacidades de los 27 módulos, se identificaron diez operaciones sin proveedor habilitado.
+
+| Grupo | Operaciones |
+|---|---|
+| Block | `CreateBlock`, `WriteBlock`, `ListBlock`, `CombineBlock` |
+| Page | `CreatePage`, `WritePage` |
+| Firma HTTP de eliminación | `QuerySignHTTPDelete` |
+| Firma HTTP de multipart | `QuerySignHTTPCreateMultipart`, `QuerySignHTTPListMultipart`, `QuerySignHTTPCompleteMultipart` |
+
+### 6.1. Block y Page
+
+Azure Blob es el candidato propuesto para la primera implementación. El módulo ya admite Append. Conviene verificar los requisitos de la versión del SDK utilizada y desarrollar primero el ciclo de bloques en el orden de la tabla. Después se pueden incorporar la creación de objetos de páginas y la escritura por desplazamiento. Cada grupo necesita una suite de conformidad propia.
+
+### 6.2. Firmas HTTP
+
+[S3](services/s3/storage.go#L479) contiene cuatro métodos internos que devuelven `ErrCapabilityInsufficient`. Sus capacidades públicas están deshabilitadas. La firma de escritura de una parte sí está habilitada en S3 y es distinta de las tres operaciones multipart pendientes de la tabla.
+
+En [IPFS](services/ipfs/storage.go#L138) hay métodos internos de firma de eliminación y escritura que ejecutan `panic`. [QingStor](services/qingstor/storage.go#L532) tiene un caso equivalente para la eliminación. Los métodos públicos generados devuelven `ErrNotImplemented` antes de alcanzar esos cuerpos. Esta distinción evita confundir estos casos con los cinco constructores que sí fallan al llamarlos.
+
+Antes de habilitar cada firma, comprobar la versión del SDK, el soporte del proveedor y los requisitos de la solicitud resultante. Registrar las limitaciones verificadas. En IPFS, revisar además si la URL de lectura del gateway cumple la semántica de firma y caducidad que espera el consumidor.
+
+## 7. Defectos en funcionalidades existentes
+
+**Reproducido** indica que se observó el resultado en una prueba local. **Inspección** indica que el hallazgo procede de la lectura del código y requiere una prueba específica.
+
+| Módulo y operación | Caso observado | Evidencia |
+|---|---|---|
+| [memory.Write](services/memory/storage.go#L201) | Con `iotest.OneByteReader` y seis bytes de entrada, la operación devolvió `1, nil` y guardó un solo byte. | Reproducido |
+| [memory.Move](services/memory/storage.go#L141) | Al mover `a/x` a `b/y`, devolvió éxito, creó `a/y` y dejó `b/y` inexistente. | Reproducido |
+| [memory.Read](services/memory/storage.go#L161) | Pedir diez bytes de un objeto de seis produjo un `panic` por índices fuera de rango. | Reproducido |
+| [memory.WriteAppend](services/memory/storage.go#L238) | Usa una sola lectura y descarta el error devuelto por el lector. | Inspección |
+| [fs.Write](services/fs/storage.go#L365) | Escribir `XY` con `WithOffset(2)` sobre `abcdef` dejó únicamente `XY`. | Reproducido |
+| [tar.Read](services/tar/storage.go#L45) | Leer `world!` desde el desplazamiento 1 con tamaño 2 devolvió los seis bytes en lugar de `or`. También se ignora el callback y un error de `Seek` provoca `panic`. | Rangos reproducidos. Callback y error por inspección. |
+| [tar.List](services/tar/storage.go#L32) | `List("dir/")` también devolvió `world.txt`, situado fuera del prefijo. | Reproducido |
+| [tar.NewStorager](services/tar/utils.go#L95) | El [ejemplo con WithName](docs/README/services/tar.md) falló por protocolo no admitido. El constructor utiliza `Endpoint` con protocolo de archivo. | Reproducido |
+| [onedrive.Read](services/onedrive/storage.go#L108) | Construye un lector limitado y con callback, pero copia desde el lector original. | Inspección |
+| [uss.Read](services/uss/storage.go#L244) | Acepta el desplazamiento sin aplicarlo a la descarga. | Inspección |
+
+TAR se anuncia como servicio de solo lectura. Los métodos internos de creación, eliminación, metadatos y escritura contienen stubs, pero sus capacidades están deshabilitadas. El alcance prioritario es garantizar la lectura y el listado documentados. Para `fs`, la implementación [específica de JavaScript](services/fs/readdir_js.go#L22) de `listDirNext` también contiene un stub. La verificación local se hizo en Linux.
+
+### 7.1. Inicialización de Features
+
+Por inspección, los siguientes constructores no asignan a la instancia el conjunto de características que genera su fábrica.
+
+| Backend | Instancia afectada | Constructor |
+|---|---|---|
+| Azure Blob | `Service` | [newService](services/azblob/utils.go#L123) |
+| BOS | `Service` | [newService](services/bos/utils.go#L107) |
+| FTP | `Storage` | [newStorage](services/ftp/utils.go#L80) |
+| OneDrive | `Storage` | [newStorage](services/onedrive/utils.go#L95) |
+
+Como consecuencia, `Features()` puede informar que todas las operaciones están deshabilitadas. La [suite común](tests/storager.go#L43) utiliza esas banderas para omitir pruebas. Una ejecución satisfactoria puede encubrir la ausencia de cobertura. Hay que comparar las capacidades esperadas con las que devuelve la instancia ya construida y probar por separado las opciones virtuales activadas y desactivadas.
+
+También se observó que `services.NewServicer("fs")` devuelve una instancia sin operaciones habilitadas y sin error. Conviene revisar el comportamiento de los servicios que solo ofrecen `Storager` frente al contrato de [Factory.NewServicer](services/factory.go#L47).
+
+## 8. Plan de acción
+
+Se propone conservar la compatibilidad con la API v5 y documentar las decisiones que puedan afectar a consumidores existentes. P0 agrupa los riesgos de integridad, aislamiento y funcionamiento del núcleo. P1 cubre las capacidades anunciadas de mayor alcance. P2 incluye ampliaciones y operaciones especializadas. Las prioridades y estimaciones son orientativas.
+
+### Fase 1. Establecer una base de verificación
+
+**P0 · Esfuerzo medio · 3 a 5 días-persona.**
+
+- [x] **F1.1** Generar una matriz por servicio y operación que compare documentación, `meta.go`, método público generado, implementación interna y `Features()` de la instancia. Distinguir capacidades condicionales y comprobaciones pendientes.
+- [x] **F1.2** Crear pruebas de inicialización y de detección de stubs alcanzables. Incluir constructores, métodos con `panic`, errores de capacidad y retornos vacíos de operaciones locales.
+- [ ] **F1.3** Ejecutar compilación y pruebas por módulo en CI. Separar resultados satisfactorios, fallidos y omitidos, con la razón de cada omisión.
+
+**Cierre.** El informe automatizado cubre los 27 proveedores, reproduce las discrepancias conocidas y permite identificar qué operaciones se ejecutaron realmente.
+
+### Fase 2. Completar el núcleo y los generadores
+
+**P0 · Esfuerzo alto · 8 a 15 días-persona.**
+
+- [x] **F2.1** Aislar las instancias de `Factory` y probar llamadas sucesivas y concurrentes.
+- [x] **F2.2** Implementar `FromMap`, validar tipos y claves y completar `NewServicerFromMap` y `NewStoragerFromMap`.
+- [ ] **F2.3** Corregir `parseConn` y la interpretación de las cadenas en el generador. Probar cadenas documentadas, heredadas, ambiguas e incompletas.
+- [ ] **F2.4** Conectar las opciones predeterminadas de servicio y almacenamiento con las operaciones. Verificar la precedencia y las solicitudes resultantes.
+- [ ] **F2.5** Corregir iteradores con estado nulo, páginas vacías y reanudación. Especificar qué devuelve el token cuando el proveedor no admite reanudación.
+- [ ] **F2.6** Corregir `Features()` en los cuatro constructores de la sección 7.1. Normalizar los errores de capacidades ausentes y reemplazar los cinco fallos de inicialización de la sección 5.1 por errores controlados.
+- [x] **F2.7** Regenerar los artefactos afectados desde [definitions/](definitions/) y los metadatos de cada servicio. Revisar las diferencias y comprobar que una segunda generación no introduce cambios adicionales.
+
+**Cierre.** Las fábricas no comparten configuración, los ejemplos de conexión y mapas producen los campos esperados, las operaciones reciben las opciones correctas y la matriz de F1.1 refleja las capacidades reales. Los paquetes afectados pasan las pruebas con el detector de carreras.
+
+### Fase 3. Garantizar la integridad de las operaciones existentes
+
+**P0 · Esfuerzo medio · 5 a 10 días-persona.**
+
+- [x] **F3.1** Corregir lecturas, escrituras parciales, errores de append, movimientos entre directorios y validación de rangos en `memory`.
+- [x] **F3.2** Resolver la escritura con desplazamiento en `fs`. Si no se admite la opción, rechazarla antes de modificar el archivo. Revisar el listado en JavaScript si se mantiene esa plataforma.
+- [x] **F3.3** Completar `fswrap` y probar `Sub`, `Read`, `Seek`, `Readdir` y el comportamiento al final del archivo.
+- [x] **F3.4** Completar TAR en modo de solo lectura, incluyendo la apertura documentada, prefijos, rangos, callbacks y errores de acceso al archivo.
+- [ ] **F3.5** Corregir OneDrive y USS. Auditar las demás opciones aceptadas pero ignoradas, el cierre de recursos, la cancelación por contexto y la propagación de errores.
+
+**Cierre.** Cada caso de la sección 7 dispone de una prueba de regresión. Las operaciones exitosas conservan el contenido y los metadatos prometidos. Una opción no soportada no ocasiona modificaciones destructivas.
+
+### Fase 4. Completar los principales servicios existentes
+
+**P1 · Esfuerzo alto · 20 a 40 días-persona.** Usar la matriz de F1.1 y las correcciones de las fases 2 y 3. Verificar para cada operación si el proveedor y la versión del SDK pueden cumplir el contrato.
+
+- [ ] **F4.1** S3. Implementar Copy, comprobar los valores predeterminados y la reanudación, y evaluar las firmas pendientes junto con F6.2.
+- [ ] **F4.2** OBS. Completar y habilitar Read, probar rangos y cierre de recursos e implementar multipart.
+- [ ] **F4.3** Azure Blob. Completar Copy y multipart. Coordinar Block y Page con F6.1.
+- [ ] **F4.4** GCS. Completar Copy y evaluar cómo ofrecer el ciclo multipart con la semántica de la API.
+- [ ] **F4.5** MinIO. Implementar multipart y verificar las operaciones compatibles con S3.
+- [ ] **F4.6** COS. Completar Copy y Append.
+- [ ] **F4.7** FTP. Adaptar la firma de `createDir`, habilitarla y verificar las características de la instancia.
+- [ ] **F4.8** Dropbox y Google Drive. Completar Copy y Move en Dropbox y Move en Google Drive.
+- [ ] **F4.9** BOS, Kodo y USS. Completar multipart y evaluar Append en BOS.
+- [ ] **F4.10** Azure Files y Storj. Resolver el alcance de Servicer y la disponibilidad de Append en Azure Files.
+
+**Cierre.** Cada capacidad anunciada queda respaldada por una prueba o se documenta la limitación comprobada y se corrige su clasificación. Registrar por separado cualquier decisión de retirar una promesa de la documentación.
+
+### Fase 5. Implementar los cinco backends pendientes
+
+**P1/P2 · Esfuerzo muy alto · 30 a 55 días-persona.** Se propone un cambio independiente por servicio, con el alcance de la sección 5.1.
+
+- [ ] **F5.1** OCI Object Storage. Dar prioridad a la discrepancia con su clasificación estable.
+- [ ] **F5.2** ZIP. Aprovechar los casos de TAR para las pruebas locales de archivos de solo lectura.
+- [ ] **F5.3** WebDAV. Verificar la interoperabilidad contra un servidor de pruebas.
+- [ ] **F5.4** US3. Cubrir la administración de buckets y las operaciones de objetos.
+- [ ] **F5.5** CephFS. Resolver las dependencias y preparar un entorno de integración específico.
+
+**Cierre por servicio.** La configuración documentada permite construir el cliente. Las entradas inválidas producen errores controlados, las operaciones habilitadas pasan sus pruebas de conformidad y queda registrada la integración efectivamente realizada.
+
+### Fase 6. Completar las operaciones avanzadas
+
+**P2 · Esfuerzo alto · 8 a 15 días-persona adicionales.**
+
+- [ ] **F6.1** Crear las suites Block y Page e implementar los ciclos de la sección 6.1 comenzando por Azure Blob.
+- [ ] **F6.2** Completar las firmas HTTP de eliminación y multipart donde sean viables. Comprobar método, URL, cabeceras, caducidad y ejecución de la solicitud.
+- [ ] **F6.3** Resolver el futuro de `Reach` y actualizar los ejemplos y las fichas afectadas.
+- [ ] **F6.4** Ampliar la reanudación de listados a los proveedores que puedan respetar el contrato establecido en F2.5.
+- [ ] **F6.5** Revisar los `CommitAppend` vacíos en Azure Blob, FS, Memory, OSS y QingStor. Verificar si la escritura se confirma inmediatamente y documentar cuándo es válido que la confirmación no haga trabajo adicional.
+- [ ] **F6.6** Revisar [types/interceptor.go](types/interceptor.go), actualmente sin integración con los métodos generados. Definir el alcance y probar el aislamiento de las llamadas concurrentes antes de incorporarlo.
+
+**Cierre.** Cada operación avanzada tiene semántica documentada, pruebas y una lista de proveedores compatibles. Las limitaciones restantes se distinguen de las implementaciones incompletas.
+
+### Fase 7. Sincronizar documentación y publicación
+
+**Transversal · Esfuerzo medio · 4 a 7 días-persona.** Actualizar la documentación al cerrar cada tarea. La reclasificación de los servicios que fallan al iniciarse puede hacerse desde la primera fase.
+
+- [ ] **F7.1** Generar las tablas de capacidades a partir de los metadatos y comprobarlas contra la matriz de F1.1.
+- [ ] **F7.2** Corregir ejemplos con firmas obsoletas, opciones inexistentes o cadenas incompatibles. Compilar los ejemplos en CI.
+- [ ] **F7.3** Establecer criterios verificables para Alpha, Beta y Stable. Documentar restricciones y pruebas de integración por proveedor.
+- [ ] **F7.4** Preparar la publicación del núcleo y los submódulos respetando sus dependencias y [el procedimiento de versionado](docs/README/TAGS_AND_SUBMODULES.md). Registrar las versiones publicadas cuando corresponda.
+
+**Cierre.** La documentación coincide con los módulos publicados, los ejemplos compilan y cada clasificación de madurez tiene evidencia verificable.
+
+## 9. Estrategia de pruebas y reproducción
+
+### 9.1. Suites compartidas propuestas
+
+La estructura actual de [tests/](tests/) permite compartir pruebas de conformidad entre proveedores. Los siguientes archivos forman parte del plan y todavía no existen en la revisión inicial.
+
+| Archivo propuesto | Cobertura |
+|---|---|
+| `tests/factory.go` | Mapas, cadenas de conexión, aislamiento y concurrencia. |
+| `tests/features.go` | Correspondencia entre capacidades declaradas, métodos públicos e instancias construidas. |
+| `tests/default_pairs.go` | Valores predeterminados y precedencia de las opciones. |
+| `tests/iterator.go` | Paginación, reanudación, estado nulo y páginas intermedias vacías. |
+| `tests/blocker.go` | Ciclo de vida de bloques. |
+| `tests/pager.go` | Escritura aleatoria por páginas. |
+| `tests/servicer.go` | Administración de contenedores. |
+| `tests/context.go` | Cancelación y vencimiento de operaciones. |
+| `tests/partial_io.go` | Lecturas parciales, rangos y propagación de errores. |
+
+La CI debería informar por separado de la compilación de cada módulo, las pruebas unitarias sin servicios externos, las pruebas de conformidad con servicios locales o emulados y las pruebas de integración con proveedores reales. Las suites compartidas necesitan una función de prueba en cada módulo que las invoque. Revisar las condiciones de `Skip`, las variables de entorno y las capacidades antes de interpretar un resultado satisfactorio.
+
+### 9.2. Comandos de comprobación local
+
+Ejecutar desde la raíz del repositorio con Go disponible en el `PATH`. En la auditoría se utilizó Go 1.27.1 en Linux. El módulo principal y los servicios tienen archivos `go.mod` independientes. Un `go test ./...` en la raíz no recorre automáticamente los módulos anidados.
+
+Este bloque permite repetir la comprobación del núcleo, las pruebas locales y la compilación por proveedor. `-buildvcs=false` permite ejecutarlo también en una copia de las fuentes sin el directorio Git. `-mod=readonly` evita actualizaciones automáticas de `go.mod`.
+
+```bash
+set -e
+go version
+git status --short
+git rev-parse HEAD
+go test -buildvcs=false -mod=readonly ./...
+
+for modulo in credential endpoint services/memory services/tar services/fs; do
+    (cd "$modulo" && go test -buildvcs=false -mod=readonly ./...)
+done
+
+(
+    cd services/fs
+    STORAGE_FS_INTEGRATION_TEST=on go test -buildvcs=false -mod=readonly -count=1 ./tests
+)
+
+for archivo in services/*/go.mod; do
+    modulo=${archivo%/go.mod}
+    if [ "$modulo" = services/example ]; then
+        continue
+    fi
+    printf 'Compilando %s\n' "$modulo"
+    (cd "$modulo" && go build -buildvcs=false -mod=readonly ./...)
+done
+```
+
+Para las correcciones de concurrencia, ejecutar también `go test -race -count=1 ./...` en cada módulo afectado que disponga del entorno necesario. Para conocer las pruebas omitidas, usar `go test -v -count=1` o procesar la salida de `go test -json`. En proveedores remotos, revisar primero el paquete de integración y utilizar recursos de prueba apropiados para las operaciones de creación y eliminación.
+
+### 9.3. Generación y revisión de cambios
+
+El núcleo genera las interfaces y estructuras compartidas. Los proveedores generan sus adaptadores desde sus propios módulos. Cuando una tarea lo requiera, comenzar por la definición o el generador y regenerar después los módulos afectados. Por ejemplo, para un cambio común que repercuta en S3 se puede usar la siguiente secuencia desde la raíz.
+
+```bash
+go generate ./...
+(cd services/s3 && go generate ./...)
+git status --short
+git diff --stat
+git diff --check
+```
+
+El ejemplo de S3 debe extenderse a todos los módulos afectados por un cambio común. Revisar los [objetivos del Makefile principal](Makefile) y [los del servicio](services/s3/Makefile) antes de usarlos. Algunos ejecutan `go mod tidy`, regeneran código, reformatean archivos o escriben informes de cobertura. Separar esos efectos de la corrección funcional para facilitar su revisión.
+
+### 9.4. Verificación efectuada durante la auditoría
+
+| Comprobación | Resultado inicial |
+|---|---|
+| Compilación individual de los 27 servicios | Satisfactoria. |
+| Pruebas del módulo principal | Satisfactorias. |
+| Pruebas de `credential` y `endpoint` | Satisfactorias. |
+| Pruebas de `memory`, `tar` y `fs` | Satisfactorias. |
+| Integración local de `fs` con `STORAGE_FS_INTEGRATION_TEST=on` | Satisfactoria. |
+| Comprobaciones adicionales de fábricas, constructores y operaciones locales | Reprodujeron los defectos descritos en las secciones 4, 5 y 7. |
+| Integración contra servicios cloud reales | No ejecutada. |
+| Detector de carreras y plataformas distintas de Linux | Pendientes de verificación. |
+
+La auditoría se realizó sobre una copia temporal de las fuentes. Las comprobaciones adicionales fueron diagnósticas y no se incorporaron al repositorio. Los comandos de la sección 9.2 ejecutan las suites existentes. Para conservar los casos nuevos hay que convertir las observaciones en pruebas de regresión con aserciones explícitas.
+
+Para reconstruir las comprobaciones de las fábricas, importar el paquete del servicio para activar su registro y llamar a `services.NewFactoryFromMap(Type, map[string]interface{}{})` en cada módulo. En S3, crear primero la fábrica con la cadena de la sección 4.3 y después llamar a `services.NewFactory(Type, pairs.WithName("other"))`. Comprobar la identidad de las instancias, el nombre original y la ausencia de credenciales heredadas, sin imprimir secretos. Para TAR, reutilizar los archivos de prueba de [storage_test.go](services/tar/storage_test.go) y aplicar los casos de la sección 7.
+
+## 10. Estimación preliminar
+
+La estimación supone un desarrollador con experiencia en Go y almacenamiento de objetos, con acceso a los entornos de integración necesarios. Las tareas compartidas entre las fases 4 y 6 se contabilizan una sola vez. Los intervalos sirven para planificación inicial y deben revisarse al completar la matriz de F1.1.
+
+| Fase | Días-persona |
+|---|---:|
+| 1. Base de verificación | 3–5 |
+| 2. Núcleo y generadores | 8–15 |
+| 3. Integridad de operaciones existentes | 5–10 |
+| 4. Servicios existentes | 20–40 |
+| 5. Cinco backends pendientes | 30–55 |
+| 6. Operaciones avanzadas adicionales | 8–15 |
+| 7. Documentación y publicación | 4–7 |
+| **Total orientativo** | **78–147** |
+
+Las tres primeras fases suman **16–30 días-persona**. La disponibilidad de infraestructura, las limitaciones de los SDK y las decisiones de compatibilidad pueden modificar considerablemente el esfuerzo. La prioridad de esas fases responde al riesgo de mezclar configuraciones, perder datos o dar por probadas capacidades que las suites omiten.
+
+## 11. Bitácora de continuidad
+
+### 2026-12-18 · Auditoría inicial
+
+- **Revisión analizada:** `9ba44a14c0eebd4ea9e5129e0d5c4358b694f062`.
+- **Resultado:** se documentaron la arquitectura, los hallazgos, los casos de reproducción, las siete fases y los criterios de cierre. La auditoría no modificó código ni incorporó pruebas permanentes.
+- **Verificación:** véase la sección 9.4. Los resultados de los proveedores remotos se limitan al análisis del código y a las comprobaciones locales de sus interfaces.
+- **Siguiente paso:** iniciar F1.1. Comparar primero S3, OBS, Memory, TAR y OCI para cubrir una operación deshabilitada, una implementación inaccesible, un proveedor local, un formato de solo lectura y un constructor incompleto. Extender la matriz a los 27 servicios.
+
+### Plantilla para las próximas sesiones
+
+Copiar esta plantilla al final del archivo al registrar un avance. Conservar las entradas anteriores para distinguir la evidencia inicial de los resultados posteriores.
+
+```markdown
+### AAAA-MM-DD · Identificador y descripción de la tarea
+
+- **Estado:** en curso, bloqueada o completada.
+- **Revisión de partida y cambios:** commit de referencia, archivos afectados y cambios locales relevantes.
+- **Hallazgo y decisión:** comportamiento anterior, resultado esperado y criterio adoptado.
+- **Verificación:** comandos, resultados, pruebas omitidas y motivo.
+- **Pendientes o bloqueos:** dependencias, decisiones abiertas o entorno necesario.
+- **Siguiente paso:** acción concreta, tarea relacionada y punto del código donde continuar.
+```
+
+### 2026-12-18 · Primera ejecución sin instalaciones
+
+Se partió de `9ba44a14c0eebd4ea9e5129e0d5c4358b694f062`. Los dos informes ya estaban en el directorio de trabajo sin seguimiento de Git. Las secciones 3 a 7 y 9.4 describen la revisión inicial.
+
+#### F1.1 y F1.2 · Matriz y pruebas de regresión
+
+La [matriz de la API](docs/README/API-MATRIX.csv) contiene 27 proveedores por 4 operaciones de `Service` y 32 de `Storage`. Las 972 combinaciones se complementan con dos filas de `Reach` en S3 y QingStor. El [comando de auditoría](internal/cmd/audit/) lee las fichas y el árbol sintáctico de Go. Compila una comprobación temporal en cada módulo con datos ficticios. Para repetirla desde la raíz con la caché de módulos disponible, ejecutar estos comandos.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+go run -mod=readonly ./internal/cmd/audit > /tmp/go-storage-matrix.csv
+diff -u docs/README/API-MATRIX.csv /tmp/go-storage-matrix.csv
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -v ./...
+(cd services/s3 && go test -mod=readonly -count=1 -race .)
+(cd services/ftp && go test -mod=readonly -count=1 -race -run '^TestStorageFeatures$' .)
+```
+
+| Columna | Interpretación |
+|---|---|
+| `docs` | Interfaz de la tabla de la ficha. `Storager` agrupa las siete operaciones básicas. Las fichas de solo lectura se limitan a List, Read y Stat. Una celda vacía indica ausencia de una declaración en la tabla. |
+| `meta` | Bandera de la operación en `internal/cmd/meta.go`. |
+| `public` | El método generado delega, devuelve un error o un valor cero, o está ausente. Se sigue la variante `WithContext` cuando corresponde. |
+| `internal` | Clasificación del cuerpo de la función interna. `body` solo indica que se encontró código. El análisis no sigue llamadas auxiliares. Los cinco `CommitAppend` vacíos requieren la revisión de F6.5. |
+| `virtual` | Banderas virtuales consultadas directamente en la operación. Pueden afectar al resultado o a la disponibilidad. |
+| `constructor`, `feature` | Resultado de inicializar la instancia y bandera obtenida con `Features()` sin opciones virtuales. Una bandera vacía carece de medición. Un constructor válido puede devolver una instancia sin operaciones habilitadas. |
+
+La matriz reproduce `Copy` deshabilitado en S3, el cuerpo de `Read` inaccesible en OBS y el retorno vacío de `Create` y `Metadata` en TAR. Se verificaron las 108 banderas de servicio y 544 de almacenamiento disponibles en la ejecución automática. Coincidieron con los metadatos tras las correcciones. FTP se comprobó por separado mediante una simulación del inicio de sesión. La matriz no ejecuta transferencias ni certifica integraciones remotas.
+
+#### F2.1 y F2.7 · Aislamiento y generación
+
+La prueba de S3 reprodujo la modificación de la primera fábrica, la herencia de configuración y carreras en `WithPairs`. El [registro](services/factory.go) ahora crea una instancia por llamada. `RegisterFactory` conserva su firma y copia superficialmente los valores iniciales. Los proveedores con configuraciones predeterminadas que contengan referencias mutables pueden reservarlas por instancia con `RegisterFactoryConstructor`. Las pruebas cubren la configuración por pares, cadena y mapa mediante una fábrica de prueba, además de 32 llamadas concurrentes y las opciones virtuales de S3 activadas y desactivadas.
+
+Se generaron dos veces los archivos del núcleo, el ejemplo de `definitions/tests` y los adaptadores de los 27 proveedores y `services/example` en una copia temporal. La segunda generación fue estable. Solo se incorporaron los cambios de los iteradores y TAR. En OSS se comprobó la equivalencia tras aplicar `gofmt` en la copia y se conservó el formato original.
+
+#### F3.1 a F3.4 · Operaciones locales
+
+- En `memory`, la lectura de un byte por llamada dejaba solo un byte guardado. Ahora se valida toda la entrada antes de sustituir o ampliar el objeto. Los errores preservan el contenido anterior. Los rangos negativos fallan, los excesivos se limitan al contenido y los movimientos actualizan el directorio y el nombre.
+- En `fs`, la escritura con desplazamiento abre el archivo sin truncarlo. La prueba comprueba que escribir `XY` desde 2 sobre `abcdef` produce `abXYef`. Se sustituyó el `panic` del listado para JavaScript y se comprobó con Go/Wasm en Node.js.
+- Los adaptadores de `pkg/fswrap` conservan el desplazamiento y el iterador de directorios. Las pruebas en `services/memory/fswrap_test.go` cubren lecturas sucesivas, fin de archivo, búsquedas inválidas, subdirectorios y `Readdir`.
+- TAR acepta `WithName`, la cadena documentada y el endpoint de archivo anterior. Un endpoint explícito tiene prioridad. Cada lectura usa una sección independiente, limitada a la entrada. La prueba de rango devuelve `or` también en el callback. El archivo cerrado produce un error y el listado respeta el prefijo.
+
+#### Trabajo parcial y continuidad
+
+- **F2.3** ya rechaza separadores incompletos como `memory:`. Quedan la gramática general y la compatibilidad con endpoints heredados, incluido el caso S3 de la sección 4.3.
+- **F2.5** devuelve un token vacío sin estado, consume páginas intermedias vacías y conserva la última página con datos. Se eligió un límite de 100 páginas vacías consecutivas antes de devolver `io.ErrNoProgress`. Queda validar la reanudación por proveedor.
+- **F2.6** corrigió las cuatro inicializaciones de características y sustituyó los cinco fallos de construcción por errores compatibles con `types.ErrNotImplemented`. El README y las fichas identifican estos cinco módulos como stubs. Siguen pendientes las implementaciones y la normalización de `NewServicer` para proveedores sin operaciones de servicio.
+- La [bitácora del entorno](ENTORNO-PRUEBAS.md#83-registro-de-nuevas-ejecuciones) distingue las ejecuciones, omisiones y limitaciones de OSS. F1.3 requiere integrar los resultados en CI.
+- **Siguiente paso.** Iniciar F2.2 en `definitions/gen_service.go` y `services/factory.go` con pruebas de claves, tipos y precedencia. El ensayo de aislamiento con mapa emplea una fábrica de prueba. Los 27 métodos generados `FromMap` siguen pendientes. Después, continuar F2.3 a F2.6 y F3.5.
+
+### 2026-12-18 · F2.2 · Inicialización mediante mapas
+
+**Completada** sobre `9ba44a14c0eebd4ea9e5129e0d5c4358b694f062` y los cambios locales de la primera ejecución. Las pruebas de [la fábrica de referencia](definitions/tests/factory_test.go) reprodujeron el error `FromMap not implemented` antes de la corrección.
+
+El [generador](definitions/gen_service.go) usa las opciones normalizadas de cada fábrica, incluidas las virtuales y las predeterminadas. Valida cada clave y su tipo Go exacto antes de confirmar los cambios. Un mapa vacío o nulo conserva los campos existentes. Una clave desconocida produce `PairUnsupportedError` y un tipo incorrecto permite comprobar `ErrRestrictionDissatisfied` con `errors.Is`. Los errores de validación omiten los valores.
+
+[NewFactoryFromMap, NewServicerFromMap y NewStoragerFromMap](services/factory.go) validan el mapa completo y después aplican los pares explícitos en orden. Prevalece el último par reconocido. Por compatibilidad, `WithPairs` sigue ignorando claves ajenas a la fábrica. Los dos constructores nuevos devuelven una interfaz nula si falla la inicialización del proveedor. La [arquitectura](docs/README/ARCHITECTURE.md#map-options-and-precedence) recoge las reglas y un ejemplo.
+
+Las 27 fábricas pasaron las comprobaciones sin red de mapa vacío, asignación de `work_dir`, precedencia, aislamiento, clave desconocida y tipo incorrecto. Se comprobaron además los tipos específicos de Kodo y QingStor, ambos constructores de S3 sin solicitudes a AWS y una escritura en el directorio configurado mediante mapa en FS. La segunda generación de los 27 módulos, el ejemplo y la fábrica de referencia produjo archivos idénticos. La matriz de operaciones permaneció sin cambios. Véanse las [pruebas y limitaciones](ENTORNO-PRUEBAS.md#2026-12-18--f22--pruebas-de-configuración-mediante-mapas).
+
+**Siguiente paso.** Retomar F2.3 con el caso S3 de la sección 4.3 en `definitions/gen_service.go`, las pruebas de `definitions/tests` y la gramática de `docs/README/CONNECTION.md`. La asignación de opciones predeterminadas a la fábrica queda cubierta por F2.2. Su aplicación a las solicitudes corresponde a F2.4.

@@ -16,7 +16,9 @@ package tar
 import (
 	"context"
 	"io"
+	"strings"
 
+	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
@@ -30,16 +32,19 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 }
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
-	return types.NewObjectIterator(ctx, s.nextObjectPageByPrefix, nil), nil
+	next := func(ctx context.Context, page *types.ObjectPage) error {
+		for _, o := range s.objects {
+			if strings.HasPrefix(o.Path, path) {
+				page.Data = append(page.Data, o)
+			}
+		}
+		return types.IterateDone
+	}
+	return types.NewObjectIterator(ctx, next, nil), nil
 }
 
 func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 	panic("not implemented")
-}
-
-func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
-	page.Data = s.objects
-	return types.IterateDone
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {
@@ -47,14 +52,22 @@ func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairSt
 	if !ok {
 		return 0, services.ErrObjectNotExist
 	}
-	offset, _ := s.objectsOffset[path]
-
-	_, err = s.file.Seek(offset, io.SeekStart)
-	if err != nil {
-		panic(err)
+	if opt.Offset < 0 || opt.Size < 0 {
+		return 0, services.ErrRestrictionDissatisfied
 	}
-
-	return io.CopyN(w, s.file, s.objects[idx].MustGetContentLength())
+	length := s.objects[idx].MustGetContentLength()
+	if opt.Offset >= length {
+		return 0, nil
+	}
+	length -= opt.Offset
+	if opt.HasSize && opt.Size < length {
+		length = opt.Size
+	}
+	if opt.HasIoCallback {
+		w = iowrap.CallbackWriter(w, opt.IoCallback)
+	}
+	r := io.NewSectionReader(s.file, s.objectsOffset[path]+opt.Offset, length)
+	return io.CopyN(w, r, length)
 }
 
 func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o *types.Object, err error) {

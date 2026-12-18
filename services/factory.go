@@ -15,7 +15,7 @@ package services
 
 import (
 	"errors"
-	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/rgglez/go-storage/v5/types"
@@ -31,7 +31,9 @@ type Factory interface {
 	//
 	//     s3://<credential>@<endpoint>/<name>/<work_dir>?force_path_style
 	FromString(conn string) (err error)
-	// FromMap fill factory with data parsed from map.
+	// FromMap applies the supplied factory settings. Generated factories
+	// accept exact option names and Go types. Invalid input leaves the
+	// factory unchanged. A nil or empty map preserves existing settings.
 	//
 	// The map will be parsed by the following format:
 	//
@@ -64,26 +66,52 @@ type Factory interface {
 	NewStorager() (sto types.Storager, err error)
 }
 
-// factoryRegistry is the registry of all supported services.
-var factoryRegistry = make(map[string]Factory)
+// Providers register at init time, before concurrent lookups begin.
+var factoryRegistry = make(map[string]func() Factory)
 
-// RegisterFactory is used to register a new service.
-//
-// NOTE:
-//   - This function is not for public use, it should only be called in service init() function.
-//   - This function is not concurrent-safe.
+// RegisterFactory registers a prototype. Each lookup starts from a shallow
+// copy of the initial configuration. Providers with mutable reference fields
+// in their defaults should use RegisterFactoryConstructor instead.
 func RegisterFactory(ty string, f Factory) {
-	factoryRegistry[ty] = f
+	v := reflect.ValueOf(f)
+	if v.Kind() != reflect.Pointer {
+		// Value implementations are already copied on assignment.
+		RegisterFactoryConstructor(ty, func() Factory { return f })
+		return
+	}
+	initial := reflect.New(v.Type().Elem()).Elem()
+	if !v.IsNil() {
+		initial.Set(v.Elem())
+	}
+	RegisterFactoryConstructor(ty, func() Factory {
+		instance := reflect.New(initial.Type())
+		instance.Elem().Set(initial)
+		return instance.Interface().(Factory)
+	})
+}
+
+// RegisterFactoryConstructor registers a function that returns an independent
+// factory for each call. Like RegisterFactory, call it only from init.
+func RegisterFactoryConstructor(ty string, newFactory func() Factory) {
+	factoryRegistry[ty] = newFactory
+}
+
+func lookupFactory(ty string) (Factory, error) {
+	newFactory, ok := factoryRegistry[ty]
+	if !ok {
+		return nil, InitError{Op: "new_factory", Type: ty, Err: ErrServiceNotRegistered}
+	}
+	return newFactory(), nil
 }
 
 // NewFactory will create a new factory by service type.
 func NewFactory(ty string, ps ...types.Pair) (Factory, error) {
-	f, ok := factoryRegistry[ty]
-	if !ok {
-		return nil, InitError{Op: "new_factory", Type: ty, Err: ErrServiceNotRegistered}
+	f, err := lookupFactory(ty)
+	if err != nil {
+		return nil, err
 	}
 
-	err := f.WithPairs(ps...)
+	err = f.WithPairs(ps...)
 	if err != nil {
 		return nil, err
 	}
@@ -98,9 +126,9 @@ func NewFactoryFromString(conn string, ps ...types.Pair) (Factory, error) {
 		return nil, InitError{Op: "parse_conn", Type: ty, Err: err, Pairs: ps}
 	}
 
-	f, ok := factoryRegistry[ty]
-	if !ok {
-		return nil, InitError{Op: "new_factory", Type: ty, Err: ErrServiceNotRegistered}
+	f, err := lookupFactory(ty)
+	if err != nil {
+		return nil, err
 	}
 
 	err = f.FromString(value)
@@ -116,16 +144,16 @@ func NewFactoryFromString(conn string, ps ...types.Pair) (Factory, error) {
 	return f, nil
 }
 
-// NewFactoryFromMap will create a new factory by service type and map.
-//
-// TODO: we will provide NewServicerFromMap and NewStoragerFromMap in the future.
+// NewFactoryFromMap initializes a registered factory from m, then applies ps
+// in order. The last explicit pair for a key takes precedence over the map.
+// Invalid map entries are rejected even when a pair would override them.
 func NewFactoryFromMap(ty string, m map[string]interface{}, ps ...types.Pair) (Factory, error) {
-	f, ok := factoryRegistry[ty]
-	if !ok {
-		return nil, InitError{Op: "new_factory", Type: ty, Err: ErrServiceNotRegistered}
+	f, err := lookupFactory(ty)
+	if err != nil {
+		return nil, err
 	}
 
-	err := f.FromMap(m)
+	err = f.FromMap(m)
 	if err != nil {
 		return nil, err
 	}
@@ -136,6 +164,32 @@ func NewFactoryFromMap(ty string, m map[string]interface{}, ps ...types.Pair) (F
 	}
 
 	return f, nil
+}
+
+// NewServicerFromMap creates a service using the options accepted by NewFactoryFromMap.
+func NewServicerFromMap(ty string, m map[string]interface{}, ps ...types.Pair) (types.Servicer, error) {
+	f, err := NewFactoryFromMap(ty, m, ps...)
+	if err != nil {
+		return nil, err
+	}
+	srv, err := f.NewServicer()
+	if err != nil {
+		return nil, err
+	}
+	return srv, nil
+}
+
+// NewStoragerFromMap creates storage using the options accepted by NewFactoryFromMap.
+func NewStoragerFromMap(ty string, m map[string]interface{}, ps ...types.Pair) (types.Storager, error) {
+	f, err := NewFactoryFromMap(ty, m, ps...)
+	if err != nil {
+		return nil, err
+	}
+	sto, err := f.NewStorager()
+	if err != nil {
+		return nil, err
+	}
+	return sto, nil
 }
 
 // NewServicer will initiate a new servicer.
@@ -217,11 +271,9 @@ func NewStoragerFromString(conn string, ps ...types.Pair) (types.Storager, error
 }
 
 func parseConn(conn string) (ty, value string, err error) {
-	colon := strings.Index(conn, ":")
-	if colon == -1 {
-		err = fmt.Errorf("%w: %s",
-			NewErrorCode("connection string is invalid"), conn)
-		return
+	ty, value, ok := strings.Cut(conn, "://")
+	if !ok || ty == "" || strings.ContainsAny(ty, ":/?") {
+		return "", "", NewErrorCode("connection string is invalid")
 	}
-	return conn[:colon], conn[colon+3:], nil
+	return ty, value, nil
 }

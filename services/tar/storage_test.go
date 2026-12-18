@@ -24,11 +24,12 @@ import (
 
 	"github.com/rgglez/go-storage/endpoint"
 	"github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
 
 func setupTest(t *testing.T) (filename string) {
-	f, err := os.CreateTemp(os.TempDir(), "")
+	f, err := os.CreateTemp(t.TempDir(), "*.tar")
 	if err != nil {
 		t.Fatal("create temp", err)
 	}
@@ -77,6 +78,7 @@ func TestStorage_List(t *testing.T) {
 	if err != nil {
 		t.Fatal("new storage failed", err)
 	}
+	defer s.(*Storage).Close()
 
 	it, err := s.List("")
 	if err != nil {
@@ -113,6 +115,7 @@ func TestStorage_Read(t *testing.T) {
 	if err != nil {
 		t.Fatal("new storage failed", err)
 	}
+	defer s.(*Storage).Close()
 
 	buf := &bytes.Buffer{}
 
@@ -132,6 +135,7 @@ func TestStorage_Stat(t *testing.T) {
 	if err != nil {
 		t.Fatal("new storage failed", err)
 	}
+	defer s.(*Storage).Close()
 
 	o, err := s.Stat("world.txt")
 	if err != nil {
@@ -140,4 +144,79 @@ func TestStorage_Stat(t *testing.T) {
 
 	assert.Equal(t, "world.txt", o.Path)
 	assert.Equal(t, int64(6), o.MustGetContentLength())
+}
+
+func TestDisabledLocalOperations(t *testing.T) {
+	s := &Storage{}
+	if s.Create("file") != nil || s.Metadata() != nil {
+		t.Fatal("disabled local operations should return zero values")
+	}
+	if _, err := s.Write("file", nil, 0); !errors.Is(err, types.ErrNotImplemented) {
+		t.Fatalf("disabled write: %v", err)
+	}
+}
+
+func TestArchiveNameAndWorkDir(t *testing.T) {
+	filename := setupTest(t)
+	s, err := NewStorager(pairs.WithName(filename), pairs.WithWorkDir("/dir/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.(*Storage).Close()
+	var b bytes.Buffer
+	if _, err := s.Read("hello.txt", &b); err != nil || b.String() != "hello," {
+		t.Fatalf("read: %q, %v", b.String(), err)
+	}
+	if _, err := s.Stat("world.txt"); err == nil {
+		t.Fatal("object outside prefix")
+	}
+}
+
+func TestArchiveRanges(t *testing.T) {
+	s, err := NewStorager(pairs.WithEndpoint(endpoint.NewFile(setupTest(t)).String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, err := s.List("dir/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"dir/", "dir/hello.txt"} {
+		o, err := it.Next()
+		if err != nil || o.Path != want {
+			t.Errorf("expected %s, got %v, %v", want, o, err)
+		}
+	}
+	if _, err = it.Next(); !errors.Is(err, types.IterateDone) {
+		t.Error("extra entry")
+	}
+	var b, callback bytes.Buffer
+	n, err := s.Read("world.txt", &b, pairs.WithOffset(1), pairs.WithSize(2), pairs.WithIoCallback(func(data []byte) { callback.Write(data) }))
+	if n != 2 || err != nil || b.String() != "or" || callback.String() != "or" {
+		t.Errorf("read: %q, callback %q, %d, %v", b.String(), callback.String(), n, err)
+	}
+	b.Reset()
+	if _, err = s.Read("world.txt", &b, pairs.WithOffset(4), pairs.WithSize(10)); err != nil || b.String() != "d!" {
+		t.Errorf("past end: %q, %v", b.String(), err)
+	}
+	if _, err = s.Read("world.txt", &b, pairs.WithOffset(-1)); err == nil {
+		t.Error("negative offset accepted")
+	}
+	if err := s.(*Storage).Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Read("world.txt", &b); err == nil {
+		t.Fatal("read from closed file succeeded")
+	}
+}
+
+func TestArchiveConnection(t *testing.T) {
+	s, err := services.NewStoragerFromString("tar://" + setupTest(t) + "/dir/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.(*Storage).Close()
+	if _, err := s.Stat("hello.txt"); err != nil {
+		t.Fatal(err)
+	}
 }

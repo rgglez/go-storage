@@ -14,11 +14,12 @@
 package fswrap
 
 import (
-	"bytes"
 	"errors"
 	"io"
 	"net/http"
 	"os"
+	"path"
+	"strings"
 
 	"github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/types"
@@ -27,7 +28,7 @@ import (
 var (
 	_ http.FileSystem = httpFsWrapper{}
 
-	_ http.File = httpFileWrapper{}
+	_ http.File = &httpFileWrapper{}
 )
 
 // HttpFs convert a Storager to http.FileSystem
@@ -40,96 +41,72 @@ type httpFsWrapper struct {
 }
 
 func (h httpFsWrapper) Open(name string) (http.File, error) {
+	name = strings.TrimPrefix(path.Clean("/"+name), "/")
+	if name == "" {
+		name = "."
+	}
 	o, err := h.store.Stat(name)
 	if err != nil {
 		return nil, err
 	}
-	return &httpFileWrapper{store: h.store, object: o}, nil
+	return &httpFileWrapper{fileWrapper: fileWrapper{store: h.store, object: o}}, nil
 }
 
 type httpFileWrapper struct {
-	store  types.Storager
-	object *types.Object
-
-	offset int64
-	buf    bytes.Buffer
+	fileWrapper
+	entries *types.ObjectIterator
 }
 
-func (h httpFileWrapper) Close() error {
-	return nil
-}
-
-func (h httpFileWrapper) Read(bs []byte) (int, error) {
-	size := int64(len(bs))
-
-	n, err := h.store.Read(h.object.Path, &h.buf, pairs.WithSize(size), pairs.WithOffset(h.offset))
-	if err != nil {
-		return int(n), err
-	}
-	h.offset += n
-
-	nn := copy(bs, h.buf.Bytes())
-	h.buf.Reset() // Reset internal buffer after copy
-	return nn, nil
-}
-
-func (h httpFileWrapper) Seek(offset int64, whence int) (int64, error) {
-	size := h.object.MustGetContentLength()
-
+func (h *httpFileWrapper) Seek(offset int64, whence int) (int64, error) {
+	var base int64
 	switch whence {
 	case io.SeekStart:
-		h.offset = offset
 	case io.SeekCurrent:
-		h.offset += offset
+		base = h.offset
 	case io.SeekEnd:
-		// TODO: Do we need to check value here?
-		h.offset = size - offset
+		size, ok := h.object.GetContentLength()
+		if !ok {
+			return h.offset, os.ErrInvalid
+		}
+		base = size
+	default:
+		return h.offset, os.ErrInvalid
 	}
-	return h.offset, nil
+	pos := base + offset
+	if pos < 0 {
+		return h.offset, os.ErrInvalid
+	}
+	if pos == 0 {
+		h.entries = nil
+	}
+	h.offset = pos
+	return pos, nil
 }
 
-func (h httpFileWrapper) Readdir(count int) ([]os.FileInfo, error) {
+func (h *httpFileWrapper) Readdir(count int) ([]os.FileInfo, error) {
 	if !h.object.Mode.IsDir() {
 		return nil, os.ErrInvalid
 	}
-
-	it, err := h.store.List(h.object.Path, pairs.WithListMode(types.ListModeDir))
-	if err != nil {
-		return nil, err
-	}
-
-	// Change the meaning of n for the implementation below.
-	//
-	// The n above was for the public interface of "if n <= 0,
-	// Readdir returns all the FileInfo from the directory in a
-	// single slice".
-	//
-	// But below, we use only negative to mean looping until the
-	// end and positive to mean bounded, with positive
-	// terminating at 0.
-	if count == 0 {
-		count = -1
-	}
-
-	fi := make([]os.FileInfo, 0)
-	for count != 0 {
-		o, err := it.Next()
-		if err != nil && errors.Is(err, types.IterateDone) {
-			break
-		}
+	if h.entries == nil {
+		it, err := h.store.List(h.object.Path, pairs.WithListMode(types.ListModeDir))
 		if err != nil {
 			return nil, err
 		}
-
-		fi = append(fi, fileInfoWrapper{o})
-
-		if count > 0 {
-			count--
+		h.entries = it
+	}
+	fi := make([]os.FileInfo, 0)
+	for count <= 0 || len(fi) < count {
+		o, err := h.entries.Next()
+		if errors.Is(err, types.IterateDone) {
+			if count > 0 && len(fi) == 0 {
+				return fi, io.EOF
+			}
+			break
 		}
+		if err != nil {
+			return fi, err
+		}
+		fi = append(fi, fileInfoWrapper{o})
 	}
 	return fi, nil
-}
-
-func (h httpFileWrapper) Stat() (os.FileInfo, error) {
-	return &fileInfoWrapper{object: h.object}, nil
 }

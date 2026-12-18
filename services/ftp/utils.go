@@ -85,6 +85,7 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 	}()
 
 	store = &Storage{
+		features:   f.storageFeatures(),
 		connection: nil,
 		user:       "anonymous",
 		password:   "anonymous",

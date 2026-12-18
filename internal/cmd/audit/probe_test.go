@@ -1,0 +1,98 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestConstructors(t *testing.T) {
+	if os.Getenv("STORAGE_AUDIT_TEST") != "on" {
+		t.Skip("set STORAGE_AUDIT_TEST=on to build the provider modules")
+	}
+	dirs, err := filepath.Glob("../../../services/*/go.mod")
+	if err != nil || len(dirs) == 0 {
+		t.Fatal("provider modules not found", err)
+	}
+	for _, mod := range dirs {
+		dir := filepath.Dir(mod)
+		name := filepath.Base(dir)
+		if name == "example" {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			got, err := probe(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Run("FromMap", func(t *testing.T) {
+				if status := got["Factory"].status; status != "ok" {
+					t.Fatal(status)
+				}
+			})
+			src, err := readSource(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, kind := range []string{"Service", "Storage"} {
+				o := got[kind]
+				switch o.status {
+				case "ok":
+					for _, op := range operations() {
+						if op.kind != kind {
+							continue
+						}
+						if o.features[op.name] != src.meta[op] {
+							t.Errorf("%s.%s: feature=%v, meta=%v", kind, op.name, o.features[op.name], src.meta[op])
+						}
+						if src.dispatch(op) == "delegate" {
+							state, _ := src.implementation(op)
+							switch state {
+							case "panic", "absent", "ErrNotImplemented", "ErrCapabilityInsufficient":
+								t.Errorf("%s.%s dispatches to %s", kind, op.name, state)
+							}
+						}
+					}
+				case "ErrNotImplemented":
+					if kind != "Storage" || !(name == "cephfs" || name == "us3" || name == "webdav" || name == "zip" || name == "ocios") {
+						t.Errorf("unexpected missing %s", kind)
+					}
+				case "pending":
+					t.Run(kind, func(t *testing.T) { t.Skip("requires a server or access grant") })
+				default:
+					t.Errorf("%s constructor: %s", kind, o.status)
+				}
+			}
+		})
+	}
+}
+
+// Check the generated surface even when a provider needs an external server.
+func TestGeneratedDispatch(t *testing.T) {
+	modules, err := filepath.Glob("../../../services/*/go.mod")
+	if err != nil || len(modules) == 0 {
+		t.Fatal("provider modules not found", err)
+	}
+	ops := operations()
+	for _, file := range modules {
+		dir := filepath.Dir(file)
+		if filepath.Base(dir) == "example" {
+			continue
+		}
+		src, err := readSource(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, op := range ops {
+			want := "ErrNotImplemented"
+			if src.meta[op] {
+				want = "delegate"
+			} else if op.kind == "Storage" && (op.name == "Create" || op.name == "Metadata") {
+				want = "zero"
+			}
+			if got := src.dispatch(op); got != want {
+				t.Errorf("%s %s.%s: got %s, want %s", dir, op.kind, op.name, got, want)
+			}
+		}
+	}
+}

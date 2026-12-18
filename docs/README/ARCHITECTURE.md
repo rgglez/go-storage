@@ -468,7 +468,14 @@ type Continuable interface {
 }
 ```
 
-This enables clients to save progress and resume listing from a checkpoint (e.g., after a crash).
+`ContinuationToken()` returns an empty string when the iterator has no provider state.
+A provider token describes the page state and may advance before the caller has
+consumed all buffered items. Check that the backend accepts `WithContinuationToken`
+before using it to resume a listing.
+
+`Next()` skips intermediate empty pages. It returns `io.ErrNoProgress` after
+100 consecutive empty pages without an end marker. A final page returned with
+`IterateDone` is drained before the iterator signals completion.
 
 ### 7.3 Iterator Types (all generated)
 
@@ -513,10 +520,15 @@ func init() {
 Three maps are maintained in `services/`:
 
 ```go
-var factoryRegistry    map[string]Factory
+var factoryRegistry    map[string]func() Factory
 var servicerFnMap      map[string]NewServicerFunc
 var storagerFnMap      map[string]NewStoragerFunc
 ```
+
+Each lookup creates a fresh factory before applying connection settings or pairs.
+`RegisterFactory` takes a shallow snapshot of the prototype during initialization.
+For mutable defaults such as maps or pointers, use `RegisterFactoryConstructor`
+and allocate them inside the constructor.
 
 ### 8.2 Initialization Paths
 
@@ -527,17 +539,41 @@ store, err := services.NewStoragerFromString(
     pairs.WithCredential(cred),
 )
 
-// From a type + map (config file use case)
-store, err := services.NewStorager("s3", map[string]interface{}{
-    "name":     "my-bucket",
-    "work_dir": "/workdir",
-})
+// From a configuration map, with credentials supplied separately
+opts := map[string]interface{}{
+    "name":             "my-bucket",
+    "work_dir":         "/workdir/",
+    "force_path_style": true,
+}
+store, err = services.NewStoragerFromMap("s3", opts, pairs.WithCredential(cred))
 
 // Two-step via factory (most control)
 f, err := services.NewFactory("s3", pairs.WithCredential(cred))
 svc, err := f.NewServicer()
-store, err := svc.Get("my-bucket")
+store, err = svc.Get("my-bucket")
 ```
+
+#### Map options and precedence
+
+After importing the provider, call `services.NewFactoryFromMap` to configure a
+factory, `services.NewServicerFromMap` to create a service, or
+`services.NewStoragerFromMap` to open storage. All three take a provider type,
+a `map[string]interface{}`, and optional explicit pairs.
+
+Generated factories accept the exact keys and Go types of their factory options,
+including supported `enable_*` and `default_*` options. For example, S3 accepts
+a `bool` for `force_path_style`, Kodo expects an `int` for `default_storage_class`,
+and QingStor takes a `*httpclient.Options` for `http_client_options`. Convert
+values from configuration decoders to these types before passing them in.
+An unknown map key returns a `services.PairUnsupportedError`. A type mismatch
+matches `services.ErrRestrictionDissatisfied` via `errors.Is`. Validation errors
+identify the key and omit the supplied value.
+
+`Factory.FromMap` updates only the supplied fields. A nil or empty map leaves
+the factory unchanged, as does any validation failure. Constructors validate
+the entire map before applying explicit pairs in order. The last recognized
+pair for each key wins. For compatibility, `WithPairs` ignores unrelated keys.
+Provider-specific checks such as credential parsing run during initialization.
 
 ### 8.3 Connection String Format
 
@@ -756,7 +792,7 @@ services.NewStoragerFromString("s3://bucket/data")
   │
   ├─ Parse connection string → type="s3", name="bucket", work_dir="/data"
   │
-  ├─ Lookup factoryRegistry["s3"] → *s3.Factory
+  ├─ Call factoryRegistry["s3"]() → new *s3.Factory
   │
   ├─ factory.FromString(conn)   → sets pairs
   ├─ factory.WithPairs(extra...) → merges pairs

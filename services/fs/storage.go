@@ -369,16 +369,28 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 		return 0, fmt.Errorf("reader is nil but size is not 0")
 	}
 
-	var f io.WriteCloser
-
-	rp := s.getAbsPath(path)
-
-	f, needClose, err := s.createFile(rp)
+	if opt.Offset < 0 || size < 0 {
+		return 0, services.ErrRestrictionDissatisfied
+	}
+	flags := os.O_RDWR | os.O_CREATE
+	if !opt.HasOffset {
+		flags |= os.O_TRUNC
+	}
+	f, needClose, err := s.createFileWithFlag(s.getAbsPath(path), flags)
 	if err != nil {
-		return
+		return 0, err
 	}
 	if needClose {
-		defer f.Close()
+		defer func() {
+			if closeErr := f.Close(); err == nil {
+				err = closeErr
+			}
+		}()
+	}
+	if opt.HasOffset {
+		if _, err := f.Seek(opt.Offset, io.SeekStart); err != nil {
+			return 0, err
+		}
 	}
 
 	if opt.HasIoCallback {

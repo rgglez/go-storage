@@ -24,6 +24,7 @@ var Metadata = def.Metadata{
 	Infos: []def.Info{},
 	Factory: []def.Pair{
 		def.PairEndpoint,
+		def.PairName,
 		def.PairWorkDir,
 	},
 	Service: def.Service{

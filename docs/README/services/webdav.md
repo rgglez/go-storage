@@ -1,11 +1,12 @@
 # webdav — WebDAV
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/webdav.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/webdav)
-[![Status](https://img.shields.io/badge/status-alpha-red)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stub-lightgrey)](https://github.com/rgglez/go-storage)
 
 Backend for [WebDAV](http://www.webdav.org/) protocol servers (e.g. Nextcloud, ownCloud, Apache with WebDAV module).
 
-> **Alpha**: still under active development; API may change and some operations may not be implemented.
+> **Stub** — `NewStorager` returns an error that matches `types.ErrNotImplemented`.
+> The examples and configuration below describe the planned API.
 
 ## Install
 
@@ -60,7 +61,7 @@ store, err := services.NewStoragerFromString(
 
 | Interface | Supported |
 |-----------|-----------|
-| `Storager` | Partial |
+| `Storager` | No |
 
 ## References
 

@@ -1,11 +1,12 @@
 # us3 — UCloud Object Storage
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/us3.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/us3)
-[![Status](https://img.shields.io/badge/status-beta-yellow)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stub-lightgrey)](https://github.com/rgglez/go-storage)
 
 Backend for [UCloud US3 (formerly UFile) Object Storage](https://www.ucloud.cn/site/product/ufile.html).
 
-> **Beta**: implemented but not fully integration-tested.
+> **Stub** — `NewStorager` returns an error that matches `types.ErrNotImplemented`.
+> The examples and configuration below describe the planned API.
 
 ## Install
 
@@ -63,9 +64,9 @@ store, err := services.NewStoragerFromString(
 
 | Interface | Supported |
 |-----------|-----------|
-| `Storager` | Yes |
-| `Servicer` | Yes |
-| `Multiparter` | Yes |
+| `Storager` | No |
+| `Servicer` | No |
+| `Multiparter` | No |
 
 ## References
 

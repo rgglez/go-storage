@@ -15,10 +15,43 @@ package fs
 
 import (
 	"context"
+	"os"
+	"path"
+	"path/filepath"
 
 	typ "github.com/rgglez/go-storage/v5/types"
 )
 
 func (s *Storage) listDirNext(ctx context.Context, page *typ.ObjectPage) (err error) {
-	panic("not implemented")
+	input := page.Status.(*listDirInput)
+	entries, err := os.ReadDir(input.rp)
+	if err != nil {
+		return s.formatError("list_dir_next", err, input.rp)
+	}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		name := path.Join(input.dir, entry.Name())
+		if !input.started {
+			if name != input.continuationToken {
+				continue
+			}
+			input.started = true
+		}
+		o := s.newObject(false)
+		o.ID = filepath.Join(input.rp, entry.Name())
+		o.Path = name
+		switch {
+		case entry.IsDir():
+			o.Mode = typ.ModeDir
+		case entry.Type()&os.ModeSymlink != 0:
+			o.Mode = typ.ModeLink
+		case entry.Type().IsRegular():
+			o.Mode = typ.ModeRead | typ.ModeAppend | typ.ModePage
+		}
+		page.Data = append(page.Data, o)
+	}
+	input.continuationToken = ""
+	return typ.IterateDone
 }

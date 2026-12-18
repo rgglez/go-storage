@@ -14,9 +14,10 @@
 package memory
 
 import (
+	"bytes"
 	"context"
-	"fmt"
 	"io"
+	"path"
 	"strings"
 
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
@@ -152,10 +153,21 @@ func (s *Storage) move(ctx context.Context, src string, dst string, opt pairStor
 		return services.ErrObjectModeInvalid
 	}
 
-	ps := strings.Split(dst, "/")
+	if rs == "/" || strings.HasPrefix(rd, rs+"/") {
+		return services.ErrObjectModeInvalid
+	}
+	if rs == rd {
+		return nil
+	}
+	dir, name := path.Split(rd)
+	parent := s.root.makeDirAll(strings.Split(dir, "/"))
+	if parent == nil {
+		return services.ErrObjectModeInvalid
+	}
 	rso.parent.removeChild(rso.name)
-	rso.parent.insertChild(ps[len(ps)-1], rso)
-	return
+	rso.parent, rso.name = parent, name
+	parent.insertChild(name, rso)
+	return nil
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {
@@ -164,25 +176,20 @@ func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairSt
 		return 0, services.ErrObjectNotExist
 	}
 
-	offset := int64(0)
-	if opt.HasOffset {
-		offset = opt.Offset
+	if opt.Offset < 0 || opt.Size < 0 {
+		return 0, services.ErrRestrictionDissatisfied
+	}
+	if opt.Offset >= int64(len(o.data)) {
+		return 0, nil
+	}
+	data := o.data[opt.Offset:]
+	if opt.HasSize && opt.Size < int64(len(data)) {
+		data = data[:opt.Size]
 	}
 	if opt.HasIoCallback {
 		w = iowrap.CallbackWriter(w, opt.IoCallback)
 	}
-
-	var written int
-	if !opt.HasSize {
-		written, err = w.Write(o.data[offset:])
-	} else {
-		written, err = w.Write(o.data[offset : offset+opt.Size])
-	}
-
-	if err != nil {
-		return int64(written), err
-	}
-	return int64(written), nil
+	return bytes.NewReader(data).WriteTo(w)
 }
 
 func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o *types.Object, err error) {
@@ -199,57 +206,53 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 	return o, nil
 }
 
-func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int64, opt pairStorageWrite) (n int64, err error) {
-	// According to GSP-751, we should allow the user to pass in a nil io.Reader.
-	// ref: https://github.com/rgglez/go-storage/blob/master/docs/rfcs/751-write-empty-file-behavior.md
-	if r == nil && size != 0 {
-		return 0, fmt.Errorf("reader is nil but size is not nil")
+// Buffer the complete input before publishing a replacement or extending an object.
+func readInput(r io.Reader, size int64) ([]byte, error) {
+	if size < 0 || (size > 0 && r == nil) {
+		return nil, services.ErrRestrictionDissatisfied
 	}
+	if size == 0 {
+		return nil, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(r, size))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) != size {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return data, nil
+}
 
+func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int64, opt pairStorageWrite) (n int64, err error) {
+	if opt.HasIoCallback && r != nil {
+		r = iowrap.CallbackReader(r, opt.IoCallback)
+	}
+	data, err := readInput(r, size)
+	if err != nil {
+		return 0, err
+	}
 	o := s.root.insertChildByPath(s.absPath(path))
 	if o == nil {
 		return 0, services.ErrObjectModeInvalid
 	}
-
-	if opt.HasIoCallback {
-		r = iowrap.CallbackReader(r, opt.IoCallback)
-	}
-
-	o.mode = types.ModeRead
-	o.data = make([]byte, size)
-
-	if size == 0 {
-		return size, nil
-	}
-
-	// TODO: we need to add integration tests for this case.
-	read, err := r.Read(o.data)
-	// Update o.length even after read met error.
-	o.data = o.data[:read]
-	o.length = int64(read)
-
-	if err != nil {
-		return int64(read), err
-	}
-
-	return int64(read), nil
+	o.data, o.length = data, size
+	return size, nil
 }
 
 func (s *Storage) writeAppend(ctx context.Context, o *types.Object, r io.Reader, size int64, opt pairStorageWriteAppend) (n int64, err error) {
+	data, err := readInput(r, size)
+	if err != nil {
+		return 0, err
+	}
 	ro := s.root.getObjectByPath(o.ID)
 	if ro == nil {
 		ro = s.root.insertChildByPath(o.ID)
-		if ro == nil {
-			return 0, services.ErrObjectModeInvalid
-		}
 	}
-
-	buf := make([]byte, size)
-	read, err := r.Read(buf)
-	ro.data = append(ro.data, buf[:read]...)
-	ro.length += int64(read)
-	if err != nil {
-		return int64(read), nil
+	if ro == nil || ro.mode.IsDir() {
+		return 0, services.ErrObjectModeInvalid
 	}
-	return int64(read), nil
+	ro.data = append(ro.data, data...)
+	ro.length = int64(len(ro.data))
+	return size, nil
 }
