@@ -33,12 +33,6 @@ func (s *Storage) listDirNext(ctx context.Context, page *typ.ObjectPage) (err er
 			return err
 		}
 		name := path.Join(input.dir, entry.Name())
-		if !input.started {
-			if name != input.continuationToken {
-				continue
-			}
-			input.started = true
-		}
 		o := s.newObject(false)
 		o.ID = filepath.Join(input.rp, entry.Name())
 		o.Path = name
@@ -52,6 +46,5 @@ func (s *Storage) listDirNext(ctx context.Context, page *typ.ObjectPage) (err er
 		}
 		page.Data = append(page.Data, o)
 	}
-	input.continuationToken = ""
 	return typ.IterateDone
 }

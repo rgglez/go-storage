@@ -49,16 +49,11 @@ type listDirInput struct {
 	rp  string
 	dir string
 
-	started           bool
-	continuationToken string
+	types.ObjectPathCursor
 
 	f    *os.File
 	buf  *[]byte
 	bufp int
-}
-
-func (input *listDirInput) ContinuationToken() string {
-	return input.continuationToken
 }
 
 func (s *Storage) commitAppend(ctx context.Context, o *types.Object, opt pairStorageCommitAppend) (err error) {
@@ -232,12 +227,8 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 		// Then convert the dir to slash separator.
 		dir: filepath.ToSlash(path),
 
-		// if HasContinuationToken, we should start after we scanned this token.
-		// else, we can start directly.
-		started:           !opt.HasContinuationToken,
-		continuationToken: opt.ContinuationToken,
-
-		buf: &buf,
+		ObjectPathCursor: types.ObjectPathCursor{After: opt.ContinuationToken},
+		buf:              &buf,
 	}
 
 	return types.NewObjectIterator(ctx, s.listDirNext, &input), nil

@@ -16,8 +16,8 @@ package uss
 import (
 	"context"
 	"io"
+	"path"
 	"strconv"
-	"sync"
 
 	"github.com/upyun/go-sdk/v3/upyun"
 
@@ -25,16 +25,6 @@ import (
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
-)
-
-const (
-	// headerListIter indicates the start marker of page in header
-	// headerListLimit indicates the size of page in response
-	headerListIter  = "X-List-Iter"
-	headerListLimit = "X-List-Limit"
-	// iterEnd is Base64 code which indicates the last page of list
-	// more detail at: https://docs.upyun.com/api/rest_api/#_13
-	iterEnd = "g2gCZAAEbmV4dGQAA2VvZg"
 )
 
 func (s *Storage) create(path string, opt pairStorageCreate) (o *types.Object) {
@@ -100,34 +90,26 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 }
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
-	input := &objectPageStatus{
-		// 50 is the recommended value in SDK
-		// see more details at: https://github.com/upyun/go-sdk/blob/master/upyun/rest.go#L560
-		limit:  "50",
-		prefix: s.getAbsPath(path),
-	}
-	if opt.HasContinuationToken {
-		input.iter = opt.ContinuationToken
-	}
-
+	dir := s.getAbsPath(path)
 	if !opt.HasListMode {
 		// Support `ListModePrefix` as the default `ListMode`.
 		// ref: [GSP-654](https://github.com/rgglez/go-storage/blob/master/docs/rfcs/654-unify-list-behavior.md)
 		opt.ListMode = types.ListModePrefix
 	}
 
-	var nextFn types.NextObjectFunc
-
 	switch {
 	case opt.ListMode.IsDir():
-		nextFn = s.nextObjectPageByDir
+		input := &directoryPage{dir: dir, iter: opt.ContinuationToken}
+		return types.NewObjectIterator(ctx, s.nextObjectPageByDir, input), nil
 	case opt.ListMode.IsPrefix():
-		nextFn = s.nextObjectPageByPrefix
+		input := &prefixStatus{
+			ObjectPathCursor: types.ObjectPathCursor{After: opt.ContinuationToken},
+			stack:            []walkFrame{{directoryPage: directoryPage{dir: dir}}},
+		}
+		return types.NewObjectIterator(ctx, s.nextObjectPageByPrefix, input), nil
 	default:
 		return nil, services.ListModeInvalidError{Actual: opt.ListMode}
 	}
-
-	return types.NewObjectIterator(ctx, nextFn, input), nil
 }
 
 func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
@@ -137,108 +119,82 @@ func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 	return meta
 }
 
-func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPage) (err error) {
-	input := page.Status.(*objectPageStatus)
+// ListObjects fetches exactly one page. The SDK translates its end marker
+// into an empty string, even when the last page still contains entries.
+func (s *Storage) fetchDirectory(d *directoryPage) ([]*upyun.FileInfo, error) {
+	files, next, err := s.bucket.ListObjects(&upyun.ListObjectsConfig{Path: d.dir, Iter: d.iter, Limit: 50})
+	if err != nil {
+		return nil, err
+	}
+	if next != "" && next == d.iter {
+		return nil, io.ErrNoProgress
+	}
+	for _, file := range files {
+		file.Name = path.Join(d.dir, file.Name)
+	}
+	d.iter = next
+	return files, nil
+}
 
-	header := make(map[string]string)
-	header[headerListLimit] = input.limit
-	header[headerListIter] = input.iter
-
-	// err could be updated in multiple goroutines, add explict lock to protect it.
-	var errlock sync.Mutex
-
-	// USS SDK will close this channel in List
-	ch := make(chan *upyun.FileInfo, 1)
-
-	go func() {
-		xerr := s.bucket.List(&upyun.GetObjectsConfig{
-			Path:         input.prefix,
-			ObjectsChan:  ch,
-			MaxListLevel: 1, // 1 means not recursive
-			Headers:      header,
-		})
-
-		errlock.Lock()
-		defer errlock.Unlock()
-		err = xerr
-	}()
-
-	for v := range ch {
-		if v.IsDir {
-			o := s.newObject(true)
-			o.ID = v.Name
-			o.Path = s.getRelPath(v.Name)
-			o.Mode |= types.ModeDir
-			// v.Meta means all the k-v in header with key which has prefix `x-upyun-meta-`
-			// so we consider it as user's metadata
-			// see more details at: https://github.com/upyun/go-sdk/blob/master/upyun/fileinfo.go#L39
-			o.SetUserMetadata(v.Meta)
-
-			page.Data = append(page.Data, o)
-			continue
-		}
-
+func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPage) error {
+	d := page.Status.(*directoryPage)
+	entries, err := s.fetchDirectory(d)
+	if err != nil {
+		return err
+	}
+	for _, v := range entries {
 		o, err := s.formatFileObject(v)
 		if err != nil {
 			return err
 		}
-
 		page.Data = append(page.Data, o)
 	}
-
-	if header[headerListIter] == iterEnd {
+	if d.iter == "" {
 		return types.IterateDone
 	}
-
-	input.iter = header[headerListIter]
 	return nil
 }
 
-func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) (err error) {
-	input := page.Status.(*objectPageStatus)
-
-	header := make(map[string]string)
-	header[headerListLimit] = input.limit
-	header[headerListIter] = input.iter
-
-	// err could be updated in multiple goroutines, add explict lock to protect it.
-	var errlock sync.Mutex
-
-	// USS SDK will close this channel in List
-	ch := make(chan *upyun.FileInfo, 1)
-
-	go func() {
-		xerr := s.bucket.List(&upyun.GetObjectsConfig{
-			Path:         input.prefix,
-			ObjectsChan:  ch,
-			MaxListLevel: -1, // -1 means recursive
-			Headers:      header,
-		})
-
-		errlock.Lock()
-		defer errlock.Unlock()
-		err = xerr
-	}()
-
-	for v := range ch {
-		if v.IsDir {
+func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
+	input := page.Status.(*prefixStatus)
+	for len(input.stack) > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		last := len(input.stack) - 1
+		d := &input.stack[last]
+		if len(d.entries) == 0 {
+			if d.done {
+				input.stack = input.stack[:last]
+				continue
+			}
+			if len(page.Data) > 0 {
+				return nil
+			}
+			files, err := s.fetchDirectory(&d.directoryPage)
+			if err != nil {
+				return err
+			}
+			d.entries = files
+			d.done = d.iter == ""
+			if len(files) == 0 && !d.done {
+				return nil
+			}
 			continue
 		}
-
+		v := d.entries[0]
+		d.entries = d.entries[1:]
+		if v.IsDir {
+			input.stack = append(input.stack, walkFrame{directoryPage: directoryPage{dir: v.Name}})
+			continue
+		}
 		o, err := s.formatFileObject(v)
 		if err != nil {
 			return err
 		}
-
 		page.Data = append(page.Data, o)
 	}
-
-	if header[headerListIter] == iterEnd {
-		return types.IterateDone
-	}
-
-	input.iter = header[headerListIter]
-	return nil
+	return types.IterateDone
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {

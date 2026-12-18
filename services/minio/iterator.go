@@ -14,8 +14,6 @@
 package minio
 
 import (
-	"strconv"
-
 	"github.com/minio/minio-go/v7"
 )
 
@@ -36,5 +34,5 @@ type objectPageStatus struct {
 }
 
 func (i *objectPageStatus) ContinuationToken() string {
-	return strconv.Itoa(i.counter)
+	return ""
 }

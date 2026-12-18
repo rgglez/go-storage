@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/textproto"
 	"path/filepath"
+	"strconv"
 
 	"github.com/jlaffaye/ftp"
 	mime "github.com/qingstor/go-mime"
@@ -30,16 +31,13 @@ import (
 )
 
 type listDirInput struct {
-	rp                string
-	dir               string
-	started           bool
-	continuationToken string
-	objList           []*ftp.Entry
-	counter           int
+	rp      string
+	objList []*ftp.Entry
+	counter int
 }
 
 func (input *listDirInput) ContinuationToken() string {
-	return input.continuationToken
+	return strconv.Itoa(input.counter)
 }
 
 func (s *Storage) create(path string, opt pairStorageCreate) (o *types.Object) {
@@ -85,16 +83,12 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
 	if !opt.HasListMode || opt.ListMode.IsDir() {
-		input := listDirInput{
-			// Always keep service original name as rp.
-			rp: s.getAbsPath(path),
-			// Then convert the dir to slash separator.
-			dir: filepath.ToSlash(path),
-			// if HasContinuationToken, we should start after we scanned this token.
-			// else, we can start directly.
-			started:           !opt.HasContinuationToken,
-			continuationToken: opt.ContinuationToken,
-			counter:           0,
+		input := listDirInput{rp: s.getAbsPath(path)}
+		if opt.ContinuationToken != "" {
+			input.counter, err = strconv.Atoi(opt.ContinuationToken)
+			if err != nil || input.counter < 0 {
+				return nil, types.ErrInvalidContinuationToken
+			}
 		}
 		return types.NewObjectIterator(ctx, s.listDirNext, &input), nil
 	} else {

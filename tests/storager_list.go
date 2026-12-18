@@ -40,7 +40,8 @@ type storageListSuite struct {
 func (s *storageListSuite) SetupTest() {
 	size := rand.Int63n(256)
 
-	s.length = rand.Intn(16)
+	// At least one write must create the directory. TestListEmptyDir covers zero entries.
+	s.length = 1 + rand.Intn(15)
 	s.base = uuid.NewString()
 	s.paths = make([]string, s.length)
 
@@ -62,8 +63,8 @@ func (s *storageListSuite) TearDownTest() {
 
 func (s *storageListSuite) TestList() {
 	it, err := s.p.store.List(s.base, ps.WithListMode(types.ListModeDir))
-	s.NoError(err)
-	s.NotNil(it)
+	s.Require().NoError(err)
+	s.Require().NotNil(it)
 
 	paths := make([]string, 0)
 	for {
@@ -71,7 +72,8 @@ func (s *storageListSuite) TestList() {
 		if errors.Is(err, types.IterateDone) {
 			break
 		}
-		s.NoError(err)
+		s.Require().NoError(err)
+		s.Require().NotNil(o)
 
 		paths = append(paths, o.Path)
 	}
@@ -80,8 +82,8 @@ func (s *storageListSuite) TestList() {
 
 func (s *storageListSuite) TestListWithoutListMode() {
 	it, err := s.p.store.List(s.base)
-	s.NoError(err)
-	s.NotNil(it)
+	s.Require().NoError(err)
+	s.Require().NotNil(it)
 
 	paths := make([]string, 0)
 	for {
@@ -89,7 +91,8 @@ func (s *storageListSuite) TestListWithoutListMode() {
 		if errors.Is(err, types.IterateDone) {
 			break
 		}
-		s.NoError(err)
+		s.Require().NoError(err)
+		s.Require().NotNil(o)
 
 		paths = append(paths, o.Path)
 	}
@@ -117,8 +120,8 @@ func (s *storageListSuite) TestListEmptyDir() {
 	}(virtualDir)
 
 	it, err := s.p.store.List(path, ps.WithListMode(types.ListModeDir))
-	s.NoError(err)
-	s.NotNil(it)
+	s.Require().NoError(err)
+	s.Require().NotNil(it)
 
 	o, err := it.Next()
 	s.ErrorIs(err, types.IterateDone)

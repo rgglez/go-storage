@@ -23,9 +23,6 @@ type objectPageStatus struct {
 }
 
 func (i *objectPageStatus) ContinuationToken() string {
-	if i.marker.NotDone() {
-		return *i.marker.Val
-	}
 	return ""
 }
 
@@ -35,8 +32,5 @@ type storagePageStatus struct {
 }
 
 func (i *storagePageStatus) ContinuationToken() string {
-	if i.marker.NotDone() {
-		return *i.marker.Val
-	}
 	return ""
 }

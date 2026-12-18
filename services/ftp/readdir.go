@@ -15,8 +15,6 @@ package ftp
 
 import (
 	"context"
-	"fmt"
-	"strconv"
 
 	"github.com/rgglez/go-storage/v5/types"
 )
@@ -29,16 +27,10 @@ func (s *Storage) listDirNext(ctx context.Context, page *types.ObjectPage) (err 
 			return err
 		}
 	}
-	if !input.started {
-		input.counter, err = strconv.Atoi(input.continuationToken)
-		if err != nil {
-			input.counter = 0
-		}
-		input.started = true
+	if input.counter > len(input.objList) {
+		return types.ErrInvalidContinuationToken
 	}
-	n := len(input.objList)
-	input.continuationToken = fmt.Sprintf("%x", input.counter)
-	if input.counter >= n {
+	if input.counter == len(input.objList) {
 		return types.IterateDone
 	}
 
@@ -52,6 +44,9 @@ func (s *Storage) listDirNext(ctx context.Context, page *types.ObjectPage) (err 
 	page.Data = append(page.Data, obj)
 
 	input.counter++
+	if input.counter == len(input.objList) {
+		return types.IterateDone
+	}
 
 	return
 }

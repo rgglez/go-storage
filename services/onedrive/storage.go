@@ -49,7 +49,6 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
 	input := &objectPageStatus{
-		// need to passed by pairs?
 		limit: 200,
 		rp:    s.getAbsPath(path),
 		dir:   filepath.ToSlash(path),
@@ -74,16 +73,11 @@ func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) error {
 	iteratorObj := page.Status.(*objectPageStatus)
 
-	if iteratorObj.done {
-		return types.IterateDone
-	}
-
 	items, continuationToken, err := s.client.List(ctx, iteratorObj.rp, iteratorObj.continuationToken, iteratorObj.limit)
 	if err != nil {
 		// empty dir
 		if isNotFoundError(err) {
-			err = nil
-			iteratorObj.done = true
+			return types.IterateDone
 		}
 		return err
 	}
@@ -98,8 +92,8 @@ func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) er
 		page.Data[k] = s.formatObject(v, iteratorObj.dir, iteratorObj.rp)
 	}
 
-	if uint32(len(items)) < iteratorObj.limit {
-		iteratorObj.done = true
+	if continuationToken == "" {
+		return types.IterateDone
 	}
 
 	return nil

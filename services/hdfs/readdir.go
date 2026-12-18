@@ -17,8 +17,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 
-	"github.com/colinmarc/hdfs/v2"
 	"github.com/rgglez/go-storage/v5/types"
 )
 
@@ -26,31 +26,33 @@ const defaultListObjectLimit = 100
 
 type listDirInput struct {
 	rp  string
-	dir *hdfs.FileReader
+	dir interface {
+		Readdir(int) ([]os.FileInfo, error)
+		Close() error
+	}
 
-	continuationToken string
-}
-
-func (i *listDirInput) ContinuationToken() string {
-	return i.continuationToken
+	types.ObjectPathCursor
 }
 
 func (s *Storage) listDirNext(ctx context.Context, page *types.ObjectPage) (err error) {
 	input := page.Status.(*listDirInput)
 
 	if input.dir == nil {
-		input.dir, err = s.hdfs.Open(input.rp)
+		dir, err := s.hdfs.Open(input.rp)
 		if err != nil {
-			return
+			return err
 		}
+		input.dir = dir
 	}
 
 	fileList, err := input.dir.Readdir(defaultListObjectLimit)
 
-	if err != nil && errors.Is(err, io.EOF) {
+	if err != nil {
 		_ = input.dir.Close()
 		input.dir = nil
-		return types.IterateDone
+		if !errors.Is(err, io.EOF) {
+			return err
+		}
 	}
 
 	for _, f := range fileList {
@@ -69,8 +71,10 @@ func (s *Storage) listDirNext(ctx context.Context, page *types.ObjectPage) (err 
 		o.SetContentLength(f.Size())
 
 		page.Data = append(page.Data, o)
-		input.continuationToken = o.Path
 	}
 
-	return
+	if errors.Is(err, io.EOF) {
+		return types.IterateDone
+	}
+	return nil
 }

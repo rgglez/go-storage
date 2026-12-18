@@ -22,7 +22,7 @@ type objectPageStatus struct {
 }
 
 func (i *objectPageStatus) ContinuationToken() string {
-	return i.uploadIdMarker
+	return ""
 }
 
 type storagePageStatus struct {
@@ -31,7 +31,7 @@ type storagePageStatus struct {
 }
 
 func (i *storagePageStatus) ContinuationToken() string {
-	return i.marker
+	return ""
 }
 
 type partPageStatus struct {
@@ -42,5 +42,5 @@ type partPageStatus struct {
 }
 
 func (i *partPageStatus) ContinuationToken() string {
-	return i.partNumberMarker
+	return ""
 }

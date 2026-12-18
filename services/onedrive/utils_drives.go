@@ -277,12 +277,13 @@ func (o *onedriveClient) List(ctx context.Context, absPath string, skipToken str
 		return
 	}
 
-	var apiURL string
-
-	if isRoot(absPath) {
-		apiURL = fmt.Sprintf("me/drive/root/children?$top=%d&$skiptoken=%s", limit, skipToken)
-	} else {
-		apiURL = fmt.Sprintf("me/drive/root:%s:/children?$top=%d&$skiptoken=%s", url.PathEscape(absPath), limit, skipToken)
+	apiURL := "me/drive/root/children"
+	if !isRoot(absPath) {
+		apiURL = fmt.Sprintf("me/drive/root:%s:/children", url.PathEscape(absPath))
+	}
+	apiURL += fmt.Sprintf("?$top=%d", limit)
+	if skipToken != "" {
+		apiURL += "&$skiptoken=" + url.QueryEscape(skipToken)
 	}
 
 	req, err := o.client.NewRequest("GET", apiURL, nil)
@@ -297,10 +298,16 @@ func (o *onedriveClient) List(ctx context.Context, absPath string, skipToken str
 	}
 
 	if response.NextLink != "" {
-		index := strings.Index(response.NextLink, "skiptoken")
-		if index != -1 && index+9 < len(response.NextLink) {
-			// parse skiptoken=xxx
-			nextSkipToken = response.NextLink[index+9:]
+		next, parseErr := url.Parse(response.NextLink)
+		if parseErr != nil {
+			return nil, "", errors.New("invalid OneDrive next link")
+		}
+		nextSkipToken = next.Query().Get("$skiptoken")
+		if nextSkipToken == "" {
+			return nil, "", errors.New("missing OneDrive continuation token")
+		}
+		if nextSkipToken == skipToken {
+			return nil, "", io.ErrNoProgress
 		}
 	}
 

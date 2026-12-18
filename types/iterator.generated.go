@@ -7,11 +7,8 @@ import ("context"
 "io")
 type Continuable interface{
 ContinuationToken()( string)}
-// NextBlockFunc is the func used in iterator.
-// 
-// Notes
-// - ErrDone should be return while there are no items any more.
-// - Input Block slice should be set every time.
+// NextBlockFunc fills one page. Return IterateDone on the final page,
+// which may still contain items. Empty intermediate pages are allowed.
 type NextBlockFunc func (ctx context.Context,page *BlockPage)( error)
 type BlockPage struct{Status Continuable
 Data []*Block
@@ -27,16 +24,22 @@ done bool
 o BlockPage
 }
 func NewBlockIterator(ctx context.Context,next NextBlockFunc,status Continuable)( *BlockIterator){
-return &BlockIterator{ctx:ctx,next:next,o:BlockPage{Status:status}}}
-// ContinuationToken returns the provider's page token or an empty string when no status is available.
+return &BlockIterator{ctx:ctx,next:next,o:BlockPage{Status:nonNilStatus(status)}}}
+// ContinuationToken returns a position after the last delivered item.
+// An empty string means no safe checkpoint is available at this position.
 func (it *BlockIterator)ContinuationToken()( string){
-if it.o.Status == nil {
+if it.index == 0 || it.o.Status == nil {
+	return ""
+}
+if it.done || it.index < len(it.o.Data) {
     return ""
 }
 return it.o.Status.ContinuationToken()}
 func (it *BlockIterator)Next()(object *Block,err error){
-for empty := 0; it.index >= len(it.o.Data); empty++ {
+for empty := 0; it.index >= len(it.o.Data); {
     if it.done {
+        it.index = 0
+        it.o.Data = nil
         return nil, IterateDone
     }
     if err := it.ctx.Err(); err != nil {
@@ -54,15 +57,17 @@ for empty := 0; it.index >= len(it.o.Data); empty++ {
         return nil, fmt.Errorf("iterator next failed: %w", err)
     }
     // The final page may still contain items.
+    if len(it.o.Data) == 0 {
+        empty++
+    } else {
+        empty = 0
+    }
     it.done = err != nil
 }
 it.index++
 return it.o.Data[it.index-1], nil}
-// NextObjectFunc is the func used in iterator.
-// 
-// Notes
-// - ErrDone should be return while there are no items any more.
-// - Input Object slice should be set every time.
+// NextObjectFunc fills one page. Return IterateDone on the final page,
+// which may still contain items. Empty intermediate pages are allowed.
 type NextObjectFunc func (ctx context.Context,page *ObjectPage)( error)
 type ObjectPage struct{Status Continuable
 Data []*Object
@@ -78,16 +83,25 @@ done bool
 o ObjectPage
 }
 func NewObjectIterator(ctx context.Context,next NextObjectFunc,status Continuable)( *ObjectIterator){
-return &ObjectIterator{ctx:ctx,next:next,o:ObjectPage{Status:status}}}
-// ContinuationToken returns the provider's page token or an empty string when no status is available.
+return &ObjectIterator{ctx:ctx,next:next,o:ObjectPage{Status:nonNilStatus(status)}}}
+// ContinuationToken returns a position after the last delivered item.
+// An empty string means no safe checkpoint is available at this position.
 func (it *ObjectIterator)ContinuationToken()( string){
-if it.o.Status == nil {
+if it.index == 0 || it.o.Status == nil {
+	return ""
+}
+if c := it.pathCursor(); c != nil {
+	return c.ContinuationToken()
+}
+if it.done || it.index < len(it.o.Data) {
     return ""
 }
 return it.o.Status.ContinuationToken()}
 func (it *ObjectIterator)Next()(object *Object,err error){
-for empty := 0; it.index >= len(it.o.Data); empty++ {
+for empty := 0; it.index >= len(it.o.Data); {
     if it.done {
+        it.index = 0
+        it.o.Data = nil
         return nil, IterateDone
     }
     if err := it.ctx.Err(); err != nil {
@@ -105,15 +119,23 @@ for empty := 0; it.index >= len(it.o.Data); empty++ {
         return nil, fmt.Errorf("iterator next failed: %w", err)
     }
     // The final page may still contain items.
+    if len(it.o.Data) == 0 {
+        empty++
+    } else {
+        empty = 0
+    }
     it.done = err != nil
+    if err := it.resumePage(); err != nil {
+        return nil, err
+    }
 }
 it.index++
+if c := it.pathCursor(); c != nil {
+    c.last = it.o.Data[it.index-1].Path
+}
 return it.o.Data[it.index-1], nil}
-// NextPartFunc is the func used in iterator.
-// 
-// Notes
-// - ErrDone should be return while there are no items any more.
-// - Input Part slice should be set every time.
+// NextPartFunc fills one page. Return IterateDone on the final page,
+// which may still contain items. Empty intermediate pages are allowed.
 type NextPartFunc func (ctx context.Context,page *PartPage)( error)
 type PartPage struct{Status Continuable
 Data []*Part
@@ -129,16 +151,22 @@ done bool
 o PartPage
 }
 func NewPartIterator(ctx context.Context,next NextPartFunc,status Continuable)( *PartIterator){
-return &PartIterator{ctx:ctx,next:next,o:PartPage{Status:status}}}
-// ContinuationToken returns the provider's page token or an empty string when no status is available.
+return &PartIterator{ctx:ctx,next:next,o:PartPage{Status:nonNilStatus(status)}}}
+// ContinuationToken returns a position after the last delivered item.
+// An empty string means no safe checkpoint is available at this position.
 func (it *PartIterator)ContinuationToken()( string){
-if it.o.Status == nil {
+if it.index == 0 || it.o.Status == nil {
+	return ""
+}
+if it.done || it.index < len(it.o.Data) {
     return ""
 }
 return it.o.Status.ContinuationToken()}
 func (it *PartIterator)Next()(object *Part,err error){
-for empty := 0; it.index >= len(it.o.Data); empty++ {
+for empty := 0; it.index >= len(it.o.Data); {
     if it.done {
+        it.index = 0
+        it.o.Data = nil
         return nil, IterateDone
     }
     if err := it.ctx.Err(); err != nil {
@@ -156,15 +184,17 @@ for empty := 0; it.index >= len(it.o.Data); empty++ {
         return nil, fmt.Errorf("iterator next failed: %w", err)
     }
     // The final page may still contain items.
+    if len(it.o.Data) == 0 {
+        empty++
+    } else {
+        empty = 0
+    }
     it.done = err != nil
 }
 it.index++
 return it.o.Data[it.index-1], nil}
-// NextStoragerFunc is the func used in iterator.
-// 
-// Notes
-// - ErrDone should be return while there are no items any more.
-// - Input Storager slice should be set every time.
+// NextStoragerFunc fills one page. Return IterateDone on the final page,
+// which may still contain items. Empty intermediate pages are allowed.
 type NextStoragerFunc func (ctx context.Context,page *StoragerPage)( error)
 type StoragerPage struct{Status Continuable
 Data []Storager
@@ -180,16 +210,22 @@ done bool
 o StoragerPage
 }
 func NewStoragerIterator(ctx context.Context,next NextStoragerFunc,status Continuable)( *StoragerIterator){
-return &StoragerIterator{ctx:ctx,next:next,o:StoragerPage{Status:status}}}
-// ContinuationToken returns the provider's page token or an empty string when no status is available.
+return &StoragerIterator{ctx:ctx,next:next,o:StoragerPage{Status:nonNilStatus(status)}}}
+// ContinuationToken returns a position after the last delivered item.
+// An empty string means no safe checkpoint is available at this position.
 func (it *StoragerIterator)ContinuationToken()( string){
-if it.o.Status == nil {
+if it.index == 0 || it.o.Status == nil {
+	return ""
+}
+if it.done || it.index < len(it.o.Data) {
     return ""
 }
 return it.o.Status.ContinuationToken()}
 func (it *StoragerIterator)Next()(object Storager,err error){
-for empty := 0; it.index >= len(it.o.Data); empty++ {
+for empty := 0; it.index >= len(it.o.Data); {
     if it.done {
+        it.index = 0
+        it.o.Data = nil
         return nil, IterateDone
     }
     if err := it.ctx.Err(); err != nil {
@@ -207,6 +243,11 @@ for empty := 0; it.index >= len(it.o.Data); empty++ {
         return nil, fmt.Errorf("iterator next failed: %w", err)
     }
     // The final page may still contain items.
+    if len(it.o.Data) == 0 {
+        empty++
+    } else {
+        empty = 0
+    }
     it.done = err != nil
 }
 it.index++

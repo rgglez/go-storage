@@ -13,10 +13,6 @@
 // limitations under the License.
 package qingstor
 
-import (
-	"strconv"
-)
-
 type objectPageStatus struct {
 	delimiter    string
 	limit        int
@@ -26,10 +22,7 @@ type objectPageStatus struct {
 }
 
 func (i *objectPageStatus) ContinuationToken() string {
-	if i.partIdMarker != "" {
-		return i.marker + "/" + i.partIdMarker
-	}
-	return i.marker
+	return ""
 }
 
 type storagePageStatus struct {
@@ -39,7 +32,7 @@ type storagePageStatus struct {
 }
 
 func (i *storagePageStatus) ContinuationToken() string {
-	return strconv.FormatInt(int64(i.offset), 10)
+	return ""
 }
 
 type partPageStatus struct {
@@ -50,5 +43,5 @@ type partPageStatus struct {
 }
 
 func (i *partPageStatus) ContinuationToken() string {
-	return strconv.FormatInt(int64(i.partNumberMarker), 10)
+	return ""
 }

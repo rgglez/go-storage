@@ -483,11 +483,11 @@ type ObjectPage struct {
 func (it *ObjectIterator) Next() (object *Object, err error)
 ```
 
-`Next()` returns the next object, transparently fetching the next page when the current cache is exhausted. It returns `IterateDone` (a sentinel, not an error) when there are no more items.
+`Next()` returns the next object and fetches another page when the buffer is exhausted. Check `errors.Is(err, types.IterateDone)` to detect the end of a listing.
 
 ### 7.2 `Continuable` Interface
 
-Services that support resumable iteration implement `Continuable`:
+All four iterator types implement `Continuable`.
 
 ```go
 type Continuable interface {
@@ -495,10 +495,26 @@ type Continuable interface {
 }
 ```
 
-`ContinuationToken()` returns an empty string when the iterator has no provider state.
-A provider token describes the page state and may advance before the caller has
-consumed all buffered items. Check that the backend accepts `WithContinuationToken`
-before using it to resume a listing.
+After processing an object, save `it.ContinuationToken()` only if it is nonempty.
+To resume **after** that object, repeat the same `List` call with the same path
+and mode and add `pairs.WithContinuationToken(token)`. Treat the token as opaque.
+An empty string means there is no checkpoint at this position. This includes the
+initial state, an exhausted iterator, and backends without resume support. Keep the
+previous checkpoint until a new one is available or the listing finishes.
+
+| Object listing | When a checkpoint is available | How the listing resumes |
+|---|---|---|
+| FS, HDFS, USS prefix mode | After each object | Scan through the last delivered path, then return the following object. |
+| FTP | After each entry with more entries to follow | Read the directory again and skip the number of entries already delivered. |
+| OneDrive, USS directory mode | After consuming the entire page, if another page exists | Request the next page using the provider's marker. |
+| Other backends, including S3 | Never | Start a new listing. Internal pagination markers stay private. |
+
+Only the object listings above accept resume tokens. Storage, block and part
+iterators return an empty string. Restarting from the previous page boundary may
+replay objects processed since that checkpoint. Path and position tokens assume
+stable contents and ordering. If a saved path disappears or an FTP position is
+invalid, `List` or `Next` returns an error matching `types.ErrInvalidContinuationToken`.
+Restart listings that used tokens from the older implementation.
 
 `Next()` skips intermediate empty pages. It returns `io.ErrNoProgress` after
 100 consecutive empty pages without an end marker. A final page returned with
@@ -858,14 +874,14 @@ store.Read("report.pdf", writer, pairs.WithOffset(1024))
 store.List("prefix/")
   │
   └─ generated.go → storage.go: list()
-       ├─ Create objectPageStatus{} with prefix, delimiter, continuation token
+       ├─ Create objectPageStatus{} with prefix and delimiter
        └─ Return types.NewObjectIterator(ctx, s.nextObjectPage, status)
             │
             iter.Next() calls:
             └─ iterator.go: nextObjectPage(ctx, page)
                  ├─ s.service.ListObjectsV2(ctx, input)
                  ├─ Append *types.Object for each result to page.Data
-                 ├─ Update status.ContinuationToken
+                 ├─ Advance the internal S3 marker for a truncated page
                  └─ Return IterateDone when IsTruncated == false
 ```
 
@@ -946,7 +962,7 @@ This means: importing `go-storage/v5` in your project does **not** pull in any c
 | **Uniform pagination** | All listing APIs return an `*ObjectIterator` with a consistent `Next()` pattern |
 | **Context-first for I/O** | Every remote operation has a `WithContext` variant |
 | **Error categorization** | Backends map native errors to standard codes; callers inspect with `errors.Is` |
-| **Resumable iteration** | Iterators expose a `ContinuationToken()` for checkpoint/resume |
+| **Resumable iteration** | Supported object listings expose safe checkpoints through [`ContinuationToken()`](#72-continuable-interface) |
 
 ---
 

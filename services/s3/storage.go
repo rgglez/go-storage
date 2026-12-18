@@ -364,12 +364,11 @@ func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPag
 		page.Data = append(page.Data, o)
 	}
 
-	if !*output.IsTruncated {
+	if !aws.ToBool(output.IsTruncated) {
 		return types.IterateDone
 	}
 
-	input.continuationToken = *output.NextContinuationToken
-	return nil
+	return input.advance(aws.ToString(output.NextContinuationToken))
 }
 
 func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -398,11 +397,10 @@ func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.Object
 
 		page.Data = append(page.Data, o)
 	}
-	if !*output.IsTruncated {
+	if !aws.ToBool(output.IsTruncated) {
 		return types.IterateDone
 	}
-	input.continuationToken = aws.ToString(output.NextContinuationToken)
-	return nil
+	return input.advance(aws.ToString(output.NextContinuationToken))
 }
 
 func (s *Storage) nextPartObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -432,11 +430,14 @@ func (s *Storage) nextPartObjectPageByPrefix(ctx context.Context, page *types.Ob
 
 		page.Data = append(page.Data, o)
 	}
-	if !*output.IsTruncated {
+	if !aws.ToBool(output.IsTruncated) {
 		return types.IterateDone
 	}
-	input.keyMarker = aws.ToString(output.KeyMarker)
-	input.uploadIdMarker = aws.ToString(output.UploadIdMarker)
+	key, upload := aws.ToString(output.NextKeyMarker), aws.ToString(output.NextUploadIdMarker)
+	if key == "" || (key == input.keyMarker && upload == input.uploadIdMarker) {
+		return io.ErrNoProgress
+	}
+	input.keyMarker, input.uploadIdMarker = key, upload
 	return nil
 }
 
@@ -469,10 +470,14 @@ func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error 
 
 		page.Data = append(page.Data, p)
 	}
-	if !*output.IsTruncated {
+	if !aws.ToBool(output.IsTruncated) {
 		return types.IterateDone
 	}
-	input.partNumberMarker = aws.ToString(output.NextPartNumberMarker)
+	next := aws.ToString(output.NextPartNumberMarker)
+	if next == "" || next == input.partNumberMarker {
+		return io.ErrNoProgress
+	}
+	input.partNumberMarker = next
 	return nil
 }
 

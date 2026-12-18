@@ -253,7 +253,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F2.2** Implementar `FromMap`, validar tipos y claves y completar `NewServicerFromMap` y `NewStoragerFromMap`.
 - [x] **F2.3** Corregir `parseConn` y la interpretación de las cadenas en el generador. Probar cadenas documentadas, heredadas, ambiguas e incompletas.
 - [x] **F2.4** Conectar las opciones predeterminadas de servicio y almacenamiento con las operaciones. Verificar la precedencia y las solicitudes resultantes.
-- [ ] **F2.5** Corregir iteradores con estado nulo, páginas vacías y reanudación. Especificar qué devuelve el token cuando el proveedor no admite reanudación.
+- [x] **F2.5** Corregir iteradores con estado nulo, páginas vacías y reanudación. Especificar qué devuelve el token cuando el proveedor no admite reanudación.
 - [ ] **F2.6** Corregir `Features()` en los cuatro constructores de la sección 7.1. Normalizar los errores de capacidades ausentes y reemplazar los cinco fallos de inicialización de la sección 5.1 por errores controlados.
 - [x] **F2.7** Regenerar los artefactos afectados desde [definitions/](definitions/) y los metadatos de cada servicio. Revisar las diferencias y comprobar que una segunda generación no introduce cambios adicionales.
 
@@ -534,3 +534,17 @@ Se adoptó la [precedencia por operación](docs/README/ARCHITECTURE.md#44-defaul
 Se corrigió la transferencia de opciones a las solicitudes de escritura en los adaptadores que omitían el tipo de contenido, la clase de almacenamiento de Kodo y la función de seguimiento de escritura de OneDrive. En S3 se añadió `default_server_side_encryption` para las operaciones que declaran ese parámetro. Las pruebas locales verificaron solicitudes de lectura, escritura y borrado, firmas, cifrado y aislamiento concurrente. Véanse los [resultados y las limitaciones](ENTORNO-PRUEBAS.md#2026-12-18--f24--pruebas-de-opciones-predeterminadas).
 
 **Siguiente paso.** Retomar F2.5 en [el generador de iteradores](definitions/gen_iterator.go), [sus pruebas](types/iterator_test.go) y los proveedores que declaran `continuation_token`. Verificar qué listados pueden reanudarse y documentar el contrato de los demás.
+
+### 2026-12-18 · F2.5 · Iteradores y reanudación de listados
+
+**Completada** en `maintenance/api-audit` sobre `9880b25`. La [prueba de límites de página](types/iterator_test.go) reprodujo un riesgo de pérdida de datos. Tras entregar el primer objeto de una página con dos elementos, el iterador ya ofrecía el token de la página siguiente. Al reanudar desde ese token se omitía el segundo objeto.
+
+El [contrato de reanudación](docs/README/ARCHITECTURE.md#72-continuable-interface) establece que un token no vacío permite continuar después del último objeto entregado. La cadena vacía indica que en esa posición no hay un token utilizable. El fin del listado se reconoce mediante `errors.Is(err, types.IterateDone)`. Los [cuatro iteradores generados](definitions/gen_iterator.go) admiten estados nulos, incluidos punteros nulos dentro de una interfaz, y conservan los datos de la última página. Se mantiene el límite de 100 páginas vacías consecutivas. Recorrer páginas con datos en busca de una ruta guardada cuenta como avance.
+
+- FS, HDFS y USS en modo prefijo buscan la última ruta entregada. FTP guarda en decimal el número de entradas ya entregadas. Estos mecanismos requieren que el contenido y el orden permanezcan estables. Una ruta ausente o una posición inválida de FTP producen un error compatible con `types.ErrInvalidContinuationToken`.
+- OneDrive y USS en modo directorio ofrecen el marcador siguiente al consumir la página completa. OneDrive sigue el enlace de continuación incluso en páginas cortas o vacías. USS conserva por separado la posición de cada directorio durante el recorrido recursivo.
+- Los demás proveedores devuelven una cadena vacía. En S3 se corrigió el avance interno de los listados truncados y el uso de los marcadores siguientes en las cargas multiparte. La ampliación del soporte público sigue en F6.4.
+
+Conviene reiniciar los listados que guardaron tokens de la implementación anterior. Se corrigió también la preparación aleatoria de la prueba de listados que fallaba de forma intermitente desde F2.2. Véanse los [resultados y las limitaciones](ENTORNO-PRUEBAS.md#2026-12-18--f25--pruebas-de-iteradores-y-reanudación).
+
+**Siguiente paso.** En F2.6, normalizar los errores de `NewServicer` en los proveedores sin operaciones de servicio y verificar las correcciones previas de `Features()` y de los cinco constructores de la sección 5.1.

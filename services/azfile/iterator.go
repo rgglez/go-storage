@@ -22,8 +22,5 @@ type objectPageStatus struct {
 }
 
 func (i *objectPageStatus) ContinuationToken() string {
-	if i.marker.NotDone() {
-		return *i.marker.Val
-	}
 	return ""
 }

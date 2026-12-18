@@ -100,8 +100,8 @@ func (s *Storage) listDirNext(ctx context.Context, page *typ.ObjectPage) (err er
 
 		// Get and check reclen
 		reclen, ok := direntReclen(buf)
-		if !ok || reclen > uint64(len(buf)) {
-			return
+		if !ok || reclen <= uint64(direntOffsetName) || reclen > uint64(len(buf)) {
+			return os.ErrInvalid
 		}
 		input.bufp += int(reclen)
 		// current dirent
@@ -137,14 +137,6 @@ func (s *Storage) listDirNext(ctx context.Context, page *typ.ObjectPage) (err er
 			continue
 		}
 
-		if !input.started {
-			if fname != input.continuationToken {
-				continue
-			}
-			// ContinuationToken is the next file, we should include this file.
-			input.started = true
-		}
-
 		o := s.newObject(false)
 		// FIXME: filepath.Join and path.Join is really slow here, we need handle this.
 		// Always keep service original name as ID.
@@ -161,8 +153,6 @@ func (s *Storage) listDirNext(ctx context.Context, page *typ.ObjectPage) (err er
 			o.Mode |= typ.ModeLink
 		}
 
-		// Set update name here.
-		input.continuationToken = o.Path
 		page.Data = append(page.Data, o)
 	}
 

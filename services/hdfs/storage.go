@@ -75,8 +75,8 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
 	if !opt.HasListMode || opt.ListMode.IsDir() {
 		input := &listDirInput{
-			rp:                s.getAbsPath(path),
-			continuationToken: opt.ContinuationToken,
+			rp:               s.getAbsPath(path),
+			ObjectPathCursor: types.ObjectPathCursor{After: opt.ContinuationToken},
 		}
 		return types.NewObjectIterator(ctx, s.listDirNext, input), nil
 	} else {

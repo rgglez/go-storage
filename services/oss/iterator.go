@@ -13,8 +13,6 @@
 // limitations under the License.
 package oss
 
-import "strconv"
-
 type objectPageStatus struct {
 	delimiter    string
 	maxKeys      int
@@ -24,7 +22,7 @@ type objectPageStatus struct {
 }
 
 func (i *objectPageStatus) ContinuationToken() string {
-	return i.marker
+	return ""
 }
 
 type storagePageStatus struct {
@@ -33,7 +31,7 @@ type storagePageStatus struct {
 }
 
 func (i *storagePageStatus) ContinuationToken() string {
-	return i.marker
+	return ""
 }
 
 type partPageStatus struct {
@@ -44,5 +42,5 @@ type partPageStatus struct {
 }
 
 func (i *partPageStatus) ContinuationToken() string {
-	return strconv.Itoa(i.partNumberMarker)
+	return ""
 }

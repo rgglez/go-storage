@@ -19,5 +19,5 @@ type objectPageStatus struct {
 }
 
 func (i *objectPageStatus) ContinuationToken() string {
-	return i.prefix
+	return ""
 }

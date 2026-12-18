@@ -21,9 +21,6 @@ type objectPageStatus struct {
 
 	// for continuationToken
 	continuationToken string
-
-	// iterator finish status
-	done bool
 }
 
 func (i *objectPageStatus) ContinuationToken() string {

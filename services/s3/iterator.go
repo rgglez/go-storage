@@ -13,9 +13,7 @@
 // limitations under the License.
 package s3
 
-import (
-	"strconv"
-)
+import "io"
 
 type objectPageStatus struct {
 	delimiter string
@@ -45,11 +43,17 @@ func (i objectPageStatus) getServiceContinuationToken() *string {
 	return &i.continuationToken
 }
 
-func (i *objectPageStatus) ContinuationToken() string {
-	if i.uploadIdMarker != "" {
-		return i.continuationToken + "/" + i.uploadIdMarker
+func (i *objectPageStatus) advance(next string) error {
+	if next == "" || next == i.continuationToken {
+		return io.ErrNoProgress
 	}
-	return i.continuationToken
+	i.continuationToken = next
+	return nil
+}
+
+// S3 uses markers internally, but List does not accept a continuation pair.
+func (i *objectPageStatus) ContinuationToken() string {
+	return ""
 }
 
 type storagePageStatus struct {
@@ -59,7 +63,7 @@ type storagePageStatus struct {
 }
 
 func (i *storagePageStatus) ContinuationToken() string {
-	return strconv.FormatInt(int64(i.offset), 10)
+	return ""
 }
 
 type partPageStatus struct {
@@ -72,5 +76,5 @@ type partPageStatus struct {
 }
 
 func (i *partPageStatus) ContinuationToken() string {
-	return i.partNumberMarker
+	return ""
 }

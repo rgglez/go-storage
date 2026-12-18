@@ -53,12 +53,8 @@ func GenerateIterator(path string) {
 		pageStructName := fmt.Sprintf("%sPage", name)
 		iteratorStructName := fmt.Sprintf("%sIterator", name)
 
-		f.AddLineComment(`%s is the func used in iterator.
-
-Notes
-- ErrDone should be return while there are no items any more.
-- Input %s slice should be set every time.
-`, nextFuncName, name)
+		f.AddLineComment(`%s fills one page. Return IterateDone on the final page,
+which may still contain items. Empty intermediate pages are allowed.`, nextFuncName)
 		f.AddType(
 			nextFuncName,
 			gg.Function("").
@@ -89,13 +85,33 @@ Notes
 					AddField("ctx", "ctx").
 					AddField("next", "next").
 					AddField("o", gg.Value(pageStructName).
-						AddField("Status", "status"))))
+						AddField("Status", "nonNilStatus(status)"))))
 
-		f.AddLineComment("ContinuationToken returns the provider's page token or an empty string when no status is available.")
+		token := `if it.index == 0 || it.o.Status == nil {
+	return ""
+}
+`
+		resume, delivered := "", ""
+		if name == "Object" {
+			token += `if c := it.pathCursor(); c != nil {
+	return c.ContinuationToken()
+}
+`
+			resume = `
+    if err := it.resumePage(); err != nil {
+        return nil, err
+    }`
+			delivered = `
+if c := it.pathCursor(); c != nil {
+    c.last = it.o.Data[it.index-1].Path
+}`
+		}
+		f.AddLineComment(`ContinuationToken returns a position after the last delivered item.
+An empty string means no safe checkpoint is available at this position.`)
 		f.NewFunction("ContinuationToken").
 			WithReceiver("it", "*"+iteratorStructName).
 			AddResult("", "string").
-			AddBody(gg.S(`if it.o.Status == nil {
+			AddBody(gg.S(token + `if it.done || it.index < len(it.o.Data) {
     return ""
 }
 return it.o.Status.ContinuationToken()`))
@@ -105,8 +121,10 @@ return it.o.Status.ContinuationToken()`))
 			AddResult("object", typ).
 			AddResult("err", "error").
 			AddBody(
-				gg.S(`for empty := 0; it.index >= len(it.o.Data); empty++ {
+				gg.S(`for empty := 0; it.index >= len(it.o.Data); {
     if it.done {
+        it.index = 0
+        it.o.Data = nil
         return nil, IterateDone
     }
     if err := it.ctx.Err(); err != nil {
@@ -121,13 +139,18 @@ return it.o.Status.ContinuationToken()`))
     err = it.next(it.ctx, &it.o)
     if err != nil && !errors.Is(err, IterateDone) {
         it.o.Data = it.o.Data[:0]
-        return nil, fmt.Errorf("iterator next failed: %w", err)
+        return nil, fmt.Errorf("iterator next failed: %%w", err)
     }
     // The final page may still contain items.
-    it.done = err != nil
+    if len(it.o.Data) == 0 {
+        empty++
+    } else {
+        empty = 0
+    }
+    it.done = err != nil%s
 }
-it.index++
-return it.o.Data[it.index-1], nil`))
+it.index++%s
+return it.o.Data[it.index-1], nil`, resume, delivered))
 	}
 
 	err := g.WriteFile(path)

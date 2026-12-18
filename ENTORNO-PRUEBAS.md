@@ -739,3 +739,40 @@ go vet -mod=readonly ./services ./definitions ./definitions/tests ./internal/cmd
 (cd services/s3 && go test -mod=readonly -count=1 -race -run '^Test(Default|CustomerKey|SharedOptions)' .)
 git diff --check
 ```
+
+### 2026-12-18 · F2.5 · Pruebas de iteradores y reanudación
+
+Se trabajó sobre `9880b25` en `maintenance/api-audit`, con Go 1.27.5 en Linux amd64 y `GOPROXY=off`. Se usó la caché de módulos existente, sin instalaciones ni cuentas externas. Compilaron por separado los 27 proveedores y `services/example`. La segunda generación de `types/iterator.generated.go` produjo un archivo idéntico y la matriz de operaciones coincidió con el CSV versionado.
+
+| Grupo con detector de carreras | Pasaron | Fallaron | Omitidas |
+|---|---:|---:|---:|
+| Núcleo, generador y auditoría | 207 | 0 | 5 |
+| FS con integración local | 158 | 0 | 0 |
+| Memory y TAR | 57 | 0 | 0 |
+| FTP y HDFS | 13 | 0 | 0 |
+| OneDrive y USS | 4 | 0 | 0 |
+| S3 local | 15 | 0 | 0 |
+| OSS, Kodo y QingStor | 9 | 0 | 0 |
+| **Total de pruebas y subpruebas en las ejecuciones finales** | **463** | **0** | **5** |
+
+La auditoría omitió la apertura de almacenamiento en Azure Files, FTP, HDFS, IPFS y Storj por requerir servicios o credenciales adicionales. Las pruebas específicas de FTP y HDFS usaron un servidor de prueba en `127.0.0.1` y un lector de directorio en memoria, respectivamente. FTP reanudó el listado después de la décima entrada de trece. HDFS conservó los datos recibidos junto con `io.EOF` y cerró el lector al terminar o fallar.
+
+En FS se comparó el resto de un listado de 380 archivos de un subdirectorio desde cuatro posiciones. La primera ejecución de la suite reprodujo la incidencia de F2.2 en `TestStorage/TestList/TestList`. La [preparación de la prueba](tests/storager_list.go) garantiza ahora al menos una escritura. `TestListEmptyDir` conserva la cobertura del directorio vacío. La suite de listados pasó 100 veces seguidas. Fuera del recuento de Linux se ejecutaron las pruebas de listado y reanudación en WebAssembly con Node.js. Para Windows amd64 solo se compiló el binario de pruebas.
+
+En OneDrive, USS y S3 se inyectaron respuestas HTTP en los clientes de los SDK. Se verificaron los marcadores entre páginas, el recorrido de subdirectorios de USS y el avance de las cargas multiparte de S3. Antes de la corrección, S3 aceptaba una página truncada sin marcador y reutilizaba los marcadores de la solicitud de cargas multiparte. Estas comprobaciones locales no cubren la integración remota.
+
+Se reutilizaron los comandos de F2.2 para la raíz, FS, Memory, TAR y S3 y los filtros de F2.3 para OSS, Kodo y QingStor. Las verificaciones adicionales se reproducen desde la raíz con los siguientes comandos.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+for modulo in hdfs onedrive uss; do
+  (cd "services/$modulo" && go test -mod=readonly -race -count=1 -json .)
+done
+(cd services/ftp && go test -mod=readonly -race -count=1 -timeout=20s .)
+(cd services/fs && STORAGE_FS_INTEGRATION_TEST=on go test -mod=readonly -race -count=100 -run '^TestStorage$/^TestList$' ./tests)
+(cd services/fs && GOOS=js GOARCH=wasm go test -mod=readonly -count=1 \
+  -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" -run '^Test(JSList|ResumeDirectory)$' .)
+(cd services/fs && GOOS=windows GOARCH=amd64 go test -c -mod=readonly -o "$(mktemp -d)/fs.exe" .)
+go vet -mod=readonly ./types ./definitions ./tests
+git diff --check
+```
