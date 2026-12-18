@@ -373,31 +373,32 @@ func (o *Object) GetContentMd5() (string, bool) {
 }
 ```
 
-### 🔐 Server-Side Encrypt
+### 🔐 Server-side encryption
 
-Server-Side Encrypt supports via system pair and system metadata, and we can use [Default Pairs](https://beyondstorage.io/docs/go-storage/pairs#default-pairs) to simplify the job.
+Use [operation defaults](docs/README/ARCHITECTURE.md#44-default-pairs) to
+supply the same customer-provided key for S3 reads and writes. This example
+takes a 32-byte key and an HMAC credential from the caller.
 
 ```go
-
-func NewS3SseC(key []byte) (types.Storager, error) {
-    defaultPairs := s3.DefaultStoragePairs{
-        Write: []types.Pair{
-            // Required, must be AES256
-            s3.WithServerSideEncryptionCustomerAlgorithm(s3.ServerSideEncryptionAes256),
-            // Required, your AES-256 key, a 32-byte binary value
-            s3.WithServerSideEncryptionCustomerKey(key),
-        },
-        // Now you have to provide customer key to read encrypted data
-        Read: []types.Pair{
-            // Required, must be AES256
-            s3.WithServerSideEncryptionCustomerAlgorithm(s3.ServerSideEncryptionAes256),
-            // Required, your AES-256 key, a 32-byte binary value
-            s3.WithServerSideEncryptionCustomerKey(key),
-        }}
-
-    return s3.NewStorager(..., s3.WithDefaultStoragePairs(defaultPairs))
+func NewS3SseC(credential, bucket, region string, key []byte) (types.Storager, error) {
+    encryption := []types.Pair{
+        s3.WithServerSideEncryptionCustomerAlgorithm(s3.ServerSideEncryptionAes256),
+        s3.WithServerSideEncryptionCustomerKey(key),
+    }
+    return s3.NewStorager(
+        pairs.WithCredential(credential),
+        pairs.WithName(bucket),
+        pairs.WithLocation(region),
+        s3.WithDefaultStoragePairs(types.DefaultStoragePairs{
+            Write: encryption,
+            Read:  encryption,
+        }),
+    )
 }
 ```
+
+Defaults are scoped to the listed operations. To sign a read with the same
+key, also set `QuerySignHTTPRead: encryption` in the defaults.
 
 ## ⚖️ License
 

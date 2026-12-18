@@ -117,8 +117,9 @@ func (f *Factory) newService() (srv *Service, err error) {
 	}()
 
 	srv = &Service{
-		f:        *f,
-		features: f.serviceFeatures(),
+		defaultPairs: f.serviceDefaults(),
+		f:            *f,
+		features:     f.serviceFeatures(),
 	}
 
 	cp, err := credential.Parse(f.Credential)
@@ -244,9 +245,10 @@ func (f *Factory) newStorage() (st *Storage, err error) {
 	}
 
 	store := &Storage{
-		f:        *f,
-		features: f.storageFeatures(),
-		bucket:   bucket,
+		defaultPairs: f.storageDefaults(),
+		f:            *f,
+		features:     f.storageFeatures(),
+		bucket:       bucket,
 
 		workDir: "/",
 	}

@@ -55,8 +55,9 @@ func NewServicer(pairs ...typ.Pair) (typ.Servicer, error) {
 // newService is not usable, only for generate code
 func (f *Factory) newService() (srv *Service, err error) {
 	srv = &Service{
-		f:        *f,
-		features: f.serviceFeatures(),
+		defaultPairs: f.serviceDefaults(),
+		f:            *f,
+		features:     f.serviceFeatures(),
 	}
 	return
 }
@@ -101,8 +102,9 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 	}()
 
 	store = &Storage{
-		f:        *f,
-		features: f.storageFeatures(),
+		defaultPairs: f.storageDefaults(),
+		f:            *f,
+		features:     f.storageFeatures(),
 	}
 
 	cp, err := credential.Parse(f.Credential)

@@ -302,6 +302,9 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 	if opt.HasContentMd5 {
 		input.ContentMD5 = opt.ContentMd5
 	}
+	if opt.HasContentType {
+		input.ContentType = opt.ContentType
+	}
 	if opt.HasStorageClass {
 		input.StorageClass = obs.StorageClassType(opt.StorageClass)
 	}

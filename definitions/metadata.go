@@ -34,7 +34,7 @@ func (m Metadata) Normalize() Metadata {
 }
 
 func (m *Metadata) buildDefaultPairs() {
-	dp := make([]Pair, 0)
+	dp := []Pair{PairDefaultServicePairs, PairDefaultStoragePairs}
 	for _, v := range m.Pairs {
 		if !v.Defaultable {
 			continue
@@ -47,6 +47,23 @@ func (m *Metadata) buildDefaultPairs() {
 	}
 	m.Pairs = append(m.Pairs, dp...)
 	m.Factory = append(m.Factory, dp...)
+
+	// Global helpers already live in pairs. Only expose a shortcut when
+	// an enabled operation actually declares the underlying option.
+	seen := make(map[string]bool)
+	for _, ns := range []Namespace{m.Service, m.Storage} {
+		for _, op := range ns.Operations() {
+			if !ns.HasFeature(op.Name) {
+				continue
+			}
+			for _, p := range ns.ListPairs(op.Name) {
+				if p.Global() && p.Defaultable && !seen[p.Name] {
+					m.Factory = append(m.Factory, PairMap["default_"+p.Name])
+					seen[p.Name] = true
+				}
+			}
+		}
+	}
 }
 
 func (m *Metadata) buildFeaturePairs() {

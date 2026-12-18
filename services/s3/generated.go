@@ -77,11 +77,28 @@ func setStorageSystemMetadata(s *types.StorageMeta, sm StorageSystemMetadata) {
 	s.SetSystemMetadata(sm)
 }
 
+// WithDefaultServerSideEncryption will apply default_server_side_encryption value to Options.
+//
+// default value for server_side_encryption
+func WithDefaultServerSideEncryption(v string) types.Pair {
+	return types.Pair{Key: "default_server_side_encryption", Value: v}
+}
+
+// WithDefaultServicePairs sets per-operation service defaults at initialization.
+func WithDefaultServicePairs(v types.DefaultServicePairs) types.Pair {
+	return types.Pair{Key: "default_service_pairs", Value: v}
+}
+
 // WithDefaultStorageClass will apply default_storage_class value to Options.
 //
 // default value for storage_class
 func WithDefaultStorageClass(v string) types.Pair {
 	return types.Pair{Key: "default_storage_class", Value: v}
+}
+
+// WithDefaultStoragePairs sets per-operation storage defaults at initialization.
+func WithDefaultStoragePairs(v types.DefaultStoragePairs) types.Pair {
+	return types.Pair{Key: "default_storage_pairs", Value: v}
 }
 
 // WithDisable100Continue will apply disable_100_continue value to Options.
@@ -177,32 +194,42 @@ func WithUseArnRegion() types.Pair {
 }
 
 type Factory struct {
-	Credential          string
-	DefaultStorageClass string
-	EnableVirtualDir    bool
-	EnableVirtualLink   bool
-	Endpoint            string
-	ForcePathStyle      bool
-	Location            string
-	Name                string
-	UseAccelerate       bool
-	UseArnRegion        bool
-	WorkDir             string
+	Credential                  string
+	DefaultContentType          string
+	defaultIoCallback           *types.Pair
+	DefaultServerSideEncryption string
+	defaultServicePairs         *types.DefaultServicePairs
+	DefaultStorageClass         string
+	defaultStoragePairs         *types.DefaultStoragePairs
+	EnableVirtualDir            bool
+	EnableVirtualLink           bool
+	Endpoint                    string
+	ForcePathStyle              bool
+	Location                    string
+	Name                        string
+	UseAccelerate               bool
+	UseArnRegion                bool
+	WorkDir                     string
 }
 
 func (f *Factory) FromString(conn string) (err error) {
 	ps, err := services.ParseFactoryString(conn, map[string]string{
-		"credential":            "string",
-		"default_storage_class": "string",
-		"enable_virtual_dir":    "bool",
-		"enable_virtual_link":   "bool",
-		"endpoint":              "string",
-		"force_path_style":      "bool",
-		"location":              "string",
-		"name":                  "string",
-		"use_accelerate":        "bool",
-		"use_arn_region":        "bool",
-		"work_dir":              "string",
+		"credential":                     "string",
+		"default_content_type":           "string",
+		"default_io_callback":            "func([]byte)",
+		"default_server_side_encryption": "string",
+		"default_service_pairs":          "types.DefaultServicePairs",
+		"default_storage_class":          "string",
+		"default_storage_pairs":          "types.DefaultStoragePairs",
+		"enable_virtual_dir":             "bool",
+		"enable_virtual_link":            "bool",
+		"endpoint":                       "string",
+		"force_path_style":               "bool",
+		"location":                       "string",
+		"name":                           "string",
+		"use_accelerate":                 "bool",
+		"use_arn_region":                 "bool",
+		"work_dir":                       "string",
 	}, nil)
 	if err != nil {
 		return err
@@ -216,9 +243,37 @@ func (f *Factory) setOption(key string, value interface{}, strict bool) error {
 	case "credential":
 		f.Credential, ok = value.(string)
 		expected = "string"
+	case "default_content_type":
+		f.DefaultContentType, ok = value.(string)
+		expected = "string"
+	case "default_io_callback":
+		var callback func([]byte)
+		callback, ok = value.(func([]byte))
+		ok = ok && callback != nil
+		f.defaultIoCallback = &types.Pair{Key: "io_callback", Value: callback}
+		expected = "func([]byte)"
+	case "default_server_side_encryption":
+		f.DefaultServerSideEncryption, ok = value.(string)
+		expected = "string"
+	case "default_service_pairs":
+		var d types.DefaultServicePairs
+		d, ok = value.(types.DefaultServicePairs)
+		if ok {
+			d = d.Clone()
+			f.defaultServicePairs = &d
+		}
+		expected = "types.DefaultServicePairs"
 	case "default_storage_class":
 		f.DefaultStorageClass, ok = value.(string)
 		expected = "string"
+	case "default_storage_pairs":
+		var d types.DefaultStoragePairs
+		d, ok = value.(types.DefaultStoragePairs)
+		if ok {
+			d = d.Clone()
+			f.defaultStoragePairs = &d
+		}
+		expected = "types.DefaultStoragePairs"
 	case "enable_virtual_dir":
 		f.EnableVirtualDir, ok = value.(bool)
 		expected = "bool"
@@ -316,6 +371,51 @@ func (f *Factory) storageFeatures() (s types.StorageFeatures) {
 	}
 	return
 }
+func (f *Factory) serviceDefaults() (d types.DefaultServicePairs) {
+	if f.defaultServicePairs != nil {
+		d = *f.defaultServicePairs
+	}
+	return
+}
+func (f *Factory) storageDefaults() (d types.DefaultStoragePairs) {
+	if f.defaultStoragePairs != nil {
+		d = *f.defaultStoragePairs
+	}
+	if f.DefaultStorageClass != "" {
+		d.CreateDir = append(d.CreateDir[:len(d.CreateDir):len(d.CreateDir)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
+	}
+	if f.DefaultServerSideEncryption != "" {
+		d.CreateMultipart = append(d.CreateMultipart[:len(d.CreateMultipart):len(d.CreateMultipart)], types.Pair{Key: "server_side_encryption", Value: f.DefaultServerSideEncryption})
+	}
+	if f.DefaultContentType != "" {
+		d.QuerySignHTTPWrite = append(d.QuerySignHTTPWrite[:len(d.QuerySignHTTPWrite):len(d.QuerySignHTTPWrite)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
+	}
+	if f.DefaultServerSideEncryption != "" {
+		d.QuerySignHTTPWrite = append(d.QuerySignHTTPWrite[:len(d.QuerySignHTTPWrite):len(d.QuerySignHTTPWrite)], types.Pair{Key: "server_side_encryption", Value: f.DefaultServerSideEncryption})
+	}
+	if f.DefaultStorageClass != "" {
+		d.QuerySignHTTPWrite = append(d.QuerySignHTTPWrite[:len(d.QuerySignHTTPWrite):len(d.QuerySignHTTPWrite)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
+	}
+	if f.defaultIoCallback != nil {
+		d.Read = append(d.Read[:len(d.Read):len(d.Read)], *f.defaultIoCallback)
+	}
+	if f.DefaultContentType != "" {
+		d.Write = append(d.Write[:len(d.Write):len(d.Write)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
+	}
+	if f.defaultIoCallback != nil {
+		d.Write = append(d.Write[:len(d.Write):len(d.Write)], *f.defaultIoCallback)
+	}
+	if f.DefaultServerSideEncryption != "" {
+		d.Write = append(d.Write[:len(d.Write):len(d.Write)], types.Pair{Key: "server_side_encryption", Value: f.DefaultServerSideEncryption})
+	}
+	if f.DefaultStorageClass != "" {
+		d.Write = append(d.Write[:len(d.Write):len(d.Write)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
+	}
+	if f.defaultIoCallback != nil {
+		d.WriteMultipart = append(d.WriteMultipart[:len(d.WriteMultipart):len(d.WriteMultipart)], *f.defaultIoCallback)
+	}
+	return
+}
 
 var _ types.Servicer = &Service{}
 
@@ -345,8 +445,10 @@ func (s *Service) parsePairServiceCreate(opts []types.Pair) (pairServiceCreate, 
 			if result.HasLocation {
 				continue
 			}
-			result.HasLocation = true
-			result.Location = v.Value.(string)
+			result.Location, result.HasLocation = v.Value.(string)
+			if !result.HasLocation {
+				return pairServiceCreate{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairServiceCreate{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -362,7 +464,7 @@ func (s *Service) CreateWithContext(ctx context.Context, name string, pairs ...t
 		err =
 			s.formatError("create", err, name)
 	}()
-	pairs = append(pairs, s.defaultPairs.Create...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Create...)
 	var opt pairServiceCreate
 
 	opt, err = s.parsePairServiceCreate(pairs)
@@ -390,14 +492,18 @@ func (s *Service) parsePairServiceDelete(opts []types.Pair) (pairServiceDelete, 
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairServiceDelete{}, services.ErrRestrictionDissatisfied
+			}
 		case "location":
 			if result.HasLocation {
 				continue
 			}
-			result.HasLocation = true
-			result.Location = v.Value.(string)
+			result.Location, result.HasLocation = v.Value.(string)
+			if !result.HasLocation {
+				return pairServiceDelete{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairServiceDelete{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -413,7 +519,7 @@ func (s *Service) DeleteWithContext(ctx context.Context, name string, pairs ...t
 		err =
 			s.formatError("delete", err, name)
 	}()
-	pairs = append(pairs, s.defaultPairs.Delete...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Delete...)
 	var opt pairServiceDelete
 
 	opt, err = s.parsePairServiceDelete(pairs)
@@ -439,8 +545,10 @@ func (s *Service) parsePairServiceGet(opts []types.Pair) (pairServiceGet, error)
 			if result.HasLocation {
 				continue
 			}
-			result.HasLocation = true
-			result.Location = v.Value.(string)
+			result.Location, result.HasLocation = v.Value.(string)
+			if !result.HasLocation {
+				return pairServiceGet{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairServiceGet{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -456,7 +564,7 @@ func (s *Service) GetWithContext(ctx context.Context, name string, pairs ...type
 		err =
 			s.formatError("get", err, name)
 	}()
-	pairs = append(pairs, s.defaultPairs.Get...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Get...)
 	var opt pairServiceGet
 
 	opt, err = s.parsePairServiceGet(pairs)
@@ -491,7 +599,7 @@ func (s *Service) ListWithContext(ctx context.Context, pairs ...types.Pair) (sti
 		err =
 			s.formatError("list", err, "")
 	}()
-	pairs = append(pairs, s.defaultPairs.List...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.List...)
 	var opt pairServiceList
 
 	opt, err = s.parsePairServiceList(pairs)
@@ -579,8 +687,10 @@ func (s *Storage) parsePairStorageCompleteMultipart(opts []types.Pair) (pairStor
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageCompleteMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageCompleteMultipart{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -596,7 +706,7 @@ func (s *Storage) CompleteMultipartWithContext(ctx context.Context, o *types.Obj
 		err =
 			s.formatError("complete_multipart", err)
 	}()
-	pairs = append(pairs, s.defaultPairs.CompleteMultipart...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CompleteMultipart...)
 	var opt pairStorageCompleteMultipart
 
 	opt, err = s.parsePairStorageCompleteMultipart(pairs)
@@ -649,14 +759,18 @@ func (s *Storage) parsePairStorageCreate(opts []types.Pair) (pairStorageCreate, 
 			if result.HasMultipartID {
 				continue
 			}
-			result.HasMultipartID = true
-			result.MultipartID = v.Value.(string)
+			result.MultipartID, result.HasMultipartID = v.Value.(string)
+			if !result.HasMultipartID {
+				return pairStorageCreate{}, services.ErrRestrictionDissatisfied
+			}
 		case "object_mode":
 			if result.HasObjectMode {
 				continue
 			}
-			result.HasObjectMode = true
-			result.ObjectMode = v.Value.(types.ObjectMode)
+			result.ObjectMode, result.HasObjectMode = v.Value.(types.ObjectMode)
+			if !result.HasObjectMode {
+				return pairStorageCreate{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageCreate{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -664,7 +778,7 @@ func (s *Storage) parsePairStorageCreate(opts []types.Pair) (pairStorageCreate, 
 	return result, nil
 }
 func (s *Storage) Create(path string, pairs ...types.Pair) (o *types.Object) {
-	pairs = append(pairs, s.defaultPairs.Create...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Create...)
 	var opt pairStorageCreate
 
 	// Ignore error while handling local functions.
@@ -740,14 +854,18 @@ func (s *Storage) parsePairStorageCreateDir(opts []types.Pair) (pairStorageCreat
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageCreateDir{}, services.ErrRestrictionDissatisfied
+			}
 		case "storage_class":
 			if result.HasStorageClass {
 				continue
 			}
-			result.HasStorageClass = true
-			result.StorageClass = v.Value.(string)
+			result.StorageClass, result.HasStorageClass = v.Value.(string)
+			if !result.HasStorageClass {
+				return pairStorageCreateDir{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageCreateDir{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -763,7 +881,7 @@ func (s *Storage) CreateDirWithContext(ctx context.Context, path string, pairs .
 		err =
 			s.formatError("create_dir", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.CreateDir...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CreateDir...)
 	var opt pairStorageCreateDir
 
 	opt, err = s.parsePairStorageCreateDir(pairs)
@@ -798,7 +916,7 @@ func (s *Storage) CreateLinkWithContext(ctx context.Context, path string, target
 		err =
 			s.formatError("create_link", err, path, target)
 	}()
-	pairs = append(pairs, s.defaultPairs.CreateLink...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CreateLink...)
 	var opt pairStorageCreateLink
 
 	opt, err = s.parsePairStorageCreateLink(pairs)
@@ -836,44 +954,58 @@ func (s *Storage) parsePairStorageCreateMultipart(opts []types.Pair) (pairStorag
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption":
 			if result.HasServerSideEncryption {
 				continue
 			}
-			result.HasServerSideEncryption = true
-			result.ServerSideEncryption = v.Value.(string)
+			result.ServerSideEncryption, result.HasServerSideEncryption = v.Value.(string)
+			if !result.HasServerSideEncryption {
+				return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_aws_kms_key_id":
 			if result.HasServerSideEncryptionAwsKmsKeyID {
 				continue
 			}
-			result.HasServerSideEncryptionAwsKmsKeyID = true
-			result.ServerSideEncryptionAwsKmsKeyID = v.Value.(string)
+			result.ServerSideEncryptionAwsKmsKeyID, result.HasServerSideEncryptionAwsKmsKeyID = v.Value.(string)
+			if !result.HasServerSideEncryptionAwsKmsKeyID {
+				return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_bucket_key_enabled":
 			if result.HasServerSideEncryptionBucketKeyEnabled {
 				continue
 			}
-			result.HasServerSideEncryptionBucketKeyEnabled = true
-			result.ServerSideEncryptionBucketKeyEnabled = v.Value.(bool)
+			result.ServerSideEncryptionBucketKeyEnabled, result.HasServerSideEncryptionBucketKeyEnabled = v.Value.(bool)
+			if !result.HasServerSideEncryptionBucketKeyEnabled {
+				return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_context":
 			if result.HasServerSideEncryptionContext {
 				continue
 			}
-			result.HasServerSideEncryptionContext = true
-			result.ServerSideEncryptionContext = v.Value.(string)
+			result.ServerSideEncryptionContext, result.HasServerSideEncryptionContext = v.Value.(string)
+			if !result.HasServerSideEncryptionContext {
+				return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_algorithm":
 			if result.HasServerSideEncryptionCustomerAlgorithm {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerAlgorithm = true
-			result.ServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			result.ServerSideEncryptionCustomerAlgorithm, result.HasServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			if !result.HasServerSideEncryptionCustomerAlgorithm {
+				return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_key":
 			if result.HasServerSideEncryptionCustomerKey {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerKey = true
-			result.ServerSideEncryptionCustomerKey = v.Value.([]byte)
+			result.ServerSideEncryptionCustomerKey, result.HasServerSideEncryptionCustomerKey = v.Value.([]byte)
+			if !result.HasServerSideEncryptionCustomerKey {
+				return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageCreateMultipart{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -889,7 +1021,7 @@ func (s *Storage) CreateMultipartWithContext(ctx context.Context, path string, p
 		err =
 			s.formatError("create_multipart", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.CreateMultipart...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CreateMultipart...)
 	var opt pairStorageCreateMultipart
 
 	opt, err = s.parsePairStorageCreateMultipart(pairs)
@@ -944,20 +1076,26 @@ func (s *Storage) parsePairStorageDelete(opts []types.Pair) (pairStorageDelete, 
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageDelete{}, services.ErrRestrictionDissatisfied
+			}
 		case "multipart_id":
 			if result.HasMultipartID {
 				continue
 			}
-			result.HasMultipartID = true
-			result.MultipartID = v.Value.(string)
+			result.MultipartID, result.HasMultipartID = v.Value.(string)
+			if !result.HasMultipartID {
+				return pairStorageDelete{}, services.ErrRestrictionDissatisfied
+			}
 		case "object_mode":
 			if result.HasObjectMode {
 				continue
 			}
-			result.HasObjectMode = true
-			result.ObjectMode = v.Value.(types.ObjectMode)
+			result.ObjectMode, result.HasObjectMode = v.Value.(types.ObjectMode)
+			if !result.HasObjectMode {
+				return pairStorageDelete{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageDelete{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -973,7 +1111,7 @@ func (s *Storage) DeleteWithContext(ctx context.Context, path string, pairs ...t
 		err =
 			s.formatError("delete", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.Delete...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Delete...)
 	var opt pairStorageDelete
 
 	opt, err = s.parsePairStorageDelete(pairs)
@@ -1026,14 +1164,18 @@ func (s *Storage) parsePairStorageList(opts []types.Pair) (pairStorageList, erro
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageList{}, services.ErrRestrictionDissatisfied
+			}
 		case "list_mode":
 			if result.HasListMode {
 				continue
 			}
-			result.HasListMode = true
-			result.ListMode = v.Value.(types.ListMode)
+			result.ListMode, result.HasListMode = v.Value.(types.ListMode)
+			if !result.HasListMode {
+				return pairStorageList{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageList{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1049,7 +1191,7 @@ func (s *Storage) ListWithContext(ctx context.Context, path string, pairs ...typ
 		err =
 			s.formatError("list", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.List...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.List...)
 	var opt pairStorageList
 
 	opt, err = s.parsePairStorageList(pairs)
@@ -1100,8 +1242,10 @@ func (s *Storage) parsePairStorageListMultipart(opts []types.Pair) (pairStorageL
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageListMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageListMultipart{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1117,7 +1261,7 @@ func (s *Storage) ListMultipartWithContext(ctx context.Context, o *types.Object,
 		err =
 			s.formatError("list_multipart", err)
 	}()
-	pairs = append(pairs, s.defaultPairs.ListMultipart...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.ListMultipart...)
 	var opt pairStorageListMultipart
 
 	opt, err = s.parsePairStorageListMultipart(pairs)
@@ -1144,7 +1288,7 @@ func (s *Storage) parsePairStorageMetadata(opts []types.Pair) (pairStorageMetada
 	return result, nil
 }
 func (s *Storage) Metadata(pairs ...types.Pair) (meta *types.StorageMeta) {
-	pairs = append(pairs, s.defaultPairs.Metadata...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Metadata...)
 	var opt pairStorageMetadata
 
 	// Ignore error while handling local functions.
@@ -1247,20 +1391,26 @@ func (s *Storage) parsePairStorageQuerySignHTTPDelete(opts []types.Pair) (pairSt
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageQuerySignHTTPDelete{}, services.ErrRestrictionDissatisfied
+			}
 		case "multipart_id":
 			if result.HasMultipartID {
 				continue
 			}
-			result.HasMultipartID = true
-			result.MultipartID = v.Value.(string)
+			result.MultipartID, result.HasMultipartID = v.Value.(string)
+			if !result.HasMultipartID {
+				return pairStorageQuerySignHTTPDelete{}, services.ErrRestrictionDissatisfied
+			}
 		case "object_mode":
 			if result.HasObjectMode {
 				continue
 			}
-			result.HasObjectMode = true
-			result.ObjectMode = v.Value.(types.ObjectMode)
+			result.ObjectMode, result.HasObjectMode = v.Value.(types.ObjectMode)
+			if !result.HasObjectMode {
+				return pairStorageQuerySignHTTPDelete{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageQuerySignHTTPDelete{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1325,32 +1475,42 @@ func (s *Storage) parsePairStorageQuerySignHTTPRead(opts []types.Pair) (pairStor
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageQuerySignHTTPRead{}, services.ErrRestrictionDissatisfied
+			}
 		case "offset":
 			if result.HasOffset {
 				continue
 			}
-			result.HasOffset = true
-			result.Offset = v.Value.(int64)
+			result.Offset, result.HasOffset = v.Value.(int64)
+			if !result.HasOffset {
+				return pairStorageQuerySignHTTPRead{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_algorithm":
 			if result.HasServerSideEncryptionCustomerAlgorithm {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerAlgorithm = true
-			result.ServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			result.ServerSideEncryptionCustomerAlgorithm, result.HasServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			if !result.HasServerSideEncryptionCustomerAlgorithm {
+				return pairStorageQuerySignHTTPRead{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_key":
 			if result.HasServerSideEncryptionCustomerKey {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerKey = true
-			result.ServerSideEncryptionCustomerKey = v.Value.([]byte)
+			result.ServerSideEncryptionCustomerKey, result.HasServerSideEncryptionCustomerKey = v.Value.([]byte)
+			if !result.HasServerSideEncryptionCustomerKey {
+				return pairStorageQuerySignHTTPRead{}, services.ErrRestrictionDissatisfied
+			}
 		case "size":
 			if result.HasSize {
 				continue
 			}
-			result.HasSize = true
-			result.Size = v.Value.(int64)
+			result.Size, result.HasSize = v.Value.(int64)
+			if !result.HasSize {
+				return pairStorageQuerySignHTTPRead{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageQuerySignHTTPRead{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1366,7 +1526,7 @@ func (s *Storage) QuerySignHTTPReadWithContext(ctx context.Context, path string,
 		err =
 			s.formatError("query_sign_http_read", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.QuerySignHTTPRead...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPRead...)
 	var opt pairStorageQuerySignHTTPRead
 
 	opt, err = s.parsePairStorageQuerySignHTTPRead(pairs)
@@ -1410,62 +1570,82 @@ func (s *Storage) parsePairStorageQuerySignHTTPWrite(opts []types.Pair) (pairSto
 			if result.HasContentMd5 {
 				continue
 			}
-			result.HasContentMd5 = true
-			result.ContentMd5 = v.Value.(string)
+			result.ContentMd5, result.HasContentMd5 = v.Value.(string)
+			if !result.HasContentMd5 {
+				return pairStorageQuerySignHTTPWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "content_type":
 			if result.HasContentType {
 				continue
 			}
-			result.HasContentType = true
-			result.ContentType = v.Value.(string)
+			result.ContentType, result.HasContentType = v.Value.(string)
+			if !result.HasContentType {
+				return pairStorageQuerySignHTTPWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "expected_bucket_owner":
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageQuerySignHTTPWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption":
 			if result.HasServerSideEncryption {
 				continue
 			}
-			result.HasServerSideEncryption = true
-			result.ServerSideEncryption = v.Value.(string)
+			result.ServerSideEncryption, result.HasServerSideEncryption = v.Value.(string)
+			if !result.HasServerSideEncryption {
+				return pairStorageQuerySignHTTPWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_aws_kms_key_id":
 			if result.HasServerSideEncryptionAwsKmsKeyID {
 				continue
 			}
-			result.HasServerSideEncryptionAwsKmsKeyID = true
-			result.ServerSideEncryptionAwsKmsKeyID = v.Value.(string)
+			result.ServerSideEncryptionAwsKmsKeyID, result.HasServerSideEncryptionAwsKmsKeyID = v.Value.(string)
+			if !result.HasServerSideEncryptionAwsKmsKeyID {
+				return pairStorageQuerySignHTTPWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_bucket_key_enabled":
 			if result.HasServerSideEncryptionBucketKeyEnabled {
 				continue
 			}
-			result.HasServerSideEncryptionBucketKeyEnabled = true
-			result.ServerSideEncryptionBucketKeyEnabled = v.Value.(bool)
+			result.ServerSideEncryptionBucketKeyEnabled, result.HasServerSideEncryptionBucketKeyEnabled = v.Value.(bool)
+			if !result.HasServerSideEncryptionBucketKeyEnabled {
+				return pairStorageQuerySignHTTPWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_context":
 			if result.HasServerSideEncryptionContext {
 				continue
 			}
-			result.HasServerSideEncryptionContext = true
-			result.ServerSideEncryptionContext = v.Value.(string)
+			result.ServerSideEncryptionContext, result.HasServerSideEncryptionContext = v.Value.(string)
+			if !result.HasServerSideEncryptionContext {
+				return pairStorageQuerySignHTTPWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_algorithm":
 			if result.HasServerSideEncryptionCustomerAlgorithm {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerAlgorithm = true
-			result.ServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			result.ServerSideEncryptionCustomerAlgorithm, result.HasServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			if !result.HasServerSideEncryptionCustomerAlgorithm {
+				return pairStorageQuerySignHTTPWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_key":
 			if result.HasServerSideEncryptionCustomerKey {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerKey = true
-			result.ServerSideEncryptionCustomerKey = v.Value.([]byte)
+			result.ServerSideEncryptionCustomerKey, result.HasServerSideEncryptionCustomerKey = v.Value.([]byte)
+			if !result.HasServerSideEncryptionCustomerKey {
+				return pairStorageQuerySignHTTPWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "storage_class":
 			if result.HasStorageClass {
 				continue
 			}
-			result.HasStorageClass = true
-			result.StorageClass = v.Value.(string)
+			result.StorageClass, result.HasStorageClass = v.Value.(string)
+			if !result.HasStorageClass {
+				return pairStorageQuerySignHTTPWrite{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageQuerySignHTTPWrite{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1481,7 +1661,7 @@ func (s *Storage) QuerySignHTTPWriteWithContext(ctx context.Context, path string
 		err =
 			s.formatError("query_sign_http_write", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.QuerySignHTTPWrite...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPWrite...)
 	var opt pairStorageQuerySignHTTPWrite
 
 	opt, err = s.parsePairStorageQuerySignHTTPWrite(pairs)
@@ -1516,7 +1696,7 @@ func (s *Storage) QuerySignHTTPWriteMultipartWithContext(ctx context.Context, o 
 		err =
 			s.formatError("query_sign_http_write_multipart", err)
 	}()
-	pairs = append(pairs, s.defaultPairs.QuerySignHTTPWriteMultipart...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPWriteMultipart...)
 	var opt pairStorageQuerySignHTTPWriteMultipart
 
 	opt, err = s.parsePairStorageQuerySignHTTPWriteMultipart(pairs)
@@ -1552,38 +1732,50 @@ func (s *Storage) parsePairStorageRead(opts []types.Pair) (pairStorageRead, erro
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageRead{}, services.ErrRestrictionDissatisfied
+			}
 		case "io_callback":
 			if result.HasIoCallback {
 				continue
 			}
-			result.HasIoCallback = true
-			result.IoCallback = v.Value.(func([]byte))
+			result.IoCallback, result.HasIoCallback = v.Value.(func([]byte))
+			if !result.HasIoCallback || result.IoCallback == nil {
+				return pairStorageRead{}, services.ErrRestrictionDissatisfied
+			}
 		case "offset":
 			if result.HasOffset {
 				continue
 			}
-			result.HasOffset = true
-			result.Offset = v.Value.(int64)
+			result.Offset, result.HasOffset = v.Value.(int64)
+			if !result.HasOffset {
+				return pairStorageRead{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_algorithm":
 			if result.HasServerSideEncryptionCustomerAlgorithm {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerAlgorithm = true
-			result.ServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			result.ServerSideEncryptionCustomerAlgorithm, result.HasServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			if !result.HasServerSideEncryptionCustomerAlgorithm {
+				return pairStorageRead{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_key":
 			if result.HasServerSideEncryptionCustomerKey {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerKey = true
-			result.ServerSideEncryptionCustomerKey = v.Value.([]byte)
+			result.ServerSideEncryptionCustomerKey, result.HasServerSideEncryptionCustomerKey = v.Value.([]byte)
+			if !result.HasServerSideEncryptionCustomerKey {
+				return pairStorageRead{}, services.ErrRestrictionDissatisfied
+			}
 		case "size":
 			if result.HasSize {
 				continue
 			}
-			result.HasSize = true
-			result.Size = v.Value.(int64)
+			result.Size, result.HasSize = v.Value.(int64)
+			if !result.HasSize {
+				return pairStorageRead{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageRead{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1599,7 +1791,7 @@ func (s *Storage) ReadWithContext(ctx context.Context, path string, w io.Writer,
 		err =
 			s.formatError("read", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.Read...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Read...)
 	var opt pairStorageRead
 
 	opt, err = s.parsePairStorageRead(pairs)
@@ -1633,32 +1825,42 @@ func (s *Storage) parsePairStorageStat(opts []types.Pair) (pairStorageStat, erro
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageStat{}, services.ErrRestrictionDissatisfied
+			}
 		case "multipart_id":
 			if result.HasMultipartID {
 				continue
 			}
-			result.HasMultipartID = true
-			result.MultipartID = v.Value.(string)
+			result.MultipartID, result.HasMultipartID = v.Value.(string)
+			if !result.HasMultipartID {
+				return pairStorageStat{}, services.ErrRestrictionDissatisfied
+			}
 		case "object_mode":
 			if result.HasObjectMode {
 				continue
 			}
-			result.HasObjectMode = true
-			result.ObjectMode = v.Value.(types.ObjectMode)
+			result.ObjectMode, result.HasObjectMode = v.Value.(types.ObjectMode)
+			if !result.HasObjectMode {
+				return pairStorageStat{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_algorithm":
 			if result.HasServerSideEncryptionCustomerAlgorithm {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerAlgorithm = true
-			result.ServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			result.ServerSideEncryptionCustomerAlgorithm, result.HasServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			if !result.HasServerSideEncryptionCustomerAlgorithm {
+				return pairStorageStat{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_key":
 			if result.HasServerSideEncryptionCustomerKey {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerKey = true
-			result.ServerSideEncryptionCustomerKey = v.Value.([]byte)
+			result.ServerSideEncryptionCustomerKey, result.HasServerSideEncryptionCustomerKey = v.Value.([]byte)
+			if !result.HasServerSideEncryptionCustomerKey {
+				return pairStorageStat{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageStat{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1674,7 +1876,7 @@ func (s *Storage) StatWithContext(ctx context.Context, path string, pairs ...typ
 		err =
 			s.formatError("stat", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.Stat...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Stat...)
 	var opt pairStorageStat
 
 	opt, err = s.parsePairStorageStat(pairs)
@@ -1720,68 +1922,90 @@ func (s *Storage) parsePairStorageWrite(opts []types.Pair) (pairStorageWrite, er
 			if result.HasContentMd5 {
 				continue
 			}
-			result.HasContentMd5 = true
-			result.ContentMd5 = v.Value.(string)
+			result.ContentMd5, result.HasContentMd5 = v.Value.(string)
+			if !result.HasContentMd5 {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "content_type":
 			if result.HasContentType {
 				continue
 			}
-			result.HasContentType = true
-			result.ContentType = v.Value.(string)
+			result.ContentType, result.HasContentType = v.Value.(string)
+			if !result.HasContentType {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "expected_bucket_owner":
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "io_callback":
 			if result.HasIoCallback {
 				continue
 			}
-			result.HasIoCallback = true
-			result.IoCallback = v.Value.(func([]byte))
+			result.IoCallback, result.HasIoCallback = v.Value.(func([]byte))
+			if !result.HasIoCallback || result.IoCallback == nil {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption":
 			if result.HasServerSideEncryption {
 				continue
 			}
-			result.HasServerSideEncryption = true
-			result.ServerSideEncryption = v.Value.(string)
+			result.ServerSideEncryption, result.HasServerSideEncryption = v.Value.(string)
+			if !result.HasServerSideEncryption {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_aws_kms_key_id":
 			if result.HasServerSideEncryptionAwsKmsKeyID {
 				continue
 			}
-			result.HasServerSideEncryptionAwsKmsKeyID = true
-			result.ServerSideEncryptionAwsKmsKeyID = v.Value.(string)
+			result.ServerSideEncryptionAwsKmsKeyID, result.HasServerSideEncryptionAwsKmsKeyID = v.Value.(string)
+			if !result.HasServerSideEncryptionAwsKmsKeyID {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_bucket_key_enabled":
 			if result.HasServerSideEncryptionBucketKeyEnabled {
 				continue
 			}
-			result.HasServerSideEncryptionBucketKeyEnabled = true
-			result.ServerSideEncryptionBucketKeyEnabled = v.Value.(bool)
+			result.ServerSideEncryptionBucketKeyEnabled, result.HasServerSideEncryptionBucketKeyEnabled = v.Value.(bool)
+			if !result.HasServerSideEncryptionBucketKeyEnabled {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_context":
 			if result.HasServerSideEncryptionContext {
 				continue
 			}
-			result.HasServerSideEncryptionContext = true
-			result.ServerSideEncryptionContext = v.Value.(string)
+			result.ServerSideEncryptionContext, result.HasServerSideEncryptionContext = v.Value.(string)
+			if !result.HasServerSideEncryptionContext {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_algorithm":
 			if result.HasServerSideEncryptionCustomerAlgorithm {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerAlgorithm = true
-			result.ServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			result.ServerSideEncryptionCustomerAlgorithm, result.HasServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			if !result.HasServerSideEncryptionCustomerAlgorithm {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_key":
 			if result.HasServerSideEncryptionCustomerKey {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerKey = true
-			result.ServerSideEncryptionCustomerKey = v.Value.([]byte)
+			result.ServerSideEncryptionCustomerKey, result.HasServerSideEncryptionCustomerKey = v.Value.([]byte)
+			if !result.HasServerSideEncryptionCustomerKey {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "storage_class":
 			if result.HasStorageClass {
 				continue
 			}
-			result.HasStorageClass = true
-			result.StorageClass = v.Value.(string)
+			result.StorageClass, result.HasStorageClass = v.Value.(string)
+			if !result.HasStorageClass {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageWrite{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1797,7 +2021,7 @@ func (s *Storage) WriteWithContext(ctx context.Context, path string, r io.Reader
 		err =
 			s.formatError("write", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.Write...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Write...)
 	var opt pairStorageWrite
 
 	opt, err = s.parsePairStorageWrite(pairs)
@@ -1879,26 +2103,34 @@ func (s *Storage) parsePairStorageWriteMultipart(opts []types.Pair) (pairStorage
 			if result.HasExpectedBucketOwner {
 				continue
 			}
-			result.HasExpectedBucketOwner = true
-			result.ExpectedBucketOwner = v.Value.(string)
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageWriteMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		case "io_callback":
 			if result.HasIoCallback {
 				continue
 			}
-			result.HasIoCallback = true
-			result.IoCallback = v.Value.(func([]byte))
+			result.IoCallback, result.HasIoCallback = v.Value.(func([]byte))
+			if !result.HasIoCallback || result.IoCallback == nil {
+				return pairStorageWriteMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_algorithm":
 			if result.HasServerSideEncryptionCustomerAlgorithm {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerAlgorithm = true
-			result.ServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			result.ServerSideEncryptionCustomerAlgorithm, result.HasServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			if !result.HasServerSideEncryptionCustomerAlgorithm {
+				return pairStorageWriteMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		case "server_side_encryption_customer_key":
 			if result.HasServerSideEncryptionCustomerKey {
 				continue
 			}
-			result.HasServerSideEncryptionCustomerKey = true
-			result.ServerSideEncryptionCustomerKey = v.Value.([]byte)
+			result.ServerSideEncryptionCustomerKey, result.HasServerSideEncryptionCustomerKey = v.Value.([]byte)
+			if !result.HasServerSideEncryptionCustomerKey {
+				return pairStorageWriteMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageWriteMultipart{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1914,7 +2146,7 @@ func (s *Storage) WriteMultipartWithContext(ctx context.Context, o *types.Object
 		err =
 			s.formatError("write_multipart", err)
 	}()
-	pairs = append(pairs, s.defaultPairs.WriteMultipart...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.WriteMultipart...)
 	var opt pairStorageWriteMultipart
 
 	opt, err = s.parsePairStorageWriteMultipart(pairs)

@@ -357,10 +357,24 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 
 	uploader := qs.NewFormUploader(s.bucket.Cfg)
 	ret := qs.PutRet{}
+	policy, extra := s.uploadOptions(opt)
 	err = uploader.Put(ctx,
-		&ret, s.putPolicy.UploadToken(s.bucket.Mac), rp, r, size, nil)
+		&ret, policy.UploadToken(s.bucket.Mac), rp, r, size, extra)
 	if err != nil {
 		return
 	}
 	return size, nil
+}
+
+// Each upload needs its own policy so overrides cannot affect other writes.
+func (s *Storage) uploadOptions(opt pairStorageWrite) (qs.PutPolicy, *qs.PutExtra) {
+	policy := s.putPolicy
+	if opt.HasStorageClass {
+		policy.FileType = opt.StorageClass
+	}
+	var extra *qs.PutExtra
+	if opt.HasContentType {
+		extra = &qs.PutExtra{MimeType: opt.ContentType}
+	}
+	return policy, extra
 }

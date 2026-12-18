@@ -221,6 +221,7 @@ var pairStorageClass = def.Pair{
 	Defaultable: true,
 }
 var pairServerSideEncryption = def.Pair{
+	Defaultable: true,
 	Name:        "server_side_encryption",
 	Type:        def.Type{Name: "string"},
 	Description: "the server-side encryption algorithm used when storing this object in Amazon",

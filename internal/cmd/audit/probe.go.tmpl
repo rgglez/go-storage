@@ -26,6 +26,9 @@ func inspect(kind string, opts []types.Pair) (result interface{}) {
 		if err != nil {
 			return "error"
 		}
+		if reflect.ValueOf(s).Elem().FieldByName("defaultPairs").FieldByName("Get").Len() != 1 {
+			return "missing service defaults"
+		}
 		return s.Features()
 	}
 	switch backend.Type {
@@ -41,6 +44,9 @@ func inspect(kind string, opts []types.Pair) (result interface{}) {
 	}
 	if closer, ok := s.(interface{ Close() error }); ok {
 		defer closer.Close()
+	}
+	if reflect.ValueOf(s).Elem().FieldByName("defaultPairs").FieldByName("Read").Len() != 1 {
+		return "missing storage defaults"
 	}
 	return s.Features()
 }
@@ -98,6 +104,30 @@ func checkFactoryString() string {
 	return "ok"
 }
 
+// Exercise both public sets of helpers without opening remote storage.
+func checkDefaults() string {
+	service := types.DefaultServicePairs{Get: []types.Pair{pairs.WithLocation("audit")}}
+	storage := types.DefaultStoragePairs{Read: []types.Pair{pairs.WithSize(2)}}
+	got, err := services.NewFactory(backend.Type, backend.WithDefaultServicePairs(service), backend.WithDefaultStoragePairs(storage))
+	if err != nil {
+		return "provider defaults rejected"
+	}
+	want, err := services.NewFactoryFromMap(backend.Type, map[string]interface{}{
+		"default_service_pairs": service, "default_storage_pairs": storage,
+	})
+	if err != nil || !reflect.DeepEqual(got, want) {
+		return "map and provider defaults differ"
+	}
+	empty, err := services.NewFactory(backend.Type)
+	if err != nil || reflect.DeepEqual(got, empty) {
+		return "default groups were ignored"
+	}
+	if _, err := services.NewFactory(backend.Type, types.Pair{Key: "default_storage_pairs", Value: service}); !errors.Is(err, services.ErrRestrictionDissatisfied) {
+		return "mixed service and storage defaults accepted"
+	}
+	return "ok"
+}
+
 func main() {
 	credential := "hmac:audit:dGVzdA=="
 	endpoint := "http:127.0.0.1:1"
@@ -112,11 +142,13 @@ func main() {
 		credential = "base64:" + base64.StdEncoding.EncodeToString([]byte(`{"type":"authorized_user","client_id":"test","client_secret":"test","refresh_token":"test"}`))
 	}
 	opts := []types.Pair{pairs.WithName("audit-test"), pairs.WithCredential(credential),
+		pairs.WithDefaultServicePairs(types.DefaultServicePairs{Get: []types.Pair{pairs.WithLocation("audit")}}),
+		pairs.WithDefaultStoragePairs(types.DefaultStoragePairs{Read: []types.Pair{pairs.WithSize(2)}}),
 		pairs.WithEndpoint(endpoint), pairs.WithLocation("us-east-1")}
 	if backend.Type == "fs" {
 		opts = append(opts, pairs.WithWorkDir(os.Args[1]))
 	}
-	result := map[string]interface{}{"Factory": checkFactoryMap(), "FromString": checkFactoryString()}
+	result := map[string]interface{}{"Factory": checkFactoryMap(), "FromString": checkFactoryString(), "Defaults": checkDefaults()}
 	for _, kind := range []string{"Service", "Storage"} {
 		result[kind] = inspect(kind, opts)
 	}

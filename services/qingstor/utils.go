@@ -146,8 +146,9 @@ func (f *Factory) newService() (srv *Service, err error) {
 	client := httpclient.New(f.HTTPClientOptions)
 
 	srv = &Service{
-		f:      *f,
-		client: client,
+		defaultPairs: f.serviceDefaults(),
+		f:            *f,
+		client:       client,
 	}
 
 	var cfg *qsconfig.Config
@@ -314,10 +315,11 @@ func (s *Service) newStorageFromFactory(f Factory) (store *Storage, err error) {
 	}
 
 	st := &Storage{
-		f:          f,
-		bucket:     bucket,
-		config:     bucket.Config,
-		properties: bucket.Properties,
+		defaultPairs: f.storageDefaults(),
+		f:            f,
+		bucket:       bucket,
+		config:       bucket.Config,
+		properties:   bucket.Properties,
 
 		workDir:  workDir,
 		features: f.storageFeatures(),
@@ -477,6 +479,9 @@ func (s *Storage) formatPutObjectInput(size int64, opt pairStorageWrite) (input 
 	}
 	if opt.HasContentMd5 {
 		input.ContentMD5 = service.String(opt.ContentMd5)
+	}
+	if opt.HasContentType {
+		input.ContentType = &opt.ContentType
 	}
 	if opt.HasStorageClass {
 		input.XQSStorageClass = service.String(opt.StorageClass)

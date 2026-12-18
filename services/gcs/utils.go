@@ -120,8 +120,9 @@ func (f *Factory) newService() (srv *Service, err error) {
 
 	ctx := context.Background()
 	srv = &Service{
-		f:        *f,
-		features: f.serviceFeatures(),
+		defaultPairs: f.serviceDefaults(),
+		f:            *f,
+		features:     f.serviceFeatures(),
 	}
 
 	hc := &http.Client{}
@@ -228,10 +229,11 @@ func (f *Factory) newStorage() (st *Storage, err error) {
 	bucket := s.service.Bucket(f.Name)
 
 	store := &Storage{
-		f:        *f,
-		features: f.storageFeatures(),
-		bucket:   bucket,
-		name:     f.Name,
+		defaultPairs: f.storageDefaults(),
+		f:            *f,
+		features:     f.storageFeatures(),
+		bucket:       bucket,
+		name:         f.Name,
 
 		workDir: "/",
 	}

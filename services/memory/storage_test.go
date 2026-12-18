@@ -101,3 +101,28 @@ func TestReadRanges(t *testing.T) {
 		}
 	}
 }
+
+func TestOperationDefaults(t *testing.T) {
+	var reads, writes int
+	s, err := NewStorager(
+		pairs.WithDefaultIoCallback(func(b []byte) { writes += len(b) }),
+		WithDefaultStoragePairs(types.DefaultStoragePairs{
+			Create: []types.Pair{pairs.WithObjectMode(types.ModeDir)},
+			Read:   []types.Pair{pairs.WithSize(2), pairs.WithIoCallback(func(b []byte) { reads += len(b) })},
+		}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Create("folder").Mode.IsDir() {
+		t.Fatal("local Create ignored default object mode")
+	}
+	if _, err := s.Write("file", strings.NewReader("abcd"), 4); err != nil {
+		t.Fatal(err)
+	}
+	checkBytes(t, s, "file", "ab")
+	checkBytes(t, s, "file", "bcd", pairs.WithOffset(1), pairs.WithSize(3))
+	if writes != 4 || reads != 5 {
+		t.Fatalf("callbacks: got writes=%d, reads=%d", writes, reads)
+	}
+}

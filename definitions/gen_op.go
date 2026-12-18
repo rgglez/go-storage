@@ -178,6 +178,14 @@ func (gop *genOperation) generateDefaultPairs(ns Namespace) {
 	for _, op := range ns.Operations() {
 		sf.AddField(templateutils.ToPascal(op.Name), "[]Pair")
 	}
+
+	f.AddLineComment("Clone copies the option slices and their byte slice values.")
+	clone := f.NewFunction("Clone").WithReceiver("d", structName).AddResult("", structName)
+	for _, op := range ns.Operations() {
+		field := templateutils.ToPascal(op.Name)
+		clone.AddBody(gg.S("d.%s = clonePairs(d.%s)", field, field))
+	}
+	clone.AddBody(gg.Return("d"))
 }
 
 func (gop *genOperation) generateFeatures(ns Namespace) {

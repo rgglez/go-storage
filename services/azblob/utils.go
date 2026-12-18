@@ -127,7 +127,7 @@ func (f *Factory) newService() (srv *Service, err error) {
 		}
 	}()
 
-	srv = &Service{f: *f, features: f.serviceFeatures()}
+	srv = &Service{defaultPairs: f.serviceDefaults(), f: *f, features: f.serviceFeatures()}
 
 	ep, err := endpoint.Parse(f.Endpoint)
 	if err != nil {
@@ -226,11 +226,12 @@ func (f *Factory) newStorage(pairs ...typ.Pair) (st *Storage, err error) {
 	bucket := s.service.NewContainerURL(f.Name)
 
 	st = &Storage{
-		f:        *f,
-		features: f.storageFeatures(),
-		bucket:   bucket,
-		name:     f.Name,
-		workDir:  "/",
+		defaultPairs: f.storageDefaults(),
+		f:            *f,
+		features:     f.storageFeatures(),
+		bucket:       bucket,
+		name:         f.Name,
+		workDir:      "/",
 	}
 
 	if f.WorkDir != "" {

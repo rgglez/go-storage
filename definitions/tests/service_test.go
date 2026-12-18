@@ -28,5 +28,6 @@ type Service struct {
 }
 
 func (s *Service) delete(ctx context.Context, name string, opt pairServiceDelete) (err error) {
-	panic("not implemented")
+	s.Pairs = opt.pairs
+	return nil
 }

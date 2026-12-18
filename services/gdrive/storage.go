@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"google.golang.org/api/drive/v3"
+	"google.golang.org/api/googleapi"
 
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
@@ -351,6 +352,11 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 		r = iowrap.CallbackReader(r, opt.IoCallback)
 	}
 
+	var media []googleapi.MediaOption
+	if opt.HasContentType {
+		media = append(media, googleapi.ContentType(opt.ContentType))
+	}
+
 	fileId, err := s.pathToId(ctx, path)
 
 	if err != nil {
@@ -374,7 +380,7 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 			Name:    fileName,
 			Parents: []string{parentsId},
 		}
-		_, err = s.service.Files.Create(file).Context(ctx).Media(r).Do()
+		_, err = s.service.Files.Create(file).Context(ctx).Media(r, media...).Do()
 
 		if err != nil {
 			return 0, err
@@ -383,7 +389,7 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 	} else {
 		// update
 		newFile := &drive.File{Name: s.getFileName(path)}
-		_, err = s.service.Files.Update(fileId, newFile).Context(ctx).Media(r).Do()
+		_, err = s.service.Files.Update(fileId, newFile).Context(ctx).Media(r, media...).Do()
 
 		if err != nil {
 			return 0, err

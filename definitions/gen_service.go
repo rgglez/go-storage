@@ -256,9 +256,13 @@ func (gs *genService) generateSystemPairs() {
 	for _, pair := range SortPairs(data.Pairs) {
 		pname := templateutils.ToPascal(pair.Name)
 
-		f.AddLineComment(`With%s will apply %s value to Options.
+		if pair.Name == "default_service_pairs" || pair.Name == "default_storage_pairs" {
+			f.AddLineComment("With%s %s", pname, pair.Description)
+		} else {
+			f.AddLineComment(`With%s will apply %s value to Options.
 
 %s`, pname, pair.Name, pair.Description)
+		}
 		fn := f.NewFunction("With" + pname)
 
 		// Set to true as default.
@@ -308,13 +312,62 @@ func (gs *genService) generateNamespace(ns Namespace) {
 	}
 }
 
+// generateDefaults combines per-operation options with the shortcuts
+// declared defaultable in metadata. Operation parsers take the first value,
+// so specific defaults precede shortcuts. Never append into shared slices.
+func (gs *genService) generateDefaults(ns Namespace) {
+	f := gs.g.NewGroup()
+	group := "default" + templateutils.ToPascal(ns.Name()) + "Pairs"
+	fn := f.NewFunction(ns.Name()+"Defaults").WithReceiver("f", "*Factory").
+		AddResult("d", "types.Default"+templateutils.ToPascal(ns.Name())+"Pairs")
+	fn.AddBody(gg.If("f." + group + " != nil").AddBody(gg.S("d = *f.%s", group)))
+	for _, op := range ns.Operations() {
+		if !ns.HasFeature(op.Name) {
+			continue
+		}
+		field := "d." + templateutils.ToPascal(op.Name)
+		for _, p := range ns.ListPairs(op.Name) {
+			if !p.Defaultable {
+				continue
+			}
+			name := templateutils.ToPascal("default_" + p.Name)
+			value := "f." + name
+			condition := value + ` != ""`
+			pair := fmt.Sprintf("types.Pair{Key: %q, Value: %s}", p.Name, value)
+			switch p.Type.Name {
+			case "int":
+				condition = "f.has" + name + " || " + value + " != 0"
+			case "func([]byte)":
+				condition = "f.defaultIoCallback != nil"
+				pair = "*f.defaultIoCallback"
+			}
+			fn.AddBody(gg.If(condition).AddBody(gg.S(
+				"%s = append(%s[:len(%s):len(%s)], %s)", field, field, field, field, pair)))
+		}
+	}
+	fn.AddBody(gg.Return())
+}
+
 func (gs *genService) generateFactory() {
 	f := gs.g.NewGroup()
 	fd := gs.data.Factory
 
 	st := f.NewStruct("Factory")
 	for _, v := range SortPairs(fd) {
-		st.AddField(templateutils.ToPascal(v.Name), v.Type.FullName(gs.data.Name))
+		// Keep factories comparable and store private snapshots of mutable
+		// options. Factory copies can safely share these read-only values.
+		name := templateutils.ToPascal(v.Name)
+		switch v.Name {
+		case "default_service_pairs", "default_storage_pairs":
+			st.AddField(templateutils.ToCamel(v.Name), "*"+v.Type.FullName(gs.data.Name))
+		case "default_io_callback":
+			st.AddField("defaultIoCallback", "*types.Pair")
+		default:
+			st.AddField(name, v.Type.FullName(gs.data.Name))
+			if v.Type.Name == "int" && strings.HasPrefix(v.Name, "default_") {
+				st.AddField("has"+name, "bool")
+			}
+		}
 	}
 
 	// Derive the query schema from the same options used by FromMap.
@@ -343,10 +396,21 @@ return f.WithPairs(ps...)`, schema.String(), parsePath))
 	for _, v := range SortPairs(fd) {
 		name := templateutils.ToPascal(v.Name)
 		typ := v.Type.FullName(gs.data.Name)
-		options.NewCase(gg.Lit(v.Name)).AddBody(
-			gg.S("f.%s, ok = value.(%s)", name, typ),
-			gg.S("expected = %q", typ),
-		)
+		c := options.NewCase(gg.Lit(v.Name))
+		switch v.Name {
+		case "default_service_pairs", "default_storage_pairs":
+			c.AddBody(gg.S("var d %s", typ), gg.S("d, ok = value.(%s)", typ),
+				gg.If("ok").AddBody("d = d.Clone()", gg.S("f.%s = &d", templateutils.ToCamel(v.Name))))
+		case "default_io_callback":
+			c.AddBody("var callback func([]byte)", "callback, ok = value.(func([]byte))",
+				"ok = ok && callback != nil", `f.defaultIoCallback = &types.Pair{Key:"io_callback", Value:callback}`)
+		default:
+			c.AddBody(gg.S("f.%s, ok = value.(%s)", name, typ))
+			if v.Type.Name == "int" && strings.HasPrefix(v.Name, "default_") {
+				c.AddBody(gg.S("f.has%s = ok", name))
+			}
+		}
+		c.AddBody(gg.S("expected = %q", typ))
 	}
 	options.NewDefault().AddBody(
 		gg.If("strict").AddBody(gg.Return("services.PairUnsupportedError{Pair: types.Pair{Key: key}}")),
@@ -454,6 +518,9 @@ return nil`)
 				gg.S("s.%s = true", templateutils.ToPascal(fe.Name))))
 	}
 	storageFeatures.AddBody(gg.Return())
+
+	gs.generateDefaults(gs.data.Service)
+	gs.generateDefaults(gs.data.Storage)
 }
 
 func (gs *genService) generateFunctionPairs(ns Namespace, op Operation) {
@@ -490,11 +557,16 @@ func (gs *genService) generateFunctionPairs(ns Namespace, op Operation) {
 
 				for _, pair := range ns.ListPairs(op.Name) {
 					pairNameP := templateutils.ToPascal(pair.Name)
+					invalid := "!result.Has" + pairNameP
+					if pair.Type.Name == "func([]byte)" {
+						invalid += " || result." + pairNameP + " == nil"
+					}
 					is.NewCase(gg.Lit(pair.Name)).AddBody(
 						gg.If(gg.S("result.Has%s", pairNameP)).
 							AddBody(gg.Continue()),
-						gg.S("result.Has%s = true", pairNameP),
-						gg.S("result.%s = v.Value.(%s)", pairNameP, pair.Type.FullName(ns.Name())),
+						gg.S("result.%s, result.Has%s = v.Value.(%s)", pairNameP, pairNameP, pair.Type.FullName(ns.Name())),
+						gg.If(invalid).AddBody(
+							gg.S("return %s{}, services.ErrRestrictionDissatisfied", pairStructName)),
 					)
 				}
 				dcas := is.NewDefault()
@@ -566,7 +638,7 @@ func (gs *genService) generateFunction(ns Namespace, op Operation) {
 		}
 		if shouldImplemented {
 			xfn.AddBody(
-				gg.S("pairs = append(pairs, s.defaultPairs.%s...)", fnNameP),
+				gg.S("pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.%s...)", fnNameP),
 				gg.S("var opt pair%s%s", nsNameP, fnNameP),
 				gg.Line(),
 				gg.LineComment("Ignore error while handling local functions."),
@@ -660,7 +732,7 @@ func (gs *genService) generateFunction(ns Namespace, op Operation) {
 					AddBody(gg.S("err = "), caller).WithCall()
 				return fn
 			})),
-			gg.S("pairs = append(pairs, s.defaultPairs.%s...)", fnNameP),
+			gg.S("pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.%s...)", fnNameP),
 			gg.S("var opt pair%s%s", nsNameP, fnNameP),
 			gg.Line(),
 			gg.S("opt, err = s.parsePair%s%s(pairs)", nsNameP, fnNameP),

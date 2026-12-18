@@ -121,7 +121,13 @@ These examples illustrate the supported conversions across schemas. Availability
 | Prefix | Meaning | Example |
 |--------|---------|---------|
 | `enable_` | Activate a feature flag | `enable_virtual_dir` |
-| `default_` | Set a default pair for an operation | `default_storage_class=STANDARD_IA` |
+| `default_` | Set a default for operations that declare the option | `default_storage_class=STANDARD_IA` |
+
+For example, `s3://bucket/?default_storage_class=STANDARD_IA&default_server_side_encryption=AES256`
+sets defaults for the S3 operations that accept each parameter. An explicit
+operation pair takes precedence. To set different values for individual
+operations, supply [operation defaults](ARCHITECTURE.md#44-default-pairs)
+as extra pairs or via a map.
 
 ---
 

@@ -252,7 +252,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F2.1** Aislar las instancias de `Factory` y probar llamadas sucesivas y concurrentes.
 - [x] **F2.2** Implementar `FromMap`, validar tipos y claves y completar `NewServicerFromMap` y `NewStoragerFromMap`.
 - [x] **F2.3** Corregir `parseConn` y la interpretación de las cadenas en el generador. Probar cadenas documentadas, heredadas, ambiguas e incompletas.
-- [ ] **F2.4** Conectar las opciones predeterminadas de servicio y almacenamiento con las operaciones. Verificar la precedencia y las solicitudes resultantes.
+- [x] **F2.4** Conectar las opciones predeterminadas de servicio y almacenamiento con las operaciones. Verificar la precedencia y las solicitudes resultantes.
 - [ ] **F2.5** Corregir iteradores con estado nulo, páginas vacías y reanudación. Especificar qué devuelve el token cuando el proveedor no admite reanudación.
 - [ ] **F2.6** Corregir `Features()` en los cuatro constructores de la sección 7.1. Normalizar los errores de capacidades ausentes y reemplazar los cinco fallos de inicialización de la sección 5.1 por errores controlados.
 - [x] **F2.7** Regenerar los artefactos afectados desde [definitions/](definitions/) y los metadatos de cada servicio. Revisar las diferencias y comprobar que una segunda generación no introduce cambios adicionales.
@@ -522,3 +522,15 @@ Las 27 fábricas pasaron las comprobaciones sin red de mapa vacío, asignación 
 Las 27 fábricas pasaron las pruebas de cadenas y mapas. La segunda generación produjo archivos idénticos y la matriz de operaciones se mantuvo sin cambios. Véanse los [resultados y las limitaciones](ENTORNO-PRUEBAS.md#2026-12-18--f23--pruebas-de-cadenas-de-conexión).
 
 **Siguiente paso.** En F2.4, reproducir con una operación de escritura el caso de la sección 4.4. Revisar cómo [el generador](definitions/gen_service.go) y los constructores de servicio y almacenamiento inicializan `defaultPairs` y comprobar la precedencia de las opciones de la operación.
+
+### 2026-12-18 · F2.4 · Opciones predeterminadas por operación
+
+**Completada** en `maintenance/api-audit` sobre `2eea3c2`. Antes del cambio, [TestDefaultStorageClassRequest](services/s3/defaults_test.go) reprodujo el defecto de la sección 4.4. La solicitud PUT que preparó el SDK de S3 carecía de la cabecera `X-Amz-Storage-Class` aunque la fábrica había recibido `STANDARD_IA`. La misma prueba verifica ahora el valor de la cabecera y su sustitución explícita en una segunda escritura.
+
+El [generador](definitions/gen_service.go) y los [metadatos](definitions/metadata.go) conectan los grupos `DefaultServicePairs` y `DefaultStoragePairs` con los constructores. Hay funciones `WithDefaultServicePairs` y `WithDefaultStoragePairs` en el paquete `pairs` y en los proveedores. Las dos opciones también se aceptan mediante mapas con sus tipos Go. Las fábricas copian las listas y los valores binarios, incluidas las claves de cifrado. Los callbacks conservan su identidad.
+
+Se adoptó la [precedencia por operación](docs/README/ARCHITECTURE.md#44-default-pairs). Para cada clave prevalece el primer par explícito de la llamada, después el valor específico de la operación y finalmente la opción general `default_*` que corresponda según los metadatos. Los grupos de servicio y almacenamiento son independientes. La validación de las opciones internas se hace al invocar la operación, siguiendo el [RFC 22](docs/rfcs/22-add-default-set-for-operations.md). Los métodos locales sin resultado de error conservan su comportamiento anterior.
+
+Se corrigió la transferencia de opciones a las solicitudes de escritura en los adaptadores que omitían el tipo de contenido, la clase de almacenamiento de Kodo y la función de seguimiento de escritura de OneDrive. En S3 se añadió `default_server_side_encryption` para las operaciones que declaran ese parámetro. Las pruebas locales verificaron solicitudes de lectura, escritura y borrado, firmas, cifrado y aislamiento concurrente. Véanse los [resultados y las limitaciones](ENTORNO-PRUEBAS.md#2026-12-18--f24--pruebas-de-opciones-predeterminadas).
+
+**Siguiente paso.** Retomar F2.5 en [el generador de iteradores](definitions/gen_iterator.go), [sus pruebas](types/iterator_test.go) y los proveedores que declaran `continuation_token`. Verificar qué listados pueden reanudarse y documentar el contrato de los demás.

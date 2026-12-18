@@ -14,7 +14,7 @@
 package main
 
 func (s *Service) formatError(op string, err error, args ...string) error {
-	panic("not implemented")
+	return err
 }
 
 func (s *Service) String() string {
@@ -22,12 +22,16 @@ func (s *Service) String() string {
 }
 
 func (s *Storage) formatError(op string, err error, args ...string) error {
-	return nil
+	return err
 }
 
 func (s *Storage) String() string {
 	return ""
 }
 
-func (f *Factory) newService() (*Service, error) { return nil, nil }
-func (f *Factory) newStorage() (*Storage, error) { return nil, nil }
+func (f *Factory) newService() (*Service, error) {
+	return &Service{defaultPairs: f.serviceDefaults()}, nil
+}
+func (f *Factory) newStorage() (*Storage, error) {
+	return &Storage{defaultPairs: f.storageDefaults()}, nil
+}

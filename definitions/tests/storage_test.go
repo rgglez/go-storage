@@ -29,5 +29,6 @@ type Storage struct {
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {
-	panic("not implemented")
+	s.Pairs = opt.pairs
+	return opt.Size, nil
 }

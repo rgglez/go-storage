@@ -200,11 +200,12 @@ func (f *Factory) newService() (srv *Service, err error) {
 	service := s3.NewFromConfig(cfg, opts...)
 
 	srv = &Service{
-		f:        *f,
-		features: f.serviceFeatures(),
-		cfg:      cfg,
-		options:  opts,
-		service:  service,
+		defaultPairs: f.serviceDefaults(),
+		f:            *f,
+		features:     f.serviceFeatures(),
+		cfg:          cfg,
+		options:      opts,
+		service:      service,
 	}
 	return
 }
@@ -259,11 +260,12 @@ func (f *Factory) newStorage() (st *Storage, err error) {
 	}
 
 	st = &Storage{
-		f:        *f,
-		features: f.storageFeatures(),
-		service:  s3.NewFromConfig(cfg, s.options...),
-		name:     f.Name,
-		workDir:  "/",
+		defaultPairs: f.storageDefaults(),
+		f:            *f,
+		features:     f.storageFeatures(),
+		service:      s3.NewFromConfig(cfg, s.options...),
+		name:         f.Name,
+		workDir:      "/",
 	}
 
 	if f.WorkDir != "" {
@@ -412,6 +414,9 @@ func (s *Storage) formatPutObjectInput(path string, size int64, opt pairStorageW
 		ContentLength: &size,
 	}
 
+	if opt.HasContentType {
+		input.ContentType = &opt.ContentType
+	}
 	if opt.HasContentMd5 {
 		input.ContentMD5 = &opt.ContentMd5
 	}

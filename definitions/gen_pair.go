@@ -32,9 +32,13 @@ func GeneratePair(path string) {
 	for _, v := range ps {
 		pname := templateutils.ToPascal(v.Name)
 
-		f.AddLineComment(`With%s will apply %s value to Options.
+		if v.Name == "default_service_pairs" || v.Name == "default_storage_pairs" {
+			f.AddLineComment("With%s %s", pname, v.Description)
+		} else {
+			f.AddLineComment(`With%s will apply %s value to Options.
 
 %s %s`, pname, v.Name, pname, v.Description)
+		}
 		xfn := f.NewFunction("With" + pname)
 		xfn.AddResult("p", "types.Pair")
 

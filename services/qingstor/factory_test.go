@@ -25,3 +25,19 @@ func TestFactoryStringHTTPClientOptions(t *testing.T) {
 		t.Fatal("expected rejection of pointer option in connection string")
 	}
 }
+
+func TestFactoryContentTypeDefault(t *testing.T) {
+	f := Factory{}
+	if err := f.FromString("bucket?default_content_type=image/png"); err != nil {
+		t.Fatal(err)
+	}
+	s := Storage{defaultPairs: f.storageDefaults()}
+	opt, err := s.parsePairStorageWrite(s.defaultPairs.Write)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := s.formatPutObjectInput(10, opt)
+	if err != nil || input.ContentType == nil || *input.ContentType != "image/png" {
+		t.Fatal("default Content-Type missing from PUT input")
+	}
+}

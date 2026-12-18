@@ -288,6 +288,9 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 		},
 	}
 
+	if opt.HasContentType {
+		cfg.Headers[headers.ContentType] = opt.ContentType
+	}
 	err = s.bucket.Put(cfg)
 	if err != nil {
 		return

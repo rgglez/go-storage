@@ -70,13 +70,27 @@ func setStorageSystemMetadata(s *types.StorageMeta, sm StorageSystemMetadata) {
 	s.SetSystemMetadata(sm)
 }
 
+// WithDefaultServicePairs sets per-operation service defaults at initialization.
+func WithDefaultServicePairs(v types.DefaultServicePairs) types.Pair {
+	return types.Pair{Key: "default_service_pairs", Value: v}
+}
+
+// WithDefaultStoragePairs sets per-operation storage defaults at initialization.
+func WithDefaultStoragePairs(v types.DefaultStoragePairs) types.Pair {
+	return types.Pair{Key: "default_storage_pairs", Value: v}
+}
+
 type Factory struct {
-	WorkDir string
+	defaultServicePairs *types.DefaultServicePairs
+	defaultStoragePairs *types.DefaultStoragePairs
+	WorkDir             string
 }
 
 func (f *Factory) FromString(conn string) (err error) {
 	ps, err := services.ParseFactoryString(conn, map[string]string{
-		"work_dir": "string",
+		"default_service_pairs": "types.DefaultServicePairs",
+		"default_storage_pairs": "types.DefaultStoragePairs",
+		"work_dir":              "string",
 	}, nil)
 	if err != nil {
 		return err
@@ -87,6 +101,22 @@ func (f *Factory) setOption(key string, value interface{}, strict bool) error {
 	var ok bool
 	var expected string
 	switch key {
+	case "default_service_pairs":
+		var d types.DefaultServicePairs
+		d, ok = value.(types.DefaultServicePairs)
+		if ok {
+			d = d.Clone()
+			f.defaultServicePairs = &d
+		}
+		expected = "types.DefaultServicePairs"
+	case "default_storage_pairs":
+		var d types.DefaultStoragePairs
+		d, ok = value.(types.DefaultStoragePairs)
+		if ok {
+			d = d.Clone()
+			f.defaultStoragePairs = &d
+		}
+		expected = "types.DefaultStoragePairs"
 	case "work_dir":
 		f.WorkDir, ok = value.(string)
 		expected = "string"
@@ -131,6 +161,18 @@ func (f *Factory) serviceFeatures() (s types.ServiceFeatures) {
 	return
 }
 func (f *Factory) storageFeatures() (s types.StorageFeatures) {
+	return
+}
+func (f *Factory) serviceDefaults() (d types.DefaultServicePairs) {
+	if f.defaultServicePairs != nil {
+		d = *f.defaultServicePairs
+	}
+	return
+}
+func (f *Factory) storageDefaults() (d types.DefaultStoragePairs) {
+	if f.defaultStoragePairs != nil {
+		d = *f.defaultStoragePairs
+	}
 	return
 }
 

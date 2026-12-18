@@ -56,11 +56,17 @@ return StorageSystemMetadata{}}
 // - This function should only be called once, please make sure all data has been written before set.
 func setStorageSystemMetadata(s *types.StorageMeta,sm StorageSystemMetadata){
 s.SetSystemMetadata(sm)}
+// WithDefaultServicePairs sets per-operation service defaults at initialization.
+func WithDefaultServicePairs(v types.DefaultServicePairs)( types.Pair){
+return types.Pair{Key:"default_service_pairs",Value:v}}
 // WithDefaultStorageClass will apply default_storage_class value to Options.
 // 
 // default value for storage_class
 func WithDefaultStorageClass(v string)( types.Pair){
 return types.Pair{Key:"default_storage_class",Value:v}}
+// WithDefaultStoragePairs sets per-operation storage defaults at initialization.
+func WithDefaultStoragePairs(v types.DefaultStoragePairs)( types.Pair){
+return types.Pair{Key:"default_storage_pairs",Value:v}}
 // WithServerSideDataEncryption will apply server_side_data_encryption value to Options.
 // 
 // specifies the encryption algorithm when server_side_encryption is KMS. Can only be set to SM4.
@@ -91,7 +97,11 @@ return types.Pair{Key:"server_side_encryption_key_id",Value:v}}
 func WithStorageClass(v string)( types.Pair){
 return types.Pair{Key:"storage_class",Value:v}}
 type Factory struct{Credential string
+DefaultContentType string
+defaultIoCallback *types.Pair
+defaultServicePairs *types.DefaultServicePairs
 DefaultStorageClass string
+defaultStoragePairs *types.DefaultStoragePairs
 EnableVirtualDir bool
 Endpoint string
 Name string
@@ -100,7 +110,11 @@ WorkDir string
 func (f *Factory)FromString(conn string)(err error){
 ps, err := services.ParseFactoryString(conn, map[string]string{
 "credential": "string",
+"default_content_type": "string",
+"default_io_callback": "func([]byte)",
+"default_service_pairs": "types.DefaultServicePairs",
 "default_storage_class": "string",
+"default_storage_pairs": "types.DefaultStoragePairs",
 "enable_virtual_dir": "bool",
 "endpoint": "string",
 "name": "string",
@@ -117,9 +131,34 @@ switch key{
 case "credential":
 f.Credential, ok = value.(string)
 expected = "string"
+case "default_content_type":
+f.DefaultContentType, ok = value.(string)
+expected = "string"
+case "default_io_callback":
+var callback func([]byte)
+callback, ok = value.(func([]byte))
+ok = ok && callback != nil
+f.defaultIoCallback = &types.Pair{Key:"io_callback", Value:callback}
+expected = "func([]byte)"
+case "default_service_pairs":
+var d types.DefaultServicePairs
+d, ok = value.(types.DefaultServicePairs)
+if ok{
+d = d.Clone()
+f.defaultServicePairs = &d
+}
+expected = "types.DefaultServicePairs"
 case "default_storage_class":
 f.DefaultStorageClass, ok = value.(string)
 expected = "string"
+case "default_storage_pairs":
+var d types.DefaultStoragePairs
+d, ok = value.(types.DefaultStoragePairs)
+if ok{
+d = d.Clone()
+f.defaultStoragePairs = &d
+}
+expected = "types.DefaultStoragePairs"
 case "enable_virtual_dir":
 f.EnableVirtualDir, ok = value.(bool)
 expected = "bool"
@@ -194,6 +233,49 @@ if f.EnableVirtualDir{
 s.VirtualDir = true
 }
 return }
+func (f *Factory)serviceDefaults()(d types.DefaultServicePairs){
+if f.defaultServicePairs != nil{
+d = *f.defaultServicePairs
+}
+return }
+func (f *Factory)storageDefaults()(d types.DefaultStoragePairs){
+if f.defaultStoragePairs != nil{
+d = *f.defaultStoragePairs
+}
+if f.DefaultContentType != ""{
+d.CreateAppend = append(d.CreateAppend[:len(d.CreateAppend):len(d.CreateAppend)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
+}
+if f.DefaultStorageClass != ""{
+d.CreateAppend = append(d.CreateAppend[:len(d.CreateAppend):len(d.CreateAppend)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
+}
+if f.DefaultStorageClass != ""{
+d.CreateDir = append(d.CreateDir[:len(d.CreateDir):len(d.CreateDir)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
+}
+if f.DefaultContentType != ""{
+d.CreateMultipart = append(d.CreateMultipart[:len(d.CreateMultipart):len(d.CreateMultipart)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
+}
+if f.DefaultStorageClass != ""{
+d.CreateMultipart = append(d.CreateMultipart[:len(d.CreateMultipart):len(d.CreateMultipart)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
+}
+if f.DefaultContentType != ""{
+d.QuerySignHTTPWrite = append(d.QuerySignHTTPWrite[:len(d.QuerySignHTTPWrite):len(d.QuerySignHTTPWrite)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
+}
+if f.defaultIoCallback != nil{
+d.Read = append(d.Read[:len(d.Read):len(d.Read)], *f.defaultIoCallback)
+}
+if f.DefaultContentType != ""{
+d.Write = append(d.Write[:len(d.Write):len(d.Write)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
+}
+if f.defaultIoCallback != nil{
+d.Write = append(d.Write[:len(d.Write):len(d.Write)], *f.defaultIoCallback)
+}
+if f.DefaultStorageClass != ""{
+d.Write = append(d.Write[:len(d.Write):len(d.Write)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
+}
+if f.defaultIoCallback != nil{
+d.WriteAppend = append(d.WriteAppend[:len(d.WriteAppend):len(d.WriteAppend)], *f.defaultIoCallback)
+}
+return }
 var _ types.Servicer=&Service{}
 // Deprecated: Use types.ServiceFeatures instead.
 type ServiceFeatures =types.ServiceFeatures
@@ -222,7 +304,7 @@ func (s *Service)CreateWithContext(ctx context.Context,name string,pairs ...type
 defer func (){
 err = 
 s.formatError("create",err,name)}()
-pairs = append(pairs, s.defaultPairs.Create...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Create...)
 var opt pairServiceCreate
 
 
@@ -252,7 +334,7 @@ func (s *Service)DeleteWithContext(ctx context.Context,name string,pairs ...type
 defer func (){
 err = 
 s.formatError("delete",err,name)}()
-pairs = append(pairs, s.defaultPairs.Delete...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Delete...)
 var opt pairServiceDelete
 
 
@@ -282,7 +364,7 @@ func (s *Service)GetWithContext(ctx context.Context,name string,pairs ...types.P
 defer func (){
 err = 
 s.formatError("get",err,name)}()
-pairs = append(pairs, s.defaultPairs.Get...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Get...)
 var opt pairServiceGet
 
 
@@ -312,7 +394,7 @@ func (s *Service)ListWithContext(ctx context.Context,pairs ...types.Pair)(sti *t
 defer func (){
 err = 
 s.formatError("list",err,"")}()
-pairs = append(pairs, s.defaultPairs.List...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.List...)
 var opt pairServiceList
 
 
@@ -369,7 +451,7 @@ func (s *Storage)CommitAppendWithContext(ctx context.Context,o *types.Object,pai
 defer func (){
 err = 
 s.formatError("commit_append",err)}()
-pairs = append(pairs, s.defaultPairs.CommitAppend...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CommitAppend...)
 var opt pairStorageCommitAppend
 
 
@@ -399,7 +481,7 @@ func (s *Storage)CompleteMultipartWithContext(ctx context.Context,o *types.Objec
 defer func (){
 err = 
 s.formatError("complete_multipart",err)}()
-pairs = append(pairs, s.defaultPairs.CompleteMultipart...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CompleteMultipart...)
 var opt pairStorageCompleteMultipart
 
 
@@ -445,21 +527,25 @@ case "multipart_id":
 if result.HasMultipartID{
 continue
 }
-result.HasMultipartID = true
-result.MultipartID = v.Value.(string)
+result.MultipartID, result.HasMultipartID = v.Value.(string)
+if !result.HasMultipartID{
+return pairStorageCreate{}, services.ErrRestrictionDissatisfied
+}
 case "object_mode":
 if result.HasObjectMode{
 continue
 }
-result.HasObjectMode = true
-result.ObjectMode = v.Value.(types.ObjectMode)
+result.ObjectMode, result.HasObjectMode = v.Value.(types.ObjectMode)
+if !result.HasObjectMode{
+return pairStorageCreate{}, services.ErrRestrictionDissatisfied
+}
 default:
 return pairStorageCreate{}, services.PairUnsupportedError{Pair:v}
 }
 }
 return result, nil}
 func (s *Storage)Create(path string,pairs ...types.Pair)(o *types.Object){
-pairs = append(pairs, s.defaultPairs.Create...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Create...)
 var opt pairStorageCreate
 
 
@@ -485,20 +571,26 @@ case "content_type":
 if result.HasContentType{
 continue
 }
-result.HasContentType = true
-result.ContentType = v.Value.(string)
+result.ContentType, result.HasContentType = v.Value.(string)
+if !result.HasContentType{
+return pairStorageCreateAppend{}, services.ErrRestrictionDissatisfied
+}
 case "server_side_encryption":
 if result.HasServerSideEncryption{
 continue
 }
-result.HasServerSideEncryption = true
-result.ServerSideEncryption = v.Value.(string)
+result.ServerSideEncryption, result.HasServerSideEncryption = v.Value.(string)
+if !result.HasServerSideEncryption{
+return pairStorageCreateAppend{}, services.ErrRestrictionDissatisfied
+}
 case "storage_class":
 if result.HasStorageClass{
 continue
 }
-result.HasStorageClass = true
-result.StorageClass = v.Value.(string)
+result.StorageClass, result.HasStorageClass = v.Value.(string)
+if !result.HasStorageClass{
+return pairStorageCreateAppend{}, services.ErrRestrictionDissatisfied
+}
 default:
 return pairStorageCreateAppend{}, services.PairUnsupportedError{Pair:v}
 }
@@ -511,7 +603,7 @@ func (s *Storage)CreateAppendWithContext(ctx context.Context,path string,pairs .
 defer func (){
 err = 
 s.formatError("create_append",err,path)}()
-pairs = append(pairs, s.defaultPairs.CreateAppend...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CreateAppend...)
 var opt pairStorageCreateAppend
 
 
@@ -555,8 +647,10 @@ case "storage_class":
 if result.HasStorageClass{
 continue
 }
-result.HasStorageClass = true
-result.StorageClass = v.Value.(string)
+result.StorageClass, result.HasStorageClass = v.Value.(string)
+if !result.HasStorageClass{
+return pairStorageCreateDir{}, services.ErrRestrictionDissatisfied
+}
 default:
 return pairStorageCreateDir{}, services.PairUnsupportedError{Pair:v}
 }
@@ -569,7 +663,7 @@ func (s *Storage)CreateDirWithContext(ctx context.Context,path string,pairs ...t
 defer func (){
 err = 
 s.formatError("create_dir",err,path)}()
-pairs = append(pairs, s.defaultPairs.CreateDir...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CreateDir...)
 var opt pairStorageCreateDir
 
 
@@ -599,7 +693,7 @@ func (s *Storage)CreateLinkWithContext(ctx context.Context,path string,target st
 defer func (){
 err = 
 s.formatError("create_link",err,path,target)}()
-pairs = append(pairs, s.defaultPairs.CreateLink...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CreateLink...)
 var opt pairStorageCreateLink
 
 
@@ -631,32 +725,42 @@ case "content_type":
 if result.HasContentType{
 continue
 }
-result.HasContentType = true
-result.ContentType = v.Value.(string)
+result.ContentType, result.HasContentType = v.Value.(string)
+if !result.HasContentType{
+return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+}
 case "server_side_data_encryption":
 if result.HasServerSideDataEncryption{
 continue
 }
-result.HasServerSideDataEncryption = true
-result.ServerSideDataEncryption = v.Value.(string)
+result.ServerSideDataEncryption, result.HasServerSideDataEncryption = v.Value.(string)
+if !result.HasServerSideDataEncryption{
+return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+}
 case "server_side_encryption":
 if result.HasServerSideEncryption{
 continue
 }
-result.HasServerSideEncryption = true
-result.ServerSideEncryption = v.Value.(string)
+result.ServerSideEncryption, result.HasServerSideEncryption = v.Value.(string)
+if !result.HasServerSideEncryption{
+return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+}
 case "server_side_encryption_key_id":
 if result.HasServerSideEncryptionKeyID{
 continue
 }
-result.HasServerSideEncryptionKeyID = true
-result.ServerSideEncryptionKeyID = v.Value.(string)
+result.ServerSideEncryptionKeyID, result.HasServerSideEncryptionKeyID = v.Value.(string)
+if !result.HasServerSideEncryptionKeyID{
+return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+}
 case "storage_class":
 if result.HasStorageClass{
 continue
 }
-result.HasStorageClass = true
-result.StorageClass = v.Value.(string)
+result.StorageClass, result.HasStorageClass = v.Value.(string)
+if !result.HasStorageClass{
+return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+}
 default:
 return pairStorageCreateMultipart{}, services.PairUnsupportedError{Pair:v}
 }
@@ -669,7 +773,7 @@ func (s *Storage)CreateMultipartWithContext(ctx context.Context,path string,pair
 defer func (){
 err = 
 s.formatError("create_multipart",err,path)}()
-pairs = append(pairs, s.defaultPairs.CreateMultipart...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CreateMultipart...)
 var opt pairStorageCreateMultipart
 
 
@@ -715,14 +819,18 @@ case "multipart_id":
 if result.HasMultipartID{
 continue
 }
-result.HasMultipartID = true
-result.MultipartID = v.Value.(string)
+result.MultipartID, result.HasMultipartID = v.Value.(string)
+if !result.HasMultipartID{
+return pairStorageDelete{}, services.ErrRestrictionDissatisfied
+}
 case "object_mode":
 if result.HasObjectMode{
 continue
 }
-result.HasObjectMode = true
-result.ObjectMode = v.Value.(types.ObjectMode)
+result.ObjectMode, result.HasObjectMode = v.Value.(types.ObjectMode)
+if !result.HasObjectMode{
+return pairStorageDelete{}, services.ErrRestrictionDissatisfied
+}
 default:
 return pairStorageDelete{}, services.PairUnsupportedError{Pair:v}
 }
@@ -735,7 +843,7 @@ func (s *Storage)DeleteWithContext(ctx context.Context,path string,pairs ...type
 defer func (){
 err = 
 s.formatError("delete",err,path)}()
-pairs = append(pairs, s.defaultPairs.Delete...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Delete...)
 var opt pairStorageDelete
 
 
@@ -779,8 +887,10 @@ case "list_mode":
 if result.HasListMode{
 continue
 }
-result.HasListMode = true
-result.ListMode = v.Value.(types.ListMode)
+result.ListMode, result.HasListMode = v.Value.(types.ListMode)
+if !result.HasListMode{
+return pairStorageList{}, services.ErrRestrictionDissatisfied
+}
 default:
 return pairStorageList{}, services.PairUnsupportedError{Pair:v}
 }
@@ -793,7 +903,7 @@ func (s *Storage)ListWithContext(ctx context.Context,path string,pairs ...types.
 defer func (){
 err = 
 s.formatError("list",err,path)}()
-pairs = append(pairs, s.defaultPairs.List...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.List...)
 var opt pairStorageList
 
 
@@ -843,7 +953,7 @@ func (s *Storage)ListMultipartWithContext(ctx context.Context,o *types.Object,pa
 defer func (){
 err = 
 s.formatError("list_multipart",err)}()
-pairs = append(pairs, s.defaultPairs.ListMultipart...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.ListMultipart...)
 var opt pairStorageListMultipart
 
 
@@ -867,7 +977,7 @@ return pairStorageMetadata{}, services.PairUnsupportedError{Pair:v}
 }
 return result, nil}
 func (s *Storage)Metadata(pairs ...types.Pair)(meta *types.StorageMeta){
-pairs = append(pairs, s.defaultPairs.Metadata...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Metadata...)
 var opt pairStorageMetadata
 
 
@@ -995,7 +1105,7 @@ func (s *Storage)QuerySignHTTPReadWithContext(ctx context.Context,path string,ex
 defer func (){
 err = 
 s.formatError("query_sign_http_read",err,path)}()
-pairs = append(pairs, s.defaultPairs.QuerySignHTTPRead...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPRead...)
 var opt pairStorageQuerySignHTTPRead
 
 
@@ -1021,14 +1131,18 @@ case "content_md5":
 if result.HasContentMd5{
 continue
 }
-result.HasContentMd5 = true
-result.ContentMd5 = v.Value.(string)
+result.ContentMd5, result.HasContentMd5 = v.Value.(string)
+if !result.HasContentMd5{
+return pairStorageQuerySignHTTPWrite{}, services.ErrRestrictionDissatisfied
+}
 case "content_type":
 if result.HasContentType{
 continue
 }
-result.HasContentType = true
-result.ContentType = v.Value.(string)
+result.ContentType, result.HasContentType = v.Value.(string)
+if !result.HasContentType{
+return pairStorageQuerySignHTTPWrite{}, services.ErrRestrictionDissatisfied
+}
 default:
 return pairStorageQuerySignHTTPWrite{}, services.PairUnsupportedError{Pair:v}
 }
@@ -1041,7 +1155,7 @@ func (s *Storage)QuerySignHTTPWriteWithContext(ctx context.Context,path string,s
 defer func (){
 err = 
 s.formatError("query_sign_http_write",err,path)}()
-pairs = append(pairs, s.defaultPairs.QuerySignHTTPWrite...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPWrite...)
 var opt pairStorageQuerySignHTTPWrite
 
 
@@ -1089,20 +1203,26 @@ case "io_callback":
 if result.HasIoCallback{
 continue
 }
-result.HasIoCallback = true
-result.IoCallback = v.Value.(func([]byte))
+result.IoCallback, result.HasIoCallback = v.Value.(func([]byte))
+if !result.HasIoCallback || result.IoCallback == nil{
+return pairStorageRead{}, services.ErrRestrictionDissatisfied
+}
 case "offset":
 if result.HasOffset{
 continue
 }
-result.HasOffset = true
-result.Offset = v.Value.(int64)
+result.Offset, result.HasOffset = v.Value.(int64)
+if !result.HasOffset{
+return pairStorageRead{}, services.ErrRestrictionDissatisfied
+}
 case "size":
 if result.HasSize{
 continue
 }
-result.HasSize = true
-result.Size = v.Value.(int64)
+result.Size, result.HasSize = v.Value.(int64)
+if !result.HasSize{
+return pairStorageRead{}, services.ErrRestrictionDissatisfied
+}
 default:
 return pairStorageRead{}, services.PairUnsupportedError{Pair:v}
 }
@@ -1115,7 +1235,7 @@ func (s *Storage)ReadWithContext(ctx context.Context,path string,w io.Writer,pai
 defer func (){
 err = 
 s.formatError("read",err,path)}()
-pairs = append(pairs, s.defaultPairs.Read...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Read...)
 var opt pairStorageRead
 
 
@@ -1141,14 +1261,18 @@ case "multipart_id":
 if result.HasMultipartID{
 continue
 }
-result.HasMultipartID = true
-result.MultipartID = v.Value.(string)
+result.MultipartID, result.HasMultipartID = v.Value.(string)
+if !result.HasMultipartID{
+return pairStorageStat{}, services.ErrRestrictionDissatisfied
+}
 case "object_mode":
 if result.HasObjectMode{
 continue
 }
-result.HasObjectMode = true
-result.ObjectMode = v.Value.(types.ObjectMode)
+result.ObjectMode, result.HasObjectMode = v.Value.(types.ObjectMode)
+if !result.HasObjectMode{
+return pairStorageStat{}, services.ErrRestrictionDissatisfied
+}
 default:
 return pairStorageStat{}, services.PairUnsupportedError{Pair:v}
 }
@@ -1161,7 +1285,7 @@ func (s *Storage)StatWithContext(ctx context.Context,path string,pairs ...types.
 defer func (){
 err = 
 s.formatError("stat",err,path)}()
-pairs = append(pairs, s.defaultPairs.Stat...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Stat...)
 var opt pairStorageStat
 
 
@@ -1205,68 +1329,90 @@ case "cache_control":
 if result.HasCacheControl{
 continue
 }
-result.HasCacheControl = true
-result.CacheControl = v.Value.(string)
+result.CacheControl, result.HasCacheControl = v.Value.(string)
+if !result.HasCacheControl{
+return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+}
 case "content_disposition":
 if result.HasContentDisposition{
 continue
 }
-result.HasContentDisposition = true
-result.ContentDisposition = v.Value.(string)
+result.ContentDisposition, result.HasContentDisposition = v.Value.(string)
+if !result.HasContentDisposition{
+return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+}
 case "content_encoding":
 if result.HasContentEncoding{
 continue
 }
-result.HasContentEncoding = true
-result.ContentEncoding = v.Value.(string)
+result.ContentEncoding, result.HasContentEncoding = v.Value.(string)
+if !result.HasContentEncoding{
+return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+}
 case "content_language":
 if result.HasContentLanguage{
 continue
 }
-result.HasContentLanguage = true
-result.ContentLanguage = v.Value.(string)
+result.ContentLanguage, result.HasContentLanguage = v.Value.(string)
+if !result.HasContentLanguage{
+return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+}
 case "content_md5":
 if result.HasContentMd5{
 continue
 }
-result.HasContentMd5 = true
-result.ContentMd5 = v.Value.(string)
+result.ContentMd5, result.HasContentMd5 = v.Value.(string)
+if !result.HasContentMd5{
+return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+}
 case "content_type":
 if result.HasContentType{
 continue
 }
-result.HasContentType = true
-result.ContentType = v.Value.(string)
+result.ContentType, result.HasContentType = v.Value.(string)
+if !result.HasContentType{
+return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+}
 case "io_callback":
 if result.HasIoCallback{
 continue
 }
-result.HasIoCallback = true
-result.IoCallback = v.Value.(func([]byte))
+result.IoCallback, result.HasIoCallback = v.Value.(func([]byte))
+if !result.HasIoCallback || result.IoCallback == nil{
+return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+}
 case "server_side_data_encryption":
 if result.HasServerSideDataEncryption{
 continue
 }
-result.HasServerSideDataEncryption = true
-result.ServerSideDataEncryption = v.Value.(string)
+result.ServerSideDataEncryption, result.HasServerSideDataEncryption = v.Value.(string)
+if !result.HasServerSideDataEncryption{
+return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+}
 case "server_side_encryption":
 if result.HasServerSideEncryption{
 continue
 }
-result.HasServerSideEncryption = true
-result.ServerSideEncryption = v.Value.(string)
+result.ServerSideEncryption, result.HasServerSideEncryption = v.Value.(string)
+if !result.HasServerSideEncryption{
+return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+}
 case "server_side_encryption_key_id":
 if result.HasServerSideEncryptionKeyID{
 continue
 }
-result.HasServerSideEncryptionKeyID = true
-result.ServerSideEncryptionKeyID = v.Value.(string)
+result.ServerSideEncryptionKeyID, result.HasServerSideEncryptionKeyID = v.Value.(string)
+if !result.HasServerSideEncryptionKeyID{
+return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+}
 case "storage_class":
 if result.HasStorageClass{
 continue
 }
-result.HasStorageClass = true
-result.StorageClass = v.Value.(string)
+result.StorageClass, result.HasStorageClass = v.Value.(string)
+if !result.HasStorageClass{
+return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+}
 default:
 return pairStorageWrite{}, services.PairUnsupportedError{Pair:v}
 }
@@ -1279,7 +1425,7 @@ func (s *Storage)WriteWithContext(ctx context.Context,path string,r io.Reader,si
 defer func (){
 err = 
 s.formatError("write",err,path)}()
-pairs = append(pairs, s.defaultPairs.Write...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Write...)
 var opt pairStorageWrite
 
 
@@ -1305,14 +1451,18 @@ case "content_md5":
 if result.HasContentMd5{
 continue
 }
-result.HasContentMd5 = true
-result.ContentMd5 = v.Value.(string)
+result.ContentMd5, result.HasContentMd5 = v.Value.(string)
+if !result.HasContentMd5{
+return pairStorageWriteAppend{}, services.ErrRestrictionDissatisfied
+}
 case "io_callback":
 if result.HasIoCallback{
 continue
 }
-result.HasIoCallback = true
-result.IoCallback = v.Value.(func([]byte))
+result.IoCallback, result.HasIoCallback = v.Value.(func([]byte))
+if !result.HasIoCallback || result.IoCallback == nil{
+return pairStorageWriteAppend{}, services.ErrRestrictionDissatisfied
+}
 default:
 return pairStorageWriteAppend{}, services.PairUnsupportedError{Pair:v}
 }
@@ -1325,7 +1475,7 @@ func (s *Storage)WriteAppendWithContext(ctx context.Context,o *types.Object,r io
 defer func (){
 err = 
 s.formatError("write_append",err)}()
-pairs = append(pairs, s.defaultPairs.WriteAppend...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.WriteAppend...)
 var opt pairStorageWriteAppend
 
 
@@ -1369,8 +1519,10 @@ case "content_md5":
 if result.HasContentMd5{
 continue
 }
-result.HasContentMd5 = true
-result.ContentMd5 = v.Value.(string)
+result.ContentMd5, result.HasContentMd5 = v.Value.(string)
+if !result.HasContentMd5{
+return pairStorageWriteMultipart{}, services.ErrRestrictionDissatisfied
+}
 default:
 return pairStorageWriteMultipart{}, services.PairUnsupportedError{Pair:v}
 }
@@ -1383,7 +1535,7 @@ func (s *Storage)WriteMultipartWithContext(ctx context.Context,o *types.Object,r
 defer func (){
 err = 
 s.formatError("write_multipart",err)}()
-pairs = append(pairs, s.defaultPairs.WriteMultipart...)
+pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.WriteMultipart...)
 var opt pairStorageWriteMultipart
 
 

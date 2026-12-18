@@ -75,6 +75,13 @@ Delete []Pair
 Get []Pair
 List []Pair
 }
+// Clone copies the option slices and their byte slice values.
+func (d DefaultServicePairs)Clone()( DefaultServicePairs){
+d.Create = clonePairs(d.Create)
+d.Delete = clonePairs(d.Delete)
+d.Get = clonePairs(d.Get)
+d.List = clonePairs(d.List)
+return d}
 // ServiceFeatures indicates features supported by servicer.
 type ServiceFeatures struct{
 
@@ -736,6 +743,41 @@ WriteBlock []Pair
 WriteMultipart []Pair
 WritePage []Pair
 }
+// Clone copies the option slices and their byte slice values.
+func (d DefaultStoragePairs)Clone()( DefaultStoragePairs){
+d.CombineBlock = clonePairs(d.CombineBlock)
+d.CommitAppend = clonePairs(d.CommitAppend)
+d.CompleteMultipart = clonePairs(d.CompleteMultipart)
+d.Copy = clonePairs(d.Copy)
+d.Create = clonePairs(d.Create)
+d.CreateAppend = clonePairs(d.CreateAppend)
+d.CreateBlock = clonePairs(d.CreateBlock)
+d.CreateDir = clonePairs(d.CreateDir)
+d.CreateLink = clonePairs(d.CreateLink)
+d.CreateMultipart = clonePairs(d.CreateMultipart)
+d.CreatePage = clonePairs(d.CreatePage)
+d.Delete = clonePairs(d.Delete)
+d.Fetch = clonePairs(d.Fetch)
+d.List = clonePairs(d.List)
+d.ListBlock = clonePairs(d.ListBlock)
+d.ListMultipart = clonePairs(d.ListMultipart)
+d.Metadata = clonePairs(d.Metadata)
+d.Move = clonePairs(d.Move)
+d.QuerySignHTTPCompleteMultipart = clonePairs(d.QuerySignHTTPCompleteMultipart)
+d.QuerySignHTTPCreateMultipart = clonePairs(d.QuerySignHTTPCreateMultipart)
+d.QuerySignHTTPDelete = clonePairs(d.QuerySignHTTPDelete)
+d.QuerySignHTTPListMultipart = clonePairs(d.QuerySignHTTPListMultipart)
+d.QuerySignHTTPRead = clonePairs(d.QuerySignHTTPRead)
+d.QuerySignHTTPWrite = clonePairs(d.QuerySignHTTPWrite)
+d.QuerySignHTTPWriteMultipart = clonePairs(d.QuerySignHTTPWriteMultipart)
+d.Read = clonePairs(d.Read)
+d.Stat = clonePairs(d.Stat)
+d.Write = clonePairs(d.Write)
+d.WriteAppend = clonePairs(d.WriteAppend)
+d.WriteBlock = clonePairs(d.WriteBlock)
+d.WriteMultipart = clonePairs(d.WriteMultipart)
+d.WritePage = clonePairs(d.WritePage)
+return d}
 // StorageFeatures indicates features supported by servicer.
 type StorageFeatures struct{
 

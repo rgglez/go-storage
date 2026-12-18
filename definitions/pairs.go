@@ -42,6 +42,8 @@ var PairArray = []Pair{
 	PairContentType,
 	PairContinuationToken,
 	PairCredential,
+	PairDefaultServicePairs,
+	PairDefaultStoragePairs,
 	PairEndpoint,
 	PairListMode,
 	PairLocation,
@@ -110,6 +112,20 @@ var PairCredential = Pair{
 	Type:        Type{Name: "string"},
 	global:      true,
 	Description: "specify how to provide credential for service or storage",
+}
+
+var PairDefaultServicePairs = Pair{
+	Name:        "default_service_pairs",
+	Type:        Type{Package: "types", Name: "DefaultServicePairs"},
+	global:      true,
+	Description: "sets per-operation service defaults at initialization.",
+}
+
+var PairDefaultStoragePairs = Pair{
+	Name:        "default_storage_pairs",
+	Type:        Type{Package: "types", Name: "DefaultStoragePairs"},
+	global:      true,
+	Description: "sets per-operation storage defaults at initialization.",
 }
 
 var PairEndpoint = Pair{

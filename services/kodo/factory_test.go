@@ -26,3 +26,26 @@ func TestFactoryStringInt(t *testing.T) {
 		t.Fatal("invalid integer changed factory")
 	}
 }
+
+func TestFactoryUploadDefaults(t *testing.T) {
+	f := Factory{}
+	if err := f.FromString("bucket?default_storage_class=2&default_content_type=image/png"); err != nil {
+		t.Fatal(err)
+	}
+	s := Storage{defaultPairs: f.storageDefaults()}
+	opt, err := s.parsePairStorageWrite(s.defaultPairs.Write)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, extra := s.uploadOptions(opt)
+	if policy.FileType != 2 || extra == nil || extra.MimeType != "image/png" || s.putPolicy.FileType != 0 {
+		t.Fatal("incorrect upload policy or MIME type")
+	}
+	if err := f.WithPairs(WithDefaultStorageClass(0)); err != nil {
+		t.Fatal(err)
+	}
+	opt, err = s.parsePairStorageWrite(f.storageDefaults().Write)
+	if err != nil || !opt.HasStorageClass || opt.StorageClass != 0 {
+		t.Fatal("zero storage class must be explicit")
+	}
+}

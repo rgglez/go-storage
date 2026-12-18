@@ -54,7 +54,7 @@ func NewServicer(pairs ...types.Pair) (types.Servicer, error) {
 
 // newService is not usable, only for generate code
 func (f *Factory) newService() (srv *Service, err error) {
-	srv = &Service{}
+	srv = &Service{defaultPairs: f.serviceDefaults()}
 	return
 }
 
@@ -131,11 +131,12 @@ func (f *Factory) newStorage() (store types.Storager, err error) {
 	}
 
 	s := &Storage{
-		f:        *f,
-		features: f.storageFeatures(),
-		path:     location,
-		file:     file,
-		r:        tar.NewReader(file),
+		defaultPairs: f.storageDefaults(),
+		f:            *f,
+		features:     f.storageFeatures(),
+		path:         location,
+		file:         file,
+		r:            tar.NewReader(file),
 
 		objectsIndex:  make(map[string]uint),
 		objectsOffset: make(map[string]int64),

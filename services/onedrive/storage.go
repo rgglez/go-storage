@@ -164,6 +164,9 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 		return 0, fmt.Errorf("reader is nil but size is not nil")
 	}
 
+	if opt.HasIoCallback && r != nil {
+		r = iowrap.CallbackReader(r, opt.IoCallback)
+	}
 	n, err = s.client.Upload(ctx, s.getAbsPath(path), size, r, opt.Description)
 
 	return

@@ -52,6 +52,12 @@ return types.Pair{Key:"default_content_type",Value:v}}
 // DefaultIoCallback default value for io_callback
 func WithDefaultIoCallback(v func([]byte))(p types.Pair){
 return types.Pair{Key:"default_io_callback",Value:v}}
+// WithDefaultServicePairs sets per-operation service defaults at initialization.
+func WithDefaultServicePairs(v types.DefaultServicePairs)(p types.Pair){
+return types.Pair{Key:"default_service_pairs",Value:v}}
+// WithDefaultStoragePairs sets per-operation storage defaults at initialization.
+func WithDefaultStoragePairs(v types.DefaultStoragePairs)(p types.Pair){
+return types.Pair{Key:"default_storage_pairs",Value:v}}
 // WithEnableLoosePair will apply enable_loose_pair value to Options.
 // 
 // EnableLoosePair Enable feature loose_pair

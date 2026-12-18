@@ -76,6 +76,16 @@ func setStorageSystemMetadata(s *types.StorageMeta, sm StorageSystemMetadata) {
 	s.SetSystemMetadata(sm)
 }
 
+// WithDefaultServicePairs sets per-operation service defaults at initialization.
+func WithDefaultServicePairs(v types.DefaultServicePairs) types.Pair {
+	return types.Pair{Key: "default_service_pairs", Value: v}
+}
+
+// WithDefaultStoragePairs sets per-operation storage defaults at initialization.
+func WithDefaultStoragePairs(v types.DefaultStoragePairs) types.Pair {
+	return types.Pair{Key: "default_storage_pairs", Value: v}
+}
+
 // WithGateway will apply gateway value to Options.
 //
 // set storage gateway, for http(s) request purpose.
@@ -84,16 +94,24 @@ func WithGateway(v string) types.Pair {
 }
 
 type Factory struct {
-	Endpoint string
-	Gateway  string
-	WorkDir  string
+	DefaultContentType  string
+	defaultIoCallback   *types.Pair
+	defaultServicePairs *types.DefaultServicePairs
+	defaultStoragePairs *types.DefaultStoragePairs
+	Endpoint            string
+	Gateway             string
+	WorkDir             string
 }
 
 func (f *Factory) FromString(conn string) (err error) {
 	ps, err := services.ParseFactoryString(conn, map[string]string{
-		"endpoint": "string",
-		"gateway":  "string",
-		"work_dir": "string",
+		"default_content_type":  "string",
+		"default_io_callback":   "func([]byte)",
+		"default_service_pairs": "types.DefaultServicePairs",
+		"default_storage_pairs": "types.DefaultStoragePairs",
+		"endpoint":              "string",
+		"gateway":               "string",
+		"work_dir":              "string",
 	}, nil)
 	if err != nil {
 		return err
@@ -104,6 +122,31 @@ func (f *Factory) setOption(key string, value interface{}, strict bool) error {
 	var ok bool
 	var expected string
 	switch key {
+	case "default_content_type":
+		f.DefaultContentType, ok = value.(string)
+		expected = "string"
+	case "default_io_callback":
+		var callback func([]byte)
+		callback, ok = value.(func([]byte))
+		ok = ok && callback != nil
+		f.defaultIoCallback = &types.Pair{Key: "io_callback", Value: callback}
+		expected = "func([]byte)"
+	case "default_service_pairs":
+		var d types.DefaultServicePairs
+		d, ok = value.(types.DefaultServicePairs)
+		if ok {
+			d = d.Clone()
+			f.defaultServicePairs = &d
+		}
+		expected = "types.DefaultServicePairs"
+	case "default_storage_pairs":
+		var d types.DefaultStoragePairs
+		d, ok = value.(types.DefaultStoragePairs)
+		if ok {
+			d = d.Clone()
+			f.defaultStoragePairs = &d
+		}
+		expected = "types.DefaultStoragePairs"
 	case "endpoint":
 		f.Endpoint, ok = value.(string)
 		expected = "string"
@@ -166,6 +209,27 @@ func (f *Factory) storageFeatures() (s types.StorageFeatures) {
 	s.Stat = true
 	s.Write = true
 	s.WriteEmptyObject = true
+	return
+}
+func (f *Factory) serviceDefaults() (d types.DefaultServicePairs) {
+	if f.defaultServicePairs != nil {
+		d = *f.defaultServicePairs
+	}
+	return
+}
+func (f *Factory) storageDefaults() (d types.DefaultStoragePairs) {
+	if f.defaultStoragePairs != nil {
+		d = *f.defaultStoragePairs
+	}
+	if f.defaultIoCallback != nil {
+		d.Read = append(d.Read[:len(d.Read):len(d.Read)], *f.defaultIoCallback)
+	}
+	if f.DefaultContentType != "" {
+		d.Write = append(d.Write[:len(d.Write):len(d.Write)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
+	}
+	if f.defaultIoCallback != nil {
+		d.Write = append(d.Write[:len(d.Write):len(d.Write)], *f.defaultIoCallback)
+	}
 	return
 }
 
@@ -393,7 +457,7 @@ func (s *Storage) CopyWithContext(ctx context.Context, src string, dst string, p
 		err =
 			s.formatError("copy", err, src, dst)
 	}()
-	pairs = append(pairs, s.defaultPairs.Copy...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Copy...)
 	var opt pairStorageCopy
 
 	opt, err = s.parsePairStorageCopy(pairs)
@@ -419,8 +483,10 @@ func (s *Storage) parsePairStorageCreate(opts []types.Pair) (pairStorageCreate, 
 			if result.HasObjectMode {
 				continue
 			}
-			result.HasObjectMode = true
-			result.ObjectMode = v.Value.(types.ObjectMode)
+			result.ObjectMode, result.HasObjectMode = v.Value.(types.ObjectMode)
+			if !result.HasObjectMode {
+				return pairStorageCreate{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageCreate{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -428,7 +494,7 @@ func (s *Storage) parsePairStorageCreate(opts []types.Pair) (pairStorageCreate, 
 	return result, nil
 }
 func (s *Storage) Create(path string, pairs ...types.Pair) (o *types.Object) {
-	pairs = append(pairs, s.defaultPairs.Create...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Create...)
 	var opt pairStorageCreate
 
 	// Ignore error while handling local functions.
@@ -511,7 +577,7 @@ func (s *Storage) CreateDirWithContext(ctx context.Context, path string, pairs .
 		err =
 			s.formatError("create_dir", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.CreateDir...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CreateDir...)
 	var opt pairStorageCreateDir
 
 	opt, err = s.parsePairStorageCreateDir(pairs)
@@ -612,8 +678,10 @@ func (s *Storage) parsePairStorageDelete(opts []types.Pair) (pairStorageDelete, 
 			if result.HasObjectMode {
 				continue
 			}
-			result.HasObjectMode = true
-			result.ObjectMode = v.Value.(types.ObjectMode)
+			result.ObjectMode, result.HasObjectMode = v.Value.(types.ObjectMode)
+			if !result.HasObjectMode {
+				return pairStorageDelete{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageDelete{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -629,7 +697,7 @@ func (s *Storage) DeleteWithContext(ctx context.Context, path string, pairs ...t
 		err =
 			s.formatError("delete", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.Delete...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Delete...)
 	var opt pairStorageDelete
 
 	opt, err = s.parsePairStorageDelete(pairs)
@@ -680,8 +748,10 @@ func (s *Storage) parsePairStorageList(opts []types.Pair) (pairStorageList, erro
 			if result.HasListMode {
 				continue
 			}
-			result.HasListMode = true
-			result.ListMode = v.Value.(types.ListMode)
+			result.ListMode, result.HasListMode = v.Value.(types.ListMode)
+			if !result.HasListMode {
+				return pairStorageList{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageList{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -697,7 +767,7 @@ func (s *Storage) ListWithContext(ctx context.Context, path string, pairs ...typ
 		err =
 			s.formatError("list", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.List...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.List...)
 	var opt pairStorageList
 
 	opt, err = s.parsePairStorageList(pairs)
@@ -774,7 +844,7 @@ func (s *Storage) parsePairStorageMetadata(opts []types.Pair) (pairStorageMetada
 	return result, nil
 }
 func (s *Storage) Metadata(pairs ...types.Pair) (meta *types.StorageMeta) {
-	pairs = append(pairs, s.defaultPairs.Metadata...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Metadata...)
 	var opt pairStorageMetadata
 
 	// Ignore error while handling local functions.
@@ -807,7 +877,7 @@ func (s *Storage) MoveWithContext(ctx context.Context, src string, dst string, p
 		err =
 			s.formatError("move", err, src, dst)
 	}()
-	pairs = append(pairs, s.defaultPairs.Move...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Move...)
 	var opt pairStorageMove
 
 	opt, err = s.parsePairStorageMove(pairs)
@@ -942,7 +1012,7 @@ func (s *Storage) QuerySignHTTPReadWithContext(ctx context.Context, path string,
 		err =
 			s.formatError("query_sign_http_read", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.QuerySignHTTPRead...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPRead...)
 	var opt pairStorageQuerySignHTTPRead
 
 	opt, err = s.parsePairStorageQuerySignHTTPRead(pairs)
@@ -1022,20 +1092,26 @@ func (s *Storage) parsePairStorageRead(opts []types.Pair) (pairStorageRead, erro
 			if result.HasIoCallback {
 				continue
 			}
-			result.HasIoCallback = true
-			result.IoCallback = v.Value.(func([]byte))
+			result.IoCallback, result.HasIoCallback = v.Value.(func([]byte))
+			if !result.HasIoCallback || result.IoCallback == nil {
+				return pairStorageRead{}, services.ErrRestrictionDissatisfied
+			}
 		case "offset":
 			if result.HasOffset {
 				continue
 			}
-			result.HasOffset = true
-			result.Offset = v.Value.(int64)
+			result.Offset, result.HasOffset = v.Value.(int64)
+			if !result.HasOffset {
+				return pairStorageRead{}, services.ErrRestrictionDissatisfied
+			}
 		case "size":
 			if result.HasSize {
 				continue
 			}
-			result.HasSize = true
-			result.Size = v.Value.(int64)
+			result.Size, result.HasSize = v.Value.(int64)
+			if !result.HasSize {
+				return pairStorageRead{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageRead{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1051,7 +1127,7 @@ func (s *Storage) ReadWithContext(ctx context.Context, path string, w io.Writer,
 		err =
 			s.formatError("read", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.Read...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Read...)
 	var opt pairStorageRead
 
 	opt, err = s.parsePairStorageRead(pairs)
@@ -1077,8 +1153,10 @@ func (s *Storage) parsePairStorageStat(opts []types.Pair) (pairStorageStat, erro
 			if result.HasObjectMode {
 				continue
 			}
-			result.HasObjectMode = true
-			result.ObjectMode = v.Value.(types.ObjectMode)
+			result.ObjectMode, result.HasObjectMode = v.Value.(types.ObjectMode)
+			if !result.HasObjectMode {
+				return pairStorageStat{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageStat{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1094,7 +1172,7 @@ func (s *Storage) StatWithContext(ctx context.Context, path string, pairs ...typ
 		err =
 			s.formatError("stat", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.Stat...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Stat...)
 	var opt pairStorageStat
 
 	opt, err = s.parsePairStorageStat(pairs)
@@ -1124,20 +1202,26 @@ func (s *Storage) parsePairStorageWrite(opts []types.Pair) (pairStorageWrite, er
 			if result.HasContentMd5 {
 				continue
 			}
-			result.HasContentMd5 = true
-			result.ContentMd5 = v.Value.(string)
+			result.ContentMd5, result.HasContentMd5 = v.Value.(string)
+			if !result.HasContentMd5 {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "content_type":
 			if result.HasContentType {
 				continue
 			}
-			result.HasContentType = true
-			result.ContentType = v.Value.(string)
+			result.ContentType, result.HasContentType = v.Value.(string)
+			if !result.HasContentType {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		case "io_callback":
 			if result.HasIoCallback {
 				continue
 			}
-			result.HasIoCallback = true
-			result.IoCallback = v.Value.(func([]byte))
+			result.IoCallback, result.HasIoCallback = v.Value.(func([]byte))
+			if !result.HasIoCallback || result.IoCallback == nil {
+				return pairStorageWrite{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageWrite{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1153,7 +1237,7 @@ func (s *Storage) WriteWithContext(ctx context.Context, path string, r io.Reader
 		err =
 			s.formatError("write", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.Write...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Write...)
 	var opt pairStorageWrite
 
 	opt, err = s.parsePairStorageWrite(pairs)

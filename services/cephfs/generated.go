@@ -70,13 +70,27 @@ func setStorageSystemMetadata(s *types.StorageMeta, sm StorageSystemMetadata) {
 	s.SetSystemMetadata(sm)
 }
 
+// WithDefaultServicePairs sets per-operation service defaults at initialization.
+func WithDefaultServicePairs(v types.DefaultServicePairs) types.Pair {
+	return types.Pair{Key: "default_service_pairs", Value: v}
+}
+
+// WithDefaultStoragePairs sets per-operation storage defaults at initialization.
+func WithDefaultStoragePairs(v types.DefaultStoragePairs) types.Pair {
+	return types.Pair{Key: "default_storage_pairs", Value: v}
+}
+
 type Factory struct {
-	WorkDir string
+	defaultServicePairs *types.DefaultServicePairs
+	defaultStoragePairs *types.DefaultStoragePairs
+	WorkDir             string
 }
 
 func (f *Factory) FromString(conn string) (err error) {
 	ps, err := services.ParseFactoryString(conn, map[string]string{
-		"work_dir": "string",
+		"default_service_pairs": "types.DefaultServicePairs",
+		"default_storage_pairs": "types.DefaultStoragePairs",
+		"work_dir":              "string",
 	}, nil)
 	if err != nil {
 		return err
@@ -87,6 +101,22 @@ func (f *Factory) setOption(key string, value interface{}, strict bool) error {
 	var ok bool
 	var expected string
 	switch key {
+	case "default_service_pairs":
+		var d types.DefaultServicePairs
+		d, ok = value.(types.DefaultServicePairs)
+		if ok {
+			d = d.Clone()
+			f.defaultServicePairs = &d
+		}
+		expected = "types.DefaultServicePairs"
+	case "default_storage_pairs":
+		var d types.DefaultStoragePairs
+		d, ok = value.(types.DefaultStoragePairs)
+		if ok {
+			d = d.Clone()
+			f.defaultStoragePairs = &d
+		}
+		expected = "types.DefaultStoragePairs"
 	case "work_dir":
 		f.WorkDir, ok = value.(string)
 		expected = "string"
@@ -138,6 +168,18 @@ func (f *Factory) storageFeatures() (s types.StorageFeatures) {
 	s.Read = true
 	s.Write = true
 	s.WriteEmptyObject = true
+	return
+}
+func (f *Factory) serviceDefaults() (d types.DefaultServicePairs) {
+	if f.defaultServicePairs != nil {
+		d = *f.defaultServicePairs
+	}
+	return
+}
+func (f *Factory) storageDefaults() (d types.DefaultStoragePairs) {
+	if f.defaultStoragePairs != nil {
+		d = *f.defaultStoragePairs
+	}
 	return
 }
 
@@ -382,7 +424,7 @@ func (s *Storage) parsePairStorageCreate(opts []types.Pair) (pairStorageCreate, 
 	return result, nil
 }
 func (s *Storage) Create(path string, pairs ...types.Pair) (o *types.Object) {
-	pairs = append(pairs, s.defaultPairs.Create...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Create...)
 	var opt pairStorageCreate
 
 	// Ignore error while handling local functions.
@@ -565,7 +607,7 @@ func (s *Storage) DeleteWithContext(ctx context.Context, path string, pairs ...t
 		err =
 			s.formatError("delete", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.Delete...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Delete...)
 	var opt pairStorageDelete
 
 	opt, err = s.parsePairStorageDelete(pairs)
@@ -625,7 +667,7 @@ func (s *Storage) ListWithContext(ctx context.Context, path string, pairs ...typ
 		err =
 			s.formatError("list", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.List...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.List...)
 	var opt pairStorageList
 
 	opt, err = s.parsePairStorageList(pairs)
@@ -702,7 +744,7 @@ func (s *Storage) parsePairStorageMetadata(opts []types.Pair) (pairStorageMetada
 	return result, nil
 }
 func (s *Storage) Metadata(pairs ...types.Pair) (meta *types.StorageMeta) {
-	pairs = append(pairs, s.defaultPairs.Metadata...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Metadata...)
 	var opt pairStorageMetadata
 
 	// Ignore error while handling local functions.
@@ -935,7 +977,7 @@ func (s *Storage) ReadWithContext(ctx context.Context, path string, w io.Writer,
 		err =
 			s.formatError("read", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.Read...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Read...)
 	var opt pairStorageRead
 
 	opt, err = s.parsePairStorageRead(pairs)
@@ -995,7 +1037,7 @@ func (s *Storage) WriteWithContext(ctx context.Context, path string, r io.Reader
 		err =
 			s.formatError("write", err, path)
 	}()
-	pairs = append(pairs, s.defaultPairs.Write...)
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Write...)
 	var opt pairStorageWrite
 
 	opt, err = s.parsePairStorageWrite(pairs)

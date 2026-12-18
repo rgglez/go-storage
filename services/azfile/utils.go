@@ -74,7 +74,7 @@ func NewServicer(pairs ...types.Pair) (types.Servicer, error) {
 
 // newService is not usable, only for generate code
 func (f *Factory) newService() (srv *Service, err error) {
-	srv = &Service{}
+	srv = &Service{defaultPairs: f.serviceDefaults()}
 	return
 }
 
@@ -97,9 +97,10 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 	}()
 
 	store = &Storage{
-		f:        *f,
-		features: f.storageFeatures(),
-		workDir:  "/",
+		defaultPairs: f.storageDefaults(),
+		f:            *f,
+		features:     f.storageFeatures(),
+		workDir:      "/",
 	}
 
 	if f.WorkDir != "" {

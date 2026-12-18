@@ -55,8 +55,9 @@ func NewServicer(pairs ...types.Pair) (types.Servicer, error) {
 // newService is not usable, only for generate code
 func (f *Factory) newService() (srv *Service, err error) {
 	srv = &Service{
-		f:        *f,
-		features: f.serviceFeatures(),
+		defaultPairs: f.serviceDefaults(),
+		f:            *f,
+		features:     f.serviceFeatures(),
 	}
 	return
 }
@@ -97,10 +98,11 @@ func (f *Factory) newStorage() (types.Storager, error) {
 	var accessGrant string
 
 	st := &Storage{
-		f:        *f,
-		features: f.storageFeatures(),
-		name:     f.Name,
-		workDir:  "/",
+		defaultPairs: f.storageDefaults(),
+		f:            *f,
+		features:     f.storageFeatures(),
+		name:         f.Name,
+		workDir:      "/",
 	}
 	if f.WorkDir != "" {
 		st.workDir = f.WorkDir

@@ -6,35 +6,35 @@
 
 La máquina permite comenzar las primeras tres fases de la auditoría con las herramientas actuales. El núcleo, las pruebas locales y las firmas de OSS se pueden ejecutar sin cuentas cloud. La mayor ampliación de cobertura vendrá de añadir servidores locales para S3 y MinIO, Azure Blob, Google Cloud Storage y FTP.
 
-| Prioridad | Software o entorno | Servicios | Acción propuesta |
-|---|---|---|---|
-| Inmediata | OSS Emulator | `oss` | Conservar la instalación existente y separar las pruebas compatibles de las que requieren un entorno más completo. |
-| Alta | MinIO Server y AWS CLI | `s3`, `minio` | Construir MinIO en Docker y preparar el bucket con AWS CLI en un contenedor efímero. |
-| Alta | Azurite y Azure CLI | `azblob` | Crear el contenedor de blobs y validar el formato del endpoint. |
-| Alta | fake-gcs-server | `gcs` | Crear un bucket local y adaptar la autenticación del cliente Go. |
-| Alta | vsftpd | `ftp` | Reproducir la modalidad de FTP pasivo que usa la integración continua. |
-| Media | Kubo | `ipfs` | Proporcionar una API RPC y un gateway locales. |
-| Media | Apache Hadoop | `hdfs` | Ejecutar NameNode y DataNode de prueba con la JVM de la imagen. |
-| Media | rclone | `webdav` | Preparar un servidor de referencia para cuando se implemente el backend. |
-| Baja | MicroCeph | `cephfs` | Usar una máquina virtual desechable para el clúster. |
-| Baja | Storj Up | `storj` | Preparar una red local de varios contenedores bajo demanda. |
+| Prioridad | Software o entorno     | Servicios         | Acción propuesta                                                                                                    |
+| --------- | ---------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Inmediata | OSS Emulator           | `oss`           | Conservar la instalación existente y separar las pruebas compatibles de las que requieren un entorno más completo. |
+| Alta      | MinIO Server y AWS CLI | `s3`, `minio` | Construir MinIO en Docker y preparar el bucket con AWS CLI en un contenedor efímero.                                |
+| Alta      | Azurite y Azure CLI    | `azblob`        | Crear el contenedor de blobs y validar el formato del endpoint.                                                      |
+| Alta      | fake-gcs-server        | `gcs`           | Crear un bucket local y adaptar la autenticación del cliente Go.                                                    |
+| Alta      | vsftpd                 | `ftp`           | Reproducir la modalidad de FTP pasivo que usa la integración continua.                                              |
+| Media     | Kubo                   | `ipfs`          | Proporcionar una API RPC y un gateway locales.                                                                       |
+| Media     | Apache Hadoop          | `hdfs`          | Ejecutar NameNode y DataNode de prueba con la JVM de la imagen.                                                      |
+| Media     | rclone                 | `webdav`        | Preparar un servidor de referencia para cuando se implemente el backend.                                             |
+| Baja      | MicroCeph              | `cephfs`        | Usar una máquina virtual desechable para el clúster.                                                               |
+| Baja      | Storj Up               | `storj`         | Preparar una red local de varios contenedores bajo demanda.                                                          |
 
 **Alcance de la verificación.** Se inspeccionaron programas, servicios, imágenes locales, puertos, dependencias Go y workflows. Se ejecutaron las pruebas de las secciones 3 y 4. Para las instalaciones propuestas se consultaron fuentes oficiales y manifiestos de imágenes. La configuración de Compose se validó sintácticamente. Queda pendiente descargar las capas, construir MinIO, arrancar los contenedores y comprobar las integraciones. No se instaló software ni se cambió la configuración del sistema durante el diagnóstico.
 
 ## 2. Inventario de la computadora
 
-| Recurso | Resultado observado |
-|---|---|
-| CPU y memoria | 32 procesadores lógicos y 62 GiB de RAM. |
-| Espacio libre | 45 GiB en `/`, 428 GiB en `/home` y unos 633 GiB en el sistema de archivos de `/var/lib/docker`. |
-| Go | 1.27.1, en `/usr/local/go/bin/go`. En sesiones no interactivas puede faltar en `PATH`. |
-| Compilación | GCC, Make y CGO habilitado. |
-| Docker | Engine 29.10.2 operativo, Compose v5.8.1 y Buildx disponibles. El usuario de la máquina pertenece al grupo `docker`. |
-| Java | OpenJDK 21 y 25. No se encontró Java 11, utilizado en el workflow de HDFS. |
-| Otros lenguajes | Node.js 24.12.0, Python 3 y Ruby 3.3.14. |
-| Alibaba Cloud | OSS Emulator 1.0.0, `ossutil` 1.7.19, Thor 1.3.2, Builder 3.3.0 y WEBrick 1.9.2. |
+| Recurso                        | Resultado observado                                                                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CPU y memoria                  | 32 procesadores lógicos y 62 GiB de RAM.                                                                                                                                             |
+| Espacio libre                  | 45 GiB en `/`, 428 GiB en `/home` y unos 633 GiB en el sistema de archivos de `/var/lib/docker`.                                                                                |
+| Go                             | 1.27.5, en `/usr/local/go/bin/go`. En sesiones no interactivas puede faltar en `PATH`.                                                                                            |
+| Compilación                   | GCC, Make y CGO habilitado.                                                                                                                                                           |
+| Docker                         | Engine 29.10.2 operativo, Compose v5.8.1 y Buildx disponibles. El usuario de la máquina pertenece al grupo `docker`.                                                               |
+| Java                           | OpenJDK 21 y 25. No se encontró Java 11, utilizado en el workflow de HDFS.                                                                                                           |
+| Otros lenguajes                | Node.js 24.12.0, Python 3 y Ruby 3.3.14.                                                                                                                                              |
+| Alibaba Cloud                  | OSS Emulator 1.0.0, `ossutil` 1.7.19, Thor 1.3.2, Builder 3.3.0 y WEBrick 1.9.2.                                                                                                    |
 | Clientes y servidores ausentes | No se encontraron AWS CLI, Azure CLI, MinIO Server, Azurite, fake-gcs-server, Kubo, Hadoop HDFS, rclone ni un servidor FTP preparado para estas pruebas. Hay clientes FTP instalados. |
-| Imágenes | No se identificaron imágenes locales preparadas para los servicios propuestos. El ejecutable `/usr/bin/mc` corresponde a Midnight Commander, no al cliente de MinIO. |
+| Imágenes                      | No se identificaron imágenes locales preparadas para los servicios propuestos. El ejecutable `/usr/bin/mc` corresponde a Midnight Commander, no al cliente de MinIO.               |
 
 Los recursos permiten levantar varios servicios simultáneamente. Conviene ejecutar los entornos más pesados, en especial Ceph y Storj, solo cuando se necesiten. El inventario es una fotografía de la máquina y puede cambiar entre sesiones.
 
@@ -60,13 +60,13 @@ ss -lnt
 
 ## 3. Pruebas disponibles sin instalaciones adicionales
 
-| Grupo comprobado con `go test -race` | Resultado |
-|---|---|
-| Módulo principal, `credential` y `endpoint` | Satisfactorio. |
-| `services/tar` | Satisfactorio. |
-| `services/memory` y su paquete de integración | Satisfactorio. |
+| Grupo comprobado con `go test -race`                    | Resultado      |
+| --------------------------------------------------------- | -------------- |
+| Módulo principal, `credential` y `endpoint`          | Satisfactorio. |
+| `services/tar`                                          | Satisfactorio. |
+| `services/memory` y su paquete de integración          | Satisfactorio. |
 | `services/fs` y su integración habilitada expresamente | Satisfactorio. |
-| `services/oss`, prueba de firma local de escritura | Satisfactorio. |
+| `services/oss`, prueba de firma local de escritura      | Satisfactorio. |
 
 Estos resultados se refieren a los casos existentes en la revisión auditada. Los casos adicionales de [AUDITORIA-API.md](AUDITORIA-API.md) muestran defectos que todavía carecen de pruebas de regresión permanentes.
 
@@ -91,17 +91,17 @@ El emulador está en `/usr/local/ossemulator/`. Existen el lanzador `run.sh`, lo
 
 Durante la comprobación se abrió un puerto efímero en `127.0.0.1`, se creó un bucket temporal con HTTP 200 y se ejecutó [la suite OSS](services/oss/tests/storage_test.go) con credenciales ficticias. La instancia se detuvo al terminar.
 
-| Prueba | Resultado observado |
-|---|---|
-| Creación del bucket, eliminación, listado, metadatos del almacenamiento y rutas | Pasaron. |
-| Lectura normal, con desplazamiento, tamaño, ambos parámetros y callback | Pasaron. |
-| Escritura normal, con tamaño, callback y casos de lector vacío | Pasaron. |
-| `Stat` | Falló con HTTP 400. El grupo `TestStorage` quedó fallido. |
-| `Append` | Falló la comprobación inicial de existencia. |
-| `CreateDir` y verificación posterior | Falló al consultar metadatos. |
-| Multipart completo | Falló en operaciones de consulta, listado o cancelación. |
-| Enlaces | Fallaron las operaciones de enlaces simbólicos. |
-| Firma HTTP de escritura | Pasó por separado en [la prueba unitaria](services/oss/sign_test.go), sin depender del emulador. |
+| Prueba                                                                            | Resultado observado                                                                              |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Creación del bucket, eliminación, listado, metadatos del almacenamiento y rutas | Pasaron.                                                                                         |
+| Lectura normal, con desplazamiento, tamaño, ambos parámetros y callback         | Pasaron.                                                                                         |
+| Escritura normal, con tamaño, callback y casos de lector vacío                  | Pasaron.                                                                                         |
+| `Stat`                                                                          | Falló con HTTP 400. El grupo `TestStorage` quedó fallido.                                    |
+| `Append`                                                                        | Falló la comprobación inicial de existencia.                                                   |
+| `CreateDir` y verificación posterior                                           | Falló al consultar metadatos.                                                                   |
+| Multipart completo                                                                | Falló en operaciones de consulta, listado o cancelación.                                       |
+| Enlaces                                                                           | Fallaron las operaciones de enlaces simbólicos.                                                 |
+| Firma HTTP de escritura                                                           | Pasó por separado en [la prueba unitaria](services/oss/sign_test.go), sin depender del emulador. |
 
 El SDK Go de OSS llama a `HEAD /bucket/objeto?objectMeta` desde `GetObjectMeta` y utiliza la misma operación en `IsObjectExist`. El emulador instalado clasifica la petición como `GET_OBJECT_META`. En `lib/emulator/server.rb`, el manejador `do_HEAD` solo acepta `HEAD_OBJECT`. El caso `GET_OBJECT_META` está en `do_GET`. La respuesta HTTP 400 se pudo correlacionar con el registro de la petición. Esto afecta a [Stat y CreateAppend](services/oss/storage.go).
 
@@ -145,16 +145,16 @@ Para repetir el diagnóstico completo, sustituir las dos últimas líneas de `go
 
 ### 5.1. Puertos y aislamiento
 
-| Servicio | Puerto TCP del host | Uso |
-|---|---:|---|
-| vsftpd | 2121 y 21000–21009 | Control y conexiones pasivas. |
-| fake-gcs-server | 4443 | API de GCS en HTTP local. |
-| Kubo | 5001 y 8081 | API RPC y gateway. |
-| HDFS | 8020, 9866 y 9870 | RPC, datos e interfaz del NameNode. |
-| OSS Emulator | 8080 | Servidor Ruby de la sección 4. |
-| WebDAV | 8082 | Servidor de rclone. |
-| MinIO | 9000 y 9002 | API S3 y consola. Se observó el puerto 9001 ocupado. |
-| Azurite | 10000 | API de blobs. |
+| Servicio        | Puerto TCP del host | Uso                                                   |
+| --------------- | ------------------: | ----------------------------------------------------- |
+| vsftpd          | 2121 y 21000–21009 | Control y conexiones pasivas.                         |
+| fake-gcs-server |                4443 | API de GCS en HTTP local.                             |
+| Kubo            |         5001 y 8081 | API RPC y gateway.                                    |
+| HDFS            |   8020, 9866 y 9870 | RPC, datos e interfaz del NameNode.                   |
+| OSS Emulator    |                8080 | Servidor Ruby de la sección 4.                       |
+| WebDAV          |                8082 | Servidor de rclone.                                   |
+| MinIO           |         9000 y 9002 | API S3 y consola. Se observó el puerto 9001 ocupado. |
+| Azurite         |               10000 | API de blobs.                                         |
 
 Los puertos del archivo de Compose se publican en la interfaz de bucle local. Los valores de autenticación son exclusivos de este laboratorio y se incluyen para poder repetir las pruebas. Los ejemplos crean y eliminan objetos. Verificar el endpoint antes de ejecutar una suite y evitar utilizar cuentas, directorios o buckets de producción.
 
@@ -577,14 +577,14 @@ Para detener esta red de manera independiente, ejecutar lo siguiente.
 
 Los 27 servicios quedan repartidos en los siguientes grupos. La disponibilidad de un servidor de referencia es independiente de la madurez del cliente Go.
 
-| Cobertura | Backends | Condición |
-|---|---|---|
-| Local comprobada | `memory`, `fs`, `tar` | Pasaron las suites locales actuales. Persisten los defectos documentados en la auditoría. |
-| Local parcial comprobada | `oss` | OSS Emulator cubre operaciones básicas. Véanse las incompatibilidades de la sección 4. |
-| Local propuesta con contenedores | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs` | Pendiente de ejecutar las integraciones. GCS requiere adaptar la autenticación. |
-| Local con red de desarrollo | `storj` | Requiere una red de nodos, un bucket y un permiso de acceso local. |
-| Pendiente de implementación | `zip`, `webdav`, `cephfs` | ZIP puede probarse con archivos de prueba creados mediante `archive/zip` de Go. WebDAV y CephFS tienen instrucciones de preparación en este informe. |
-| Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `obs`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI y US3 tienen además constructores sin implementar. |
+| Cobertura                            | Backends                                                                                                                          | Condición                                                                                                                                              |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Local comprobada                     | `memory`, `fs`, `tar`                                                                                                       | Pasaron las suites locales actuales. Persisten los defectos documentados en la auditoría.                                                              |
+| Local parcial comprobada             | `oss`                                                                                                                           | OSS Emulator cubre operaciones básicas. Véanse las incompatibilidades de la sección 4.                                                               |
+| Local propuesta con contenedores     | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs`                                                               | Pendiente de ejecutar las integraciones. GCS requiere adaptar la autenticación.                                                                        |
+| Local con red de desarrollo          | `storj`                                                                                                                         | Requiere una red de nodos, un bucket y un permiso de acceso local.                                                                                      |
+| Pendiente de implementación         | `zip`, `webdav`, `cephfs`                                                                                                   | ZIP puede probarse con archivos de prueba creados mediante `archive/zip` de Go. WebDAV y CephFS tienen instrucciones de preparación en este informe. |
+| Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `obs`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI y US3 tienen además constructores sin implementar.       |
 
 Para el último grupo, empezar con servidores de prueba de [net/http/httptest](https://pkg.go.dev/net/http/httptest), incluido en Go. Cuando el SDK lo permita, inyectar el endpoint o el transporte HTTP y reproducir respuestas válidas, errores y paginación. Una cuenta específica de pruebas sigue siendo importante para comprobar autenticación, permisos, firmas, límites y particularidades de cada proveedor. Un endpoint compatible con S3 solo ejercita el adaptador nativo del proveedor si ese adaptador utiliza realmente dicho protocolo.
 
@@ -612,11 +612,11 @@ Cuando las recetas estén comprobadas, la propuesta es trasladar el bloque de Co
 
 Anotar la fecha, el commit, el servicio, la versión o digest de la imagen, el comando ejecutado y el resultado. Separar las pruebas que pasaron, las que fallaron y las omitidas. Si hay fallos, distinguir entre un problema de arranque o conectividad, una limitación del emulador y un defecto del cliente. Evitar copiar credenciales, cabeceras de autorización o URL firmadas en el registro.
 
-| Fecha | Servicio | Verificación | Resultado o siguiente paso |
-|---|---|---|---|
-| 2026-12-18 | Núcleo, auxiliares, FS, Memory, TAR y firma OSS | Pruebas Go con detector de carreras | Satisfactorias en el alcance de la sección 3. |
-| 2026-12-18 | OSS Emulator 1.0.0 | Suite de integración con bucket temporal | Resultado parcial. Reproducir primero `HEAD ?objectMeta` y mantener separado el ciclo multipart. |
-| 2026-12-18 | Laboratorio Compose | Validación local del archivo y consulta de manifiestos | Pendientes la construcción de MinIO y las pruebas de ejecución de los contenedores. |
+| Fecha      | Servicio                                         | Verificación                                           | Resultado o siguiente paso                                                                         |
+| ---------- | ------------------------------------------------ | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 2026-12-18 | Núcleo, auxiliares, FS, Memory, TAR y firma OSS | Pruebas Go con detector de carreras                     | Satisfactorias en el alcance de la sección 3.                                                     |
+| 2026-12-18 | OSS Emulator 1.0.0                               | Suite de integración con bucket temporal               | Resultado parcial. Reproducir primero `HEAD ?objectMeta` y mantener separado el ciclo multipart. |
+| 2026-12-18 | Laboratorio Compose                              | Validación local del archivo y consulta de manifiestos | Pendientes la construcción de MinIO y las pruebas de ejecución de los contenedores.              |
 
 ### 2026-12-18 · Ejecución local tras las primeras correcciones
 
@@ -624,18 +624,18 @@ Revisión de partida `9ba44a14c0eebd4ea9e5129e0d5c4358b694f062` con los cambios 
 
 La tabla cuenta las pruebas y subpruebas individuales que Go registró con `pass` o `skip`, incluidos los grupos que contienen subpruebas. Se excluyen los paquetes sin archivos de prueba y las repeticiones de diagnóstico. Las suites de Go para Linux se ejecutaron con `-mod=readonly -count=1 -race`. El registro JSON permitió separar las omisiones de los resultados satisfactorios.
 
-| Grupo | Pasaron | Fallaron | Omitidas | Procedimiento |
-|---|---:|---:|---:|---|
-| Núcleo y auditoría | 81 | 0 | 5 | `STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...`. Las comprobaciones por módulo heredan el detector de carreras. |
-| Credential y Endpoint | 57 | 0 | 0 | Sección 3, con 9 y 48 resultados respectivamente. |
-| Memory | 49 | 0 | 0 | Sección 3, incluidas las pruebas de los adaptadores de archivos. |
-| FS | 155 | 0 | 0 | Sección 3 con `STORAGE_FS_INTEGRATION_TEST=on`. |
-| TAR | 7 | 0 | 0 | Sección 3 con archivos temporales. |
-| S3 | 4 | 0 | 0 | `go test -mod=readonly -count=1 -race .` en `services/s3`. Solo configuración, capacidades y operaciones deshabilitadas. |
-| FTP | 1 | 0 | 0 | `go test -mod=readonly -count=1 -race -run '^TestStorageFeatures$' .` en `services/ftp`, con inicio de sesión simulado en loopback. |
-| Firma OSS | 1 | 0 | 0 | Sección 3, firma de escritura calculada localmente. |
-| OSS Emulator 1.0.0 | 25 | 0 | 0 | Filtro de la sección 4.2 con `-race -json`, puerto efímero y almacenamiento temporal. |
-| **Total Linux** | **380** | **0** | **5** | El filtro de OSS selecciona expresamente el subconjunto compatible. |
+| Grupo                 |       Pasaron |    Fallaron |    Omitidas | Procedimiento                                                                                                                                       |
+| --------------------- | ------------: | ----------: | ----------: | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Núcleo y auditoría  |            81 |           0 |           5 | `STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...`. Las comprobaciones por módulo heredan el detector de carreras. |
+| Credential y Endpoint |            57 |           0 |           0 | Sección 3, con 9 y 48 resultados respectivamente.                                                                                                  |
+| Memory                |            49 |           0 |           0 | Sección 3, incluidas las pruebas de los adaptadores de archivos.                                                                                   |
+| FS                    |           155 |           0 |           0 | Sección 3 con `STORAGE_FS_INTEGRATION_TEST=on`.                                                                                                  |
+| TAR                   |             7 |           0 |           0 | Sección 3 con archivos temporales.                                                                                                                 |
+| S3                    |             4 |           0 |           0 | `go test -mod=readonly -count=1 -race .` en `services/s3`. Solo configuración, capacidades y operaciones deshabilitadas.                       |
+| FTP                   |             1 |           0 |           0 | `go test -mod=readonly -count=1 -race -run '^TestStorageFeatures$' .` en `services/ftp`, con inicio de sesión simulado en loopback.            |
+| Firma OSS             |             1 |           0 |           0 | Sección 3, firma de escritura calculada localmente.                                                                                                |
+| OSS Emulator 1.0.0    |            25 |           0 |           0 | Filtro de la sección 4.2 con `-race -json`, puerto efímero y almacenamiento temporal.                                                           |
+| **Total Linux** | **380** | **0** | **5** | El filtro de OSS selecciona expresamente el subconjunto compatible.                                                                                 |
 
 La comprobación general de `Storage` omitió Azure Files, FTP, HDFS, IPFS y Storj porque sus constructores requieren un servidor o un permiso de acceso. FTP se verificó por separado con una simulación. La prueba no cubre el canal de datos. En los cinco proveedores sin implementación se comprobó la devolución controlada de `ErrNotImplemented`. No se probaron transferencias en esos proveedores.
 
@@ -654,14 +654,14 @@ También pasaron dos pruebas de FS en JavaScript con Node.js 24.12.0, fuera del 
 
 Sobre `9ba44a14c0eebd4ea9e5129e0d5c4358b694f062` y los cambios locales de la auditoría, se usó Go 1.27.5 en Linux amd64 con `GOPROXY=off`. No se instalaron dependencias ni se usaron cuentas o servidores externos. Los 27 proveedores y `services/example` compilaron por separado con `go build -buildvcs=false -mod=readonly ./...`. Dos generaciones consecutivas produjeron los mismos 29 archivos, incluida la fábrica de referencia de `definitions/tests`. Se respetó el formato previo de OSS.
 
-| Grupo | Pasaron | Fallaron | Omitidas |
-|---|---:|---:|---:|
-| Núcleo, generador y auditoría | 117 | 0 | 5 |
-| FS con integración local, última ejecución | 156 | 0 | 0 |
-| Memory y TAR | 56 | 0 | 0 |
-| S3 local | 7 | 0 | 0 |
-| Kodo y QingStor, pruebas de tipos | 2 | 0 | 0 |
-| Firma OSS local | 1 | 0 | 0 |
+| Grupo                                                              |       Pasaron |    Fallaron |    Omitidas |
+| ------------------------------------------------------------------ | ------------: | ----------: | ----------: |
+| Núcleo, generador y auditoría                                    |           117 |           0 |           5 |
+| FS con integración local, última ejecución                      |           156 |           0 |           0 |
+| Memory y TAR                                                       |            56 |           0 |           0 |
+| S3 local                                                           |             7 |           0 |           0 |
+| Kodo y QingStor, pruebas de tipos                                  |             2 |           0 |           0 |
+| Firma OSS local                                                    |             1 |           0 |           0 |
 | **Total de pruebas y subpruebas en las ejecuciones finales** | **339** | **0** | **5** |
 
 Las 27 pruebas de `FromMap` pasaron, incluso en los módulos sin constructor operativo. Las cinco omisiones corresponden únicamente a la apertura de `Storage` en Azure Files, FTP, HDFS, IPFS y Storj, que requiere servicios o credenciales adicionales. La matriz de operaciones regenerada coincidió con el CSV anterior.
@@ -687,13 +687,13 @@ done
 
 Se trabajó sobre `bef23d6` en `maintenance/api-audit`, con Go 1.27.5 en Linux amd64 y `GOPROXY=off`. Se usó la caché de módulos existente, sin instalaciones, cuentas ni servidores externos. Compilaron por separado los 27 proveedores y el ejemplo. Se verificó por SHA-256 que dos generaciones consecutivas produjeron los mismos 29 archivos, incluida la fábrica de referencia. La matriz regenerada coincidió con `docs/README/API-MATRIX.csv`.
 
-| Grupo con detector de carreras | Pasaron | Fallaron | Omitidas |
-|---|---:|---:|---:|
-| Núcleo, generador y auditoría | 174 | 0 | 5 |
-| FS con integración local | 157 | 0 | 0 |
-| Memory y TAR | 56 | 0 | 0 |
-| S3 local | 8 | 0 | 0 |
-| OSS, Kodo y QingStor | 6 | 0 | 0 |
+| Grupo con detector de carreras          |       Pasaron |    Fallaron |    Omitidas |
+| --------------------------------------- | ------------: | ----------: | ----------: |
+| Núcleo, generador y auditoría         |           174 |           0 |           5 |
+| FS con integración local               |           157 |           0 |           0 |
+| Memory y TAR                            |            56 |           0 |           0 |
+| S3 local                                |             8 |           0 |           0 |
+| OSS, Kodo y QingStor                    |             6 |           0 |           0 |
 | **Total de pruebas y subpruebas** | **401** | **0** | **5** |
 
 Pasaron las pruebas de `FromString` y `FromMap` en los 27 proveedores. Las omisiones se limitan a la apertura de almacenamiento en Azure Files, FTP, HDFS, IPFS y Storj. Se comprobaron los dos constructores de S3 con datos ficticios, la configuración de OSS, una escritura en un directorio temporal de FS y el acceso a un archivo TAR local.
@@ -710,4 +710,32 @@ done
 (cd services/oss && go test -mod=readonly -race -count=1 -json -run '^Test(QuerySign|FactoryString)' .)
 go test -mod=readonly -run '^$' -parallel=4 -fuzz '^FuzzConnectionString$' -fuzztime=15s ./services
 go vet -mod=readonly ./services ./definitions ./definitions/tests ./internal/cmd/audit
+```
+
+### 2026-12-18 · F2.4 · Pruebas de opciones predeterminadas
+
+Se usó Go 1.27.5 en Linux amd64 con `GOPROXY=off`, sobre `2eea3c2` en `maintenance/api-audit`. No se instalaron dependencias ni se usaron cuentas o servidores externos. Compilaron los 27 proveedores y `services/example` por separado. Dos generaciones consecutivas produjeron los mismos 31 archivos según SHA-256. Se incluyeron los 28 módulos, la fábrica de referencia, los pares globales y los tipos de las operaciones.
+
+| Grupo con detector de carreras | Pasaron | Fallaron | Omitidas |
+|---|---:|---:|---:|
+| Núcleo, generador y auditoría | 203 | 0 | 5 |
+| FS con integración local | 157 | 0 | 0 |
+| Memory y TAR | 57 | 0 | 0 |
+| S3 local | 12 | 0 | 0 |
+| OSS, Kodo y QingStor | 9 | 0 | 0 |
+| **Total de pruebas y subpruebas** | **438** | **0** | **5** |
+
+Las 27 fábricas pasaron las comprobaciones de los dos grupos de opciones por pares y por mapa. Para cada constructor operativo que pudo ejecutarse se verificó también que la instancia recibiera las opciones. Solo se omitió abrir almacenamiento en Azure Files, FTP, HDFS, IPFS y Storj. CephFS, OCIOS, US3, WebDAV y ZIP siguen sin implementar el almacenamiento y se comprobó su error esperado.
+
+- En [S3](services/s3/defaults_test.go), un cliente HTTP de prueba capturó las solicitudes que el SDK había serializado y firmado. Se comprobaron el propietario esperado en dos operaciones de borrado, la clase de almacenamiento, el tipo de contenido, las cabeceras SSE-KMS y SSE-C, las firmas y la precedencia de los valores explícitos. Se probó el almacenamiento obtenido con `Service.Get` y el uso concurrente de una lista de pares con capacidad sobrante.
+- En Memory se verificaron la creación de directorios, el tamaño de lectura y los callbacks. En OSS se verificó el tipo de contenido de una solicitud firmada, en Kodo la política y el tipo de contenido de la subida, y en QingStor la entrada del SDK para PUT.
+- Las comprobaciones de solicitudes se limitaron a los casos indicados. La compilación y las pruebas de las fábricas de los demás proveedores no acreditan el comportamiento de sus servicios remotos.
+
+Se reutilizaron los comandos de prueba de F2.2 y los filtros de F2.3 para OSS, Kodo y QingStor. Se compilaron los ejemplos actualizados de opciones predeterminadas dentro del módulo S3 con los imports correspondientes. La matriz regenerada coincidió con el CSV versionado. También pasaron las siguientes verificaciones.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+go vet -mod=readonly ./services ./definitions ./definitions/tests ./internal/cmd/audit ./types ./pairs
+(cd services/s3 && go test -mod=readonly -count=1 -race -run '^Test(Default|CustomerKey|SharedOptions)' .)
+git diff --check
 ```

@@ -15,6 +15,7 @@ package types
 
 import (
 	"fmt"
+	"slices"
 )
 
 // Pair will store option for storage service.
@@ -25,4 +26,16 @@ type Pair struct {
 
 func (p Pair) String() string {
 	return fmt.Sprintf("%s: %v", p.Key, p.Value)
+}
+
+// Copy the option list and any binary values, including encryption keys.
+// Callbacks retain their original identity.
+func clonePairs(ps []Pair) []Pair {
+	out := slices.Clone(ps)
+	for i, p := range out {
+		if b, ok := p.Value.([]byte); ok {
+			out[i].Value = slices.Clone(b)
+		}
+	}
+	return out
 }

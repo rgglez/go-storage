@@ -45,7 +45,7 @@ func NewServicer(pairs ...types.Pair) (types.Servicer, error) {
 }
 
 func (f *Factory) newService() (srv *Service, err error) {
-	srv = &Service{}
+	srv = &Service{defaultPairs: f.serviceDefaults()}
 	return
 }
 

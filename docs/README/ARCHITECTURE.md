@@ -252,20 +252,47 @@ n, err := store.Read(
 
 ### 4.4 Default Pairs
 
-Services accept `DefaultServicePairs` and `DefaultStoragePairs` at initialization time to set default values for specific operations:
+Use `pairs.WithDefaultServicePairs(types.DefaultServicePairs{...})` for
+service operations and `pairs.WithDefaultStoragePairs(types.DefaultStoragePairs{...})`
+for storage operations. Provider packages expose the same helpers. A service
+retains storage defaults for the storage instances it creates. Service and
+storage operations with the same name have independent defaults.
 
 ```go
-// Apply SSE-KMS encryption to all Write calls by default
-store, _ := services.NewStoragerFromString(
-    "s3://my-bucket/data",
-    pairs.WithDefaultStoragePairs(types.DefaultStoragePairs{
-        Write: []types.Pair{
-            s3pairs.WithServerSideEncryption("aws:kms"),
-            s3pairs.WithServerSideEncryptionAwsKmsKeyId("arn:aws:kms:..."),
-        },
-    }),
-)
+func newStore(credential, bucket, keyID string) (types.Storager, error) {
+    return services.NewStorager(s3.Type,
+        pairs.WithCredential(credential),
+        pairs.WithName(bucket),
+        pairs.WithLocation("us-east-1"),
+        s3.WithDefaultStorageClass("STANDARD_IA"),
+        pairs.WithDefaultStoragePairs(types.DefaultStoragePairs{
+            Write: []types.Pair{
+                s3.WithStorageClass("STANDARD"),
+                s3.WithServerSideEncryption(s3.ServerSideEncryptionAwsKms),
+                s3.WithServerSideEncryptionAwsKmsKeyID(keyID),
+            },
+        }),
+    )
+}
 ```
+
+For each key, an operation uses the first matching pair in this order.
+
+1. Pairs passed to the operation, including explicit zero values.
+2. Defaults for that operation, such as the `Write` slice above.
+3. Factory options such as `default_storage_class` for operations that declare the pair.
+
+In the example, `Write` uses `STANDARD` unless the caller supplies a class.
+`QuerySignHTTPWrite` uses `STANDARD_IA` and has its own encryption settings.
+Each operation validates the options it receives. An option with an incorrect
+Go type returns `ErrRestrictionDissatisfied` on operations that return errors.
+Local methods without an error result retain their existing behavior.
+
+A map accepts `default_service_pairs` and `default_storage_pairs` as the
+corresponding `types` structs. Reassigning either group replaces that group.
+The factory copies the slices and binary values. Callbacks retain their identity.
+Use pairs or maps for these groups and callbacks. A connection string can set
+[scalar defaults](CONNECTION.md#special-query-parameter-prefixes).
 
 ---
 

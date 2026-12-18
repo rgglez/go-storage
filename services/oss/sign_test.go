@@ -78,3 +78,26 @@ func TestQuerySignHTTPWriteContentType(t *testing.T) {
 		t.Fatal("empty signature")
 	}
 }
+
+func TestQuerySignHTTPWriteDefaults(t *testing.T) {
+	store, err := oss.NewStorager(pairs.WithCredential("hmac:test-ak:test-sk"), pairs.WithName("test-bucket"),
+		pairs.WithEndpoint("https:oss-cn-hangzhou.aliyuncs.com"),
+		pairs.WithDefaultContentType("image/png"), oss.WithDefaultStorageClass("Standard"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		opts []types.Pair
+		want string
+	}{
+		{nil, "image/png"}, {[]types.Pair{pairs.WithContentType("text/plain")}, "text/plain"},
+	} {
+		req, err := store.QuerySignHTTPWrite("file", 5, time.Minute, tt.opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := req.Header.Get("Content-Type"); got != tt.want {
+			t.Errorf("signed Content-Type %q, want %q", got, tt.want)
+		}
+	}
+}

@@ -278,6 +278,9 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 		// FIXME: we need to check value's encoding type.
 		w.MD5 = []byte(opt.ContentMd5)
 	}
+	if opt.HasContentType {
+		w.ContentType = opt.ContentType
+	}
 	if opt.HasStorageClass {
 		w.StorageClass = opt.StorageClass
 	}

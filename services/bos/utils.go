@@ -115,7 +115,7 @@ func (f *Factory) newService() (srv *Service, err error) {
 		}
 	}()
 
-	srv = &Service{f: *f, features: f.serviceFeatures()}
+	srv = &Service{defaultPairs: f.serviceDefaults(), f: *f, features: f.serviceFeatures()}
 
 	cp, err := credential.Parse(f.Credential)
 	if err != nil {
@@ -210,11 +210,12 @@ func (f *Factory) newStorage(pairs ...types.Pair) (store *Storage, err error) {
 	}
 
 	store = &Storage{
-		f:        *f,
-		features: f.storageFeatures(),
-		client:   s.service,
-		bucket:   f.Name,
-		workDir:  "/",
+		defaultPairs: f.storageDefaults(),
+		f:            *f,
+		features:     f.storageFeatures(),
+		client:       s.service,
+		bucket:       f.Name,
+		workDir:      "/",
 	}
 
 	if f.WorkDir != "" {

@@ -56,7 +56,7 @@ func NewServicer(pairs ...typ.Pair) (typ.Servicer, error) {
 
 // newService is not usable, only for generate code
 func (f *Factory) newService() (srv *Service, err error) {
-	srv = &Service{}
+	srv = &Service{defaultPairs: f.serviceDefaults()}
 	return
 }
 
@@ -129,9 +129,10 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 		workDir = f.WorkDir
 	}
 	store = &Storage{
-		features: f.storageFeatures(),
-		client:   &onedriveClient{client},
-		workDir:  workDir,
+		defaultPairs: f.storageDefaults(),
+		features:     f.storageFeatures(),
+		client:       &onedriveClient{client},
+		workDir:      workDir,
 	}
 
 	return

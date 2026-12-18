@@ -49,8 +49,9 @@ func NewServicer(pairs ...types.Pair) (types.Servicer, error) {
 // newService is not usable, only for generate code
 func (f *Factory) newService() (srv *Service, err error) {
 	srv = &Service{
-		f:        *f,
-		features: f.serviceFeatures(),
+		defaultPairs: f.serviceDefaults(),
+		f:            *f,
+		features:     f.serviceFeatures(),
 	}
 	return
 }
