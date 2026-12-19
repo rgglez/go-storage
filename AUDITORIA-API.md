@@ -278,7 +278,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F4.1** S3. Implementar Copy, comprobar los valores predeterminados y la reanudación, y evaluar las firmas pendientes junto con F6.2.
 - [x] **F4.2** OBS. Completar y habilitar Read, probar rangos y cierre de recursos e implementar multipart.
 - [x] **F4.3** Azure Blob. Completar Copy y multipart. Coordinar Block y Page con F6.1.
-- [ ] **F4.4** GCS. Completar Copy y evaluar cómo ofrecer el ciclo multipart con la semántica de la API.
+- [x] **F4.4** GCS. Completar Copy y evaluar cómo ofrecer el ciclo multipart con la semántica de la API.
 - [ ] **F4.5** MinIO. Implementar multipart y verificar las operaciones compatibles con S3.
 - [ ] **F4.6** COS. Completar Copy y Append.
 - [x] **F4.7** FTP. Adaptar la firma de `createDir`, habilitarla y verificar las características de la instancia.
@@ -624,3 +624,24 @@ Véanse los [resultados y límites de F4.2](ENTORNO-PRUEBAS.md#2026-12-18--f42--
 **Block y Page siguen en F6.1.** El blob temporal usa internamente el ciclo de bloques, pero las operaciones públicas `CreateBlock`, `WriteBlock`, `CombineBlock`, `ListBlock`, `CreatePage` y `WritePage` siguen deshabilitadas. La [ficha de Azure Blob](docs/README/services/azblob.md) corrige además los ejemplos de clase de acceso y cifrado, que citaban funciones inexistentes.
 
 Véanse los [resultados y límites de F4.3](ENTORNO-PRUEBAS.md#2026-12-18--f43--azure-blob). La etapa siguiente es F4.4 para GCS.
+
+### 2026-12-18 · F4.4 · GCS
+
+**Completada** en `maintenance/api-audit` sobre `6c03304`. La [matriz](docs/README/API-MATRIX.csv) registra cinco operaciones habilitadas en [los metadatos de GCS](services/gcs/internal/cmd/meta.go) y en el adaptador regenerado: `Copy`, `CreateMultipart`, `WriteMultipart`, `ListMultipart` y `CompleteMultipart`.
+
+- [Copy](services/gcs/storage.go) usa `CopierFrom(...).Run`. El SDK v1.29.0 repite la llamada `rewrite` hasta que el servicio informa que terminó, por lo que la operación es síncrona. La cancelación del contexto detiene la copia antes de escribir el destino. No se admiten pares en la copia.
+- **Evaluación del ciclo multipart.** El SDK fijado no ofrece la API multipart XML de GCS. La operación más cercana es Compose, que concatena hasta 32 objetos del mismo bucket en una sola petición. Se adoptó el diseño de F4.3: [cada sesión](services/gcs/multipart.go) tiene un objeto marcador en `.go-storage-multipart-v1/<clave en base64url>.<UUID>` y cada parte es un objeto debajo de él, con un índice de cinco dígitos. `CompleteMultipart` compone las partes en el destino y fija la generación de cada fuente. Si hay más de 32 partes, construye un árbol de objetos intermedios. El destino solo cambia con la última petición. Después elimina las partes, los intermedios y, al final, el marcador.
+- `Part.ETag` contiene la generación del objeto de la parte. Antes de componer, se comparan las partes recibidas con un listado actual. Así se rechazan, con `ErrRestrictionDissatisfied`, las partes duplicadas, las ajenas a la carga y las reemplazadas después de escribirlas. El rechazo no depende de que el servidor respete la generación de las fuentes. Los metadatos informan 10 000 partes de cero bytes a 5 TiB.
+- `Create`, `Stat` y `Delete` aceptan `WithMultipartID`. Repetir una cancelación se considera éxito. `ListModePart` enumera las sesiones pendientes y los listados normales ocultan el prefijo temporal.
+- **Defectos corregidos durante la tarea.**
+  - Cada página del listado creaba un iterador nuevo del SDK. Un directorio con más de 200 objetos devolvía siempre los mismos 200. El estado de página conserva ahora el iterador.
+  - `Write` enviaba el texto base64 de `WithContentMd5` como si fueran los bytes del resumen, por lo que GCS real rechazaba toda escritura con MD5. Ahora se decodifica y se valida.
+  - Una fuente más corta que `size` publicaba un objeto truncado. Ahora la escritura se cancela antes de cerrar el `Writer`.
+  - Las rutas absolutas duplicaban el directorio de trabajo, y el listado de directorio con ruta vacía añadía una barra al prefijo. Se corrigieron como en S3, OBS y Azure Blob.
+- El generador, a través de `templateutils`, termina con `not handled type` si un archivo del paquete declara un parámetro de tipo función. La auditoría, por su parte, solo reconoce implementaciones en `storage.go`. Por eso las operaciones multipart están en `storage.go` y las rutinas auxiliares no reciben funciones.
+
+**Límites conocidos.** La credencial necesita permisos para crear, listar y borrar en la raíz del bucket, aunque se configure un directorio de trabajo. Las sesiones abandonadas permanecen hasta su cancelación. La ficha propone una regla de ciclo de vida para el prefijo. Las partes usan la clase predeterminada del bucket y el objeto compuesto conserva esa clase. En Nearline, Coldline y Archive, borrar las partes puede generar cargos por eliminación anticipada. Con eliminación temporal o control de versiones, las partes borradas pueden seguir facturándose. El objeto compuesto tiene CRC32C, pero no MD5. Multipart y `Copy` no admiten claves de cifrado del cliente. Una clave multipart admite hasta 714 bytes en UTF-8.
+
+**Pendiente.** Los listados siguen sin `WithContinuationToken`, y el token devuelto es vacío según el contrato de F2.5. La [ficha de GCS](docs/README/services/gcs.md) corrige además el ejemplo de cifrado, que citaba funciones inexistentes.
+
+Véanse los [resultados y límites de F4.4](ENTORNO-PRUEBAS.md#2026-12-18--f44--gcs). La etapa siguiente es F4.5 para MinIO.

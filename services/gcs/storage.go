@@ -14,15 +14,16 @@
 package gcs
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"sort"
+	"strconv"
 	"strings"
 
 	gs "cloud.google.com/go/storage"
-	"google.golang.org/api/iterator"
+	"github.com/google/uuid"
 
 	ps "github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
@@ -30,8 +31,17 @@ import (
 	"github.com/rgglez/go-storage/v5/types"
 )
 
+func (s *Storage) copy(ctx context.Context, src, dst string, opt pairStorageCopy) error {
+	// Run repeats the rewrite call until the service reports completion.
+	_, err := s.bucket.Object(s.getAbsPath(dst)).CopierFrom(s.bucket.Object(s.getAbsPath(src))).Run(ctx)
+	return err
+}
+
 func (s *Storage) create(path string, opt pairStorageCreate) (o *types.Object) {
 	rp := s.getAbsPath(path)
+	if opt.HasMultipartID {
+		return s.multipartObject(path, rp, opt.MultipartID)
+	}
 	if opt.HasObjectMode && opt.ObjectMode.IsDir() {
 		if !s.features.VirtualDir {
 			return
@@ -77,6 +87,13 @@ func (s *Storage) createDir(ctx context.Context, path string, opt pairStorageCre
 
 func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete) (err error) {
 	rp := s.getAbsPath(path)
+	if opt.HasMultipartID {
+		stage, err := stagingKey(rp, opt.MultipartID)
+		if err != nil {
+			return err
+		}
+		return s.removeStage(ctx, stage)
+	}
 	if opt.HasObjectMode && opt.ObjectMode.IsDir() {
 		if !s.features.VirtualDir {
 			err = services.PairUnsupportedError{Pair: ps.WithObjectMode(opt.ObjectMode)}
@@ -103,19 +120,18 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 		opt.ListMode = types.ListModePrefix
 	}
 
-	if opt.ListMode.IsDir() {
-		if !strings.HasSuffix(path, "/") {
-			path += "/"
-		}
-	}
-
 	input := &objectPageStatus{
 		prefix: s.getAbsPath(path),
 	}
 
 	var nextFn types.NextObjectFunc
 	switch {
+	case opt.ListMode.IsPart():
+		nextFn = s.nextUploadPage
 	case opt.ListMode.IsDir():
+		if input.prefix != "" && !strings.HasSuffix(input.prefix, "/") {
+			input.prefix += "/"
+		}
 		input.delimiter = "/"
 		nextFn = s.nextObjectPageByDir
 	case opt.ListMode.IsPrefix():
@@ -130,35 +146,32 @@ func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 	meta = types.NewStorageMeta()
 	meta.Name = s.name
 	meta.WorkDir = s.workDir
+	meta.SetMultipartNumberMaximum(maxParts)
+	meta.SetMultipartSizeMaximum(maxPartSize)
+	meta.SetMultipartSizeMinimum(0)
 	return
 }
 
 func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPage) error {
 	input := page.Status.(*objectPageStatus)
-	it := s.bucket.Objects(ctx, &gs.Query{
-		Prefix:    input.prefix,
-		Delimiter: input.delimiter,
-	})
-	remaining := 200
-	for remaining > 0 {
-		object, err := it.Next()
-		if err == iterator.Done {
-			return types.IterateDone
-		}
-		if err != nil {
-			return err
-		}
+	objects, done, err := s.nextPage(ctx, &gs.Query{Prefix: input.prefix, Delimiter: input.delimiter}, input)
+	if err != nil {
+		return err
+	}
+	for _, object := range objects {
 		// Prefix is set only for ObjectAttrs which represent synthetic "directory
 		// entries" when iterating over buckets using Query.Delimiter. See
 		// ObjectIterator.Next. When set, no other fields in ObjectAttrs will be
 		// populated.
+		if strings.HasPrefix(object.Prefix+object.Name, stagingPrefix) {
+			continue
+		}
 		if object.Prefix != "" {
 			o := s.newObject(true)
 			o.ID = object.Prefix
 			o.Path = s.getRelPath(object.Prefix)
 			o.Mode |= types.ModeDir
 			page.Data = append(page.Data, o)
-			remaining -= 1
 			continue
 		}
 		o, err := s.formatFileObject(object)
@@ -166,33 +179,27 @@ func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPag
 			return err
 		}
 		page.Data = append(page.Data, o)
-		remaining -= 1
 	}
-	return nil
+	return pageEnd(done)
 }
 
 func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
 	input := page.Status.(*objectPageStatus)
-	it := s.bucket.Objects(ctx, &gs.Query{
-		Prefix: input.prefix,
-	})
-	remaining := 200
-	for remaining > 0 {
-		object, err := it.Next()
-		if err == iterator.Done {
-			return types.IterateDone
-		}
-		if err != nil {
-			return err
+	objects, done, err := s.nextPage(ctx, &gs.Query{Prefix: input.prefix}, input)
+	if err != nil {
+		return err
+	}
+	for _, object := range objects {
+		if strings.HasPrefix(object.Name, stagingPrefix) {
+			continue
 		}
 		o, err := s.formatFileObject(object)
 		if err != nil {
 			return err
 		}
 		page.Data = append(page.Data, o)
-		remaining -= 1
 	}
-	return nil
+	return pageEnd(done)
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {
@@ -228,6 +235,16 @@ func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairSt
 
 func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o *types.Object, err error) {
 	rp := s.getAbsPath(path)
+	if opt.HasMultipartID {
+		stage, err := stagingKey(rp, opt.MultipartID)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = s.bucket.Object(stage).Attrs(ctx); err != nil {
+			return nil, err
+		}
+		return s.multipartObject(path, rp, opt.MultipartID), nil
+	}
 	if opt.HasObjectMode && opt.ObjectMode.IsDir() {
 		if !s.features.VirtualDir {
 			err = services.PairUnsupportedError{Pair: ps.WithObjectMode(opt.ObjectMode)}
@@ -253,31 +270,23 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int64, opt pairStorageWrite) (n int64, err error) {
 	// According to GSP-751, we should allow the user to pass in a nil io.Reader.
 	// ref: https://github.com/rgglez/go-storage/blob/master/docs/rfcs/751-write-empty-file-behavior.md
-	if r == nil && size == 0 {
-		r = bytes.NewReader([]byte{})
-	} else if r == nil && size != 0 {
-		return 0, fmt.Errorf("reader is nil but size is not 0")
-	} else {
-		r = io.LimitReader(r, size)
+	var md5 []byte
+	if opt.HasContentMd5 {
+		if md5, err = decodeMD5(opt.ContentMd5); err != nil {
+			return 0, err
+		}
 	}
-
-	rp := s.getAbsPath(path)
-	object := s.bucket.Object(rp)
+	object := s.bucket.Object(s.getAbsPath(path))
 	if opt.HasEncryptionKey {
 		object = object.Key(opt.EncryptionKey)
 	}
-	w := object.NewWriter(ctx)
-	defer func() {
-		cerr := w.Close()
-		if cerr != nil {
-			err = cerr
-		}
-	}()
-	w.Size = size
-	if opt.HasContentMd5 {
-		// FIXME: we need to check value's encoding type.
-		w.MD5 = []byte(opt.ContentMd5)
+	if opt.HasIoCallback && r != nil {
+		r = iowrap.CallbackReader(r, opt.IoCallback)
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	w := object.NewWriter(ctx)
+	w.MD5 = md5
 	if opt.HasContentType {
 		w.ContentType = opt.ContentType
 	}
@@ -287,8 +296,153 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 	if opt.HasKmsKeyName {
 		w.KMSKeyName = opt.KmsKeyName
 	}
-	if opt.HasIoCallback {
+	if _, err = writeObject(w, cancel, r, size); err != nil {
+		return 0, err
+	}
+	return size, nil
+}
+
+func (s *Storage) createMultipart(ctx context.Context, path string, opt pairStorageCreateMultipart) (*types.Object, error) {
+	id := uuid.NewString()
+	key := s.getAbsPath(path)
+	stage, err := stagingKey(key, id)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	w := s.bucket.Object(stage).If(gs.Conditions{DoesNotExist: true}).NewWriter(ctx)
+	w.ContentType = defaultContentType
+	if opt.HasContentType {
+		w.ContentType = opt.ContentType
+	}
+	if _, err = writeObject(w, cancel, nil, 0); err != nil {
+		return nil, err
+	}
+	return s.multipartObject(path, key, id), nil
+}
+
+func (s *Storage) writeMultipart(ctx context.Context, o *types.Object, r io.Reader, size int64, index int, opt pairStorageWriteMultipart) (int64, *types.Part, error) {
+	stage, err := s.upload(o)
+	if err != nil {
+		return 0, nil, err
+	}
+	if index < 0 || index >= maxParts || size < 0 || size > maxPartSize || (r == nil && size != 0) {
+		return 0, nil, services.ErrRestrictionDissatisfied
+	}
+	var md5 []byte
+	if opt.HasContentMd5 {
+		if md5, err = decodeMD5(opt.ContentMd5); err != nil {
+			return 0, nil, err
+		}
+	}
+	// ponytail: an abort racing this check can leave an orphan part without a
+	// marker. Delete with the upload ID removes it; nothing lists it.
+	if _, err = s.bucket.Object(stage).Attrs(ctx); err != nil {
+		return 0, nil, err
+	}
+	if opt.HasIoCallback && r != nil {
 		r = iowrap.CallbackReader(r, opt.IoCallback)
 	}
-	return io.Copy(w, r)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	w := s.bucket.Object(partKey(stage, index)).NewWriter(ctx)
+	w.ContentType = defaultContentType
+	w.MD5 = md5
+	attrs, err := writeObject(w, cancel, r, size)
+	if err != nil {
+		return 0, nil, err
+	}
+	// The generation pins the exact upload of this index for CompleteMultipart.
+	return size, &types.Part{Index: index, Size: size, ETag: strconv.FormatInt(attrs.Generation, 10)}, nil
+}
+
+func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairStorageListMultipart) (*types.PartIterator, error) {
+	stage, err := s.upload(o)
+	if err != nil {
+		return nil, err
+	}
+	return types.NewPartIterator(ctx, func(ctx context.Context, page *types.PartPage) error {
+		parts, err := s.parts(ctx, stage)
+		if err != nil {
+			return formatError(err)
+		}
+		page.Data = parts
+		return types.IterateDone
+	}, nil), nil
+}
+
+func (s *Storage) completeMultipart(ctx context.Context, o *types.Object, parts []*types.Part, opt pairStorageCompleteMultipart) error {
+	stage, err := s.upload(o)
+	if err != nil {
+		return err
+	}
+	if len(parts) == 0 || len(parts) > maxParts {
+		return services.ErrRestrictionDissatisfied
+	}
+	ordered := append([]*types.Part(nil), parts...)
+	gens := make(map[*types.Part]int64, len(parts))
+	for _, p := range ordered {
+		if p == nil || p.Index < 0 || p.Index >= maxParts {
+			return services.ErrRestrictionDissatisfied
+		}
+		gen, err := strconv.ParseInt(p.ETag, 10, 64)
+		if err != nil || gen <= 0 {
+			return services.ErrRestrictionDissatisfied
+		}
+		gens[p] = gen
+	}
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Index < ordered[j].Index })
+	srcs := make([]*gs.ObjectHandle, len(ordered))
+	for i, p := range ordered {
+		if i > 0 && p.Index == ordered[i-1].Index {
+			return services.ErrRestrictionDissatisfied
+		}
+		srcs[i] = s.bucket.Object(partKey(stage, p.Index)).Generation(gens[p])
+	}
+	marker, err := s.bucket.Object(stage).Attrs(ctx)
+	if err != nil {
+		return err
+	}
+	// Reject parts from another upload or replaced since they were written.
+	// The generation on each source also makes GCS refuse later replacements.
+	current, err := s.parts(ctx, stage)
+	if err != nil {
+		return err
+	}
+	etags := make(map[int]string, len(current))
+	for _, p := range current {
+		etags[p.Index] = p.ETag
+	}
+	for _, p := range ordered {
+		if etags[p.Index] != p.ETag {
+			return services.ErrRestrictionDissatisfied
+		}
+	}
+	// Compose a tree of intermediate objects until one request suffices.
+	for round := 0; len(srcs) > composeLimit; round++ {
+		var next []*gs.ObjectHandle
+		for i := 0; i < len(srcs); i += composeLimit {
+			dst := s.bucket.Object(fmt.Sprintf("%s/c%d-%05d", stage, round, i/composeLimit))
+			attrs, err := dst.ComposerFrom(srcs[i:min(i+composeLimit, len(srcs))]...).Run(ctx)
+			if err != nil {
+				return err
+			}
+			next = append(next, dst.Generation(attrs.Generation))
+		}
+		srcs = next
+	}
+	c := s.bucket.Object(o.ID).ComposerFrom(srcs...)
+	c.ContentType = marker.ContentType
+	attrs, err := c.Run(ctx)
+	if err != nil {
+		return err
+	}
+	o.Mode.Del(types.ModePart)
+	o.Mode.Add(types.ModeRead)
+	o.SetEtag(attrs.Etag)
+	if err := s.removeStage(ctx, stage); err != nil {
+		return fmt.Errorf("object published but temporary upload cleanup failed: %w", err)
+	}
+	return nil
 }

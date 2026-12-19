@@ -127,10 +127,100 @@ Customer-supplied encryption key (CSEK):
 
 ```go
 n, err := sto.Write("path", r, size,
-    gcs.WithServerSideEncryptionCustomerAlgorithm("AES256"),
-    gcs.WithServerSideEncryptionCustomerKey([]byte{...32 bytes...}),
+    gcs.WithEncryptionKey([]byte{...32 bytes...}),
 )
 ```
+
+`Read` also accepts `WithEncryptionKey`. Use `gcs.WithKmsKeyName(...)` in `Write`
+for a Cloud KMS key. `Copy` and the multipart operations accept neither pair.
+
+## Writing objects
+
+`Write` sends exactly `size` bytes. If the reader ends early, the adapter cancels
+the upload and returns an error, so no truncated object is published.
+`ps.WithContentMd5` takes the base64 MD5 digest, as in the other services.
+Google Cloud Storage rejects the upload if the content does not match.
+
+## Server-side copy
+
+`sto.Copy("reports/source.txt", "archive/copy.txt")` copies an object inside the
+same bucket with the rewrite API. The SDK repeats the request until the copy is
+complete. Relative keys use the configured work directory. A leading slash
+selects a key from the bucket root. The destination can already exist. The service
+copies the content type and metadata. Cancelling the context stops the copy
+before the destination is written. Sources encrypted with a customer-supplied key
+are not supported.
+
+## Multipart uploads
+
+The pinned SDK has no multipart upload sessions. The adapter builds them from
+temporary objects and the compose API. Start with `sto.CreateMultipart(path)`.
+Pass `ps.WithContentType(...)` there, because the published object keeps that
+type. The type defaults to `application/octet-stream`. Use `sto.WriteMultipart`
+with a zero-based index and keep the returned parts for `sto.CompleteMultipart`.
+Each part accepts `ps.WithContentMd5(...)` and `ps.WithIoCallback(...)`. Writing
+the same index again replaces that part. The parts can be passed in any order.
+`Part.ETag` holds the generation of the part object. It is not a content hash.
+
+Each upload uses objects at the bucket root:
+
+- `.go-storage-multipart-v1/<base64url(key)>.<upload ID>` marks the upload.
+- `.../<upload ID>/00000` to `.../<upload ID>/09999` hold the parts.
+
+`CompleteMultipart` compares every part with the current listing. It rejects
+duplicate indices, parts from another upload and parts replaced after they were
+written. It then composes the parts into the destination with their generations
+pinned. Compose accepts 32 sources per request, so more parts need intermediate
+objects. The destination changes only with the last request. Finally, the adapter
+deletes the temporary objects. Aborting an upload keeps the published object with
+the same key.
+
+To recover an upload, pass `ps.WithMultipartID(id)` to `sto.Stat(path, ...)`
+and call `sto.ListMultipart(obj)`. To discover pending uploads, use
+`sto.List(prefix, ps.WithListMode(types.ListModePart))`. To abort, call
+`sto.Delete(path, ps.WithMultipartID(id))`. Repeating the abort succeeds.
+Omitting the upload ID targets the published object.
+
+Take the following into account:
+
+- The credential needs to create, list and delete objects at the bucket root,
+  even when a work directory is configured. Regular listings hide the temporary
+  prefix. Other tools see it.
+- Abandoned uploads stay until someone aborts them. A lifecycle rule on the
+  `.go-storage-multipart-v1/` prefix can delete old sessions.
+- Parts take the bucket's default storage class. Compose requires one class for
+  all sources, and the published object keeps it. In Nearline, Coldline and Archive
+  buckets, deleting the parts can incur early deletion fees. With soft delete or
+  Object Versioning, the deleted parts can stay billable.
+- Composite objects have a CRC32C checksum but no MD5 hash.
+- If the object is published but the cleanup fails, `CompleteMultipart` returns an
+  error and the object is already in `ModeRead`. Abort the upload ID to remove the
+  temporary objects.
+- Customer-supplied encryption keys are not supported, because compose sources
+  cannot use them.
+- The temporary names grow with the key. Keys of up to 714 bytes in UTF-8,
+  including the work directory, fit in the 1,024-byte object name limit.
+
+## Limits
+
+| Operation | Limit |
+|-----------|-------|
+| Multipart part (`WriteMultipart`) | 0 bytes to 5 TiB |
+| Max multipart parts | 10 000 |
+| Multipart key length | 714 bytes in UTF-8 |
+
+`sto.Metadata()` reports these multipart limits.
+
+## Testing
+
+The [integration tests](../../../services/gcs/tests/) ran against fake-gcs-server 1.52.3.
+That emulator does not verify MD5 hashes or the generation of compose sources. It
+also returns no page token when it truncates a listing, and it keeps the previous
+content type when a compose replaces an object. The
+[package tests](../../../services/gcs/transfer_test.go) check the MD5 value sent and
+the listing pages against a local HTTP server. Authentication, storage classes,
+lifecycle rules and compose behaviour still require verification against a test
+project.
 
 ## References
 

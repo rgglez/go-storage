@@ -13,11 +13,50 @@
 // limitations under the License.
 package gcs
 
+import (
+	"context"
+	"errors"
+
+	gs "cloud.google.com/go/storage"
+	"google.golang.org/api/iterator"
+
+	"github.com/rgglez/go-storage/v5/types"
+)
+
 type objectPageStatus struct {
 	delimiter string
 	prefix    string
+	// The SDK iterator fetches further pages itself. It stays bound to the
+	// context of the List call.
+	it *gs.ObjectIterator
 }
 
 func (i *objectPageStatus) ContinuationToken() string {
 	return ""
+}
+
+// nextPage returns up to 200 entries. The iterator is kept between calls, so
+// each call continues after the previous one. done reports the last entry.
+func (s *Storage) nextPage(ctx context.Context, q *gs.Query, input *objectPageStatus) (attrs []*gs.ObjectAttrs, done bool, err error) {
+	if input.it == nil {
+		input.it = s.bucket.Objects(ctx, q)
+	}
+	for len(attrs) < 200 {
+		v, err := input.it.Next()
+		if errors.Is(err, iterator.Done) {
+			return attrs, true, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		attrs = append(attrs, v)
+	}
+	return attrs, false, nil
+}
+
+func pageEnd(done bool) error {
+	if done {
+		return types.IterateDone
+	}
+	return nil
 }

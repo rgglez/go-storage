@@ -920,7 +920,7 @@ Las [pruebas de integración](services/azblob/tests/transfer_test.go) añaden la
 
 Al terminar se consultó el contenedor con Azure CLI y quedaron cero blobs bajo `.go-storage-multipart-v1/`.
 
-Azurite ejercitó las solicitudes reales del adaptador. Queda pendiente comprobar con una cuenta de Azure la aceptación de bloques vacíos, las claves de cifrado del cliente, las clases de acceso, las reglas de ciclo de vida y el tiempo de las copias de blobs grandes.
+Azurite ejercitó las solicitudes reales del adaptador. Queda pendiente comprobar con una cuenta de Azure la aceptación de bloques vacíos, las claves de cifrado del cliente, las clases de acceso, las reglas de ciclo de vida y el tiempo de las copias de blobs grandes. Esas comprobaciones se solicitan en la [guía de contribución](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
 
 ```bash
 export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
@@ -931,4 +931,49 @@ diff -u docs/README/API-MATRIX.csv /tmp/go-storage-matrix.csv
 STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
 almacen_lab run --rm azcli storage blob list --container-name gostorage-test \
   --prefix .go-storage-multipart-v1/ --connection-string "$conexion" --query "length(@)" -o tsv
+```
+
+### 2026-12-18 · F4.4 · GCS
+
+El contenedor `gcs` del proyecto `gostorage-lab` seguía con el comando anterior, sin `-backend memory` ni `-public-host`. No se modificó. Como en la [integración de GCS](#2026-12-18--integración-de-gcs-con-fake-gcs-server), se levantó un contenedor temporal de fake-gcs-server 1.52.3 en el puerto 14443, con la configuración de la sección 5.2, y se creó el bucket `gostorage-test`. Para repetir la ejecución, usar `STORAGE_EMULATOR_HOST=http://127.0.0.1:14443` con las demás variables de la sección 6.3.
+
+```bash
+docker run --rm -d --name gostorage-f44-gcs -p 127.0.0.1:14443:4443 \
+  fsouza/fake-gcs-server:1.52.3 -scheme http -backend memory \
+  -external-url http://127.0.0.1:14443 -public-host 127.0.0.1:14443
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"gostorage-test"}' \
+  'http://127.0.0.1:14443/storage/v1/b?project=gostorage-lab'
+```
+
+Antes de los cambios pasaban 28 pruebas y subpruebas de integración y 2 del paquete. Con Go 1.27.5 y el detector de carreras pasaron después 36 de integración y 7 del paquete, sin omisiones. Las pruebas del paquete se repitieron tres veces. En la raíz pasaron 218, con las cinco omisiones de la sonda de constructores. La regeneración produjo código idéntico y `go vet` terminó sin errores. Al terminar no quedaban objetos bajo `.go-storage-multipart-v1/`.
+
+Las [pruebas de integración](services/gcs/tests/transfer_test.go) añaden las suites compartidas `Copier` y `Multiparter` y estos casos:
+
+- Copia con caracteres especiales, origen ausente y conservación del tipo de contenido.
+- Escritura con una fuente más corta que el tamaño declarado, que no publica el objeto.
+- Listados por prefijo y por directorio de 201 objetos sin repeticiones.
+- Dos cargas sobre la misma clave. Se rechazan una parte ajena y una parte reemplazada. Se cancela dos veces una carga y se conserva la versión publicada. La otra se recupera con un cliente nuevo y se confirma con las partes en orden inverso.
+- Setenta partes escritas en orden inverso, que requieren composiciones intermedias.
+- Una carga de una sola parte vacía con el tipo predeterminado.
+
+Las [pruebas del paquete](services/gcs/transfer_test.go) usan un servidor HTTP local. Comprueban el valor de `md5Hash` enviado, que una fuente corta o un MD5 inválido no generan solicitudes, la validación de índices, tamaños y partes, los nombres temporales y un listado de dos páginas con token. Se verificó que la prueba de paginación falla si cada página vuelve a crear el iterador.
+
+Durante la ejecución se comprobaron por HTTP cuatro limitaciones de fake-gcs-server 1.52.3:
+
+- Acepta un `md5Hash` que no coincide con el contenido.
+- Ignora `generation` e `ifGenerationMatch` de las fuentes de Compose.
+- Con `maxResults` recorta la respuesta sin devolver `nextPageToken`.
+- Al componer sobre un objeto existente conserva su tipo de contenido anterior.
+
+Las pruebas de integración evitan depender de esos comportamientos. Queda pendiente comprobar con un proyecto de Google Cloud la autenticación, el rechazo de MD5, la generación fijada en Compose, las clases de almacenamiento, las reglas de ciclo de vida y los cargos de las partes temporales. Esas comprobaciones se solicitan en la [guía de contribución](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+(cd services/gcs && go generate -mod=readonly ./... && gofmt -w generated.go && go vet -mod=readonly ./...)
+(cd services/gcs && go test -mod=readonly -race -count=3 .)
+go run -mod=readonly ./internal/cmd/audit > /tmp/go-storage-matrix.csv
+diff -u docs/README/API-MATRIX.csv /tmp/go-storage-matrix.csv
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+curl -s 'http://127.0.0.1:14443/storage/v1/b/gostorage-test/o?prefix=.go-storage-multipart-v1/'
+docker stop gostorage-f44-gcs
 ```

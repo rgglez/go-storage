@@ -283,8 +283,10 @@ func (s *Service) formatError(op string, err error, name string) error {
 
 // getAbsPath will calculate object storage's abs path
 func (s *Storage) getAbsPath(path string) string {
-	prefix := strings.TrimPrefix(s.workDir, "/")
-	return prefix + path
+	if strings.HasPrefix(path, "/") {
+		return strings.TrimPrefix(path, "/")
+	}
+	return strings.TrimPrefix(s.workDir, "/") + path
 }
 
 // getRelPath will get object storage's rel path.

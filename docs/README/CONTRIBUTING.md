@@ -17,6 +17,8 @@ Use a disposable bucket, share or folder with synthetic data. The suites create,
 | Service and module | What to verify |
 |---|---|
 | Huawei Cloud OBS (`obs`) | Run `TestStorage`, `TestMultiparter` and `TestMultipartRoundTrip` against a regional endpoint. Check range reads across parts, aborting an upload without deleting an existing object, and the provider's responses to a disallowed storage class or a small non-final part. MinIO covered the basic workflow. |
+| Azure Blob Storage (`azblob`) | Run `TestCopier`, `TestMultiparter`, `TestIndependentUploads` and `TestEmptyPart` against a storage account. Report whether Azure accepts empty blocks. Copy a blob large enough to return a pending status. Check copies from a private source with SAS credentials, access tiers on `Copy` and `CompleteMultipart`, and customer-provided keys with encryption scopes. Confirm that a lifecycle rule on `.go-storage-multipart-v1/` removes abandoned uploads. Azurite 3.35.0 covered the basic workflow. |
+| Google Cloud Storage (`gcs`) | Unset `STORAGE_EMULATOR_HOST` and run the `tests/` suite against a bucket with OAuth credentials. Check that a mismatched `WithContentMd5` is rejected and that compose refuses a part replaced after it was listed. Check that a compose replacing an object sets the new content type and that listings of more than 200 objects follow page tokens. Report storage class, early deletion and soft delete behavior for the temporary parts. fake-gcs-server 1.52.3 does not verify MD5 hashes or compose generations and does not paginate. |
 | Alibaba Cloud OSS (`oss`) | Check metadata lookup with `HEAD ?objectMeta`, symbolic links, append offsets, multipart completion and repeated abort. The local emulator does not cover the full workflow. |
 | Azure Files (`azfile`) | Use a file share to check directory creation, nested listings, range reads and deletion. Azurite covers Blob storage separately. |
 | Baidu Cloud BOS (`bos`) | Verify regional endpoint authentication, zero-byte writes, range reads and metadata after overwriting an object. |
@@ -28,7 +30,7 @@ Use a disposable bucket, share or folder with synthetic data. The suites create,
 | Microsoft OneDrive (`onedrive`) | Check empty files, single-byte reads, resuming a listing and cancellation during a multi-chunk upload. |
 | UPYUN USS (`uss`) | Use the [USS adapter](services/uss.md) to check range reads, upload length, MD5 validation and pagination. Please contribute a small opt-in integration test or a sanitized reproduction. The current package tests use simulated responses. |
 
-For services already covered by emulators, reports are most useful for differences in provider behavior. Examples include Amazon S3 (`s3`) regional signing and KMS permissions, Google Cloud Storage (`gcs`) OAuth and access policies, and Azure Blob Storage (`azblob`) private source copies and encryption scopes. Use only resources you already control.
+For services already covered by emulators, reports are most useful for differences in provider behavior. Examples include Amazon S3 (`s3`) regional signing and KMS permissions. Use only resources you already control.
 
 Oracle Cloud Infrastructure Object Storage (`ocios`) and UCloud US3 (`us3`) are still [stubs](API-MATRIX.csv). Until the adapters are ready, contributors can help with sanitized request and response fixtures for bucket listing, object metadata, range reads and multipart completion or abort. There is no live suite to run for these two modules yet.
 

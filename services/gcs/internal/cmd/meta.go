@@ -49,24 +49,33 @@ var Metadata = def.Metadata{
 			VirtualDir:       true,
 			WriteEmptyObject: true,
 
-			Create:    true,
-			CreateDir: true,
-			Delete:    true,
-			List:      true,
-			Metadata:  true,
-			Read:      true,
-			Stat:      true,
-			Write:     true,
+			Copy:              true,
+			CreateMultipart:   true,
+			WriteMultipart:    true,
+			ListMultipart:     true,
+			CompleteMultipart: true,
+			Create:            true,
+			CreateDir:         true,
+			Delete:            true,
+			List:              true,
+			Metadata:          true,
+			Read:              true,
+			Stat:              true,
+			Write:             true,
 		},
 
 		Create: []def.Pair{
 			def.PairObjectMode,
+			def.PairMultipartID,
 		},
 		CreateDir: []def.Pair{
 			pairStorageClass,
 		},
+		CreateMultipart: []def.Pair{def.PairContentType},
+		WriteMultipart:  []def.Pair{def.PairIoCallback, def.PairContentMD5},
 		Delete: []def.Pair{
 			def.PairObjectMode,
+			def.PairMultipartID,
 		},
 		List: []def.Pair{
 			def.PairListMode,
@@ -87,6 +96,7 @@ var Metadata = def.Metadata{
 		},
 		Stat: []def.Pair{
 			def.PairObjectMode,
+			def.PairMultipartID,
 		},
 	},
 }

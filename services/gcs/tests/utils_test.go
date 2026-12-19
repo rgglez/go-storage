@@ -25,12 +25,16 @@ import (
 )
 
 func setupTest(t *testing.T) types.Storager {
-	t.Log("Setup test for gcs")
+	return setupAt(t, "/"+uuid.New().String()+"/")
+}
+
+func setupAt(t *testing.T, dir string) types.Storager {
+	t.Helper()
 
 	store, err := gcs.NewStorager(
 		ps.WithCredential(os.Getenv("STORAGE_GCS_CREDENTIAL")),
 		ps.WithName(os.Getenv("STORAGE_GCS_NAME")),
-		ps.WithWorkDir("/"+uuid.New().String()+"/"),
+		ps.WithWorkDir(dir),
 		gcs.WithProjectID(os.Getenv("STORAGE_GCS_PROJECT_ID")),
 		ps.WithEnableVirtualDir(),
 	)

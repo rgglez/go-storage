@@ -293,20 +293,20 @@ gcs,Service,Get,Servicer Yes,true,delegate,body,,ok,true
 gcs,Service,List,Servicer Yes,true,delegate,body,,ok,true
 gcs,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 gcs,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
-gcs,Storage,CompleteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
-gcs,Storage,Copy,Copier Yes,false,ErrNotImplemented,absent,,ok,false
+gcs,Storage,CompleteMultipart,Multiparter Yes,true,delegate,body,,ok,true
+gcs,Storage,Copy,Copier Yes,true,delegate,body,,ok,true
 gcs,Storage,Create,Storager Yes,true,delegate,body,VirtualDir,ok,true
 gcs,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ok,false
 gcs,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
 gcs,Storage,CreateDir,,true,delegate,body,VirtualDir,ok,true
 gcs,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
-gcs,Storage,CreateMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+gcs,Storage,CreateMultipart,Multiparter Yes,true,delegate,body,,ok,true
 gcs,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
 gcs,Storage,Delete,Storager Yes,true,delegate,body,VirtualDir,ok,true
 gcs,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
 gcs,Storage,List,Storager Yes,true,delegate,body,,ok,true
 gcs,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
-gcs,Storage,ListMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+gcs,Storage,ListMultipart,Multiparter Yes,true,delegate,body,,ok,true
 gcs,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
 gcs,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
 gcs,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -321,7 +321,7 @@ gcs,Storage,Stat,Storager Yes,true,delegate,body,VirtualDir,ok,true
 gcs,Storage,Write,Storager Yes,true,delegate,body,,ok,true
 gcs,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 gcs,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
-gcs,Storage,WriteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+gcs,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 gcs,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 gdrive,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 gdrive,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,

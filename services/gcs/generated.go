@@ -239,14 +239,19 @@ func (f *Factory) serviceFeatures() (s types.ServiceFeatures) {
 	return
 }
 func (f *Factory) storageFeatures() (s types.StorageFeatures) {
+	s.CompleteMultipart = true
+	s.Copy = true
 	s.Create = true
 	s.CreateDir = true
+	s.CreateMultipart = true
 	s.Delete = true
 	s.List = true
+	s.ListMultipart = true
 	s.Metadata = true
 	s.Read = true
 	s.Stat = true
 	s.Write = true
+	s.WriteMultipart = true
 	s.WriteEmptyObject = true
 	if f.EnableVirtualDir {
 		s.VirtualDir = true
@@ -266,6 +271,9 @@ func (f *Factory) storageDefaults() (d types.DefaultStoragePairs) {
 	if f.DefaultStorageClass != "" {
 		d.CreateDir = append(d.CreateDir[:len(d.CreateDir):len(d.CreateDir)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
 	}
+	if f.DefaultContentType != "" {
+		d.CreateMultipart = append(d.CreateMultipart[:len(d.CreateMultipart):len(d.CreateMultipart)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
+	}
 	if f.defaultIoCallback != nil {
 		d.Read = append(d.Read[:len(d.Read):len(d.Read)], *f.defaultIoCallback)
 	}
@@ -277,6 +285,9 @@ func (f *Factory) storageDefaults() (d types.DefaultStoragePairs) {
 	}
 	if f.DefaultStorageClass != "" {
 		d.Write = append(d.Write[:len(d.Write):len(d.Write)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
+	}
+	if f.defaultIoCallback != nil {
+		d.WriteMultipart = append(d.WriteMultipart[:len(d.WriteMultipart):len(d.WriteMultipart)], *f.defaultIoCallback)
 	}
 	return
 }
@@ -512,12 +523,22 @@ func (s *Storage) parsePairStorageCompleteMultipart(opts []types.Pair) (pairStor
 	return result, nil
 }
 func (s *Storage) CompleteMultipart(o *types.Object, parts []*types.Part, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("complete_multipart")
-	return
+	ctx := context.Background()
+	return s.CompleteMultipartWithContext(ctx, o, parts, pairs...)
 }
 func (s *Storage) CompleteMultipartWithContext(ctx context.Context, o *types.Object, parts []*types.Part, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("complete_multipart")
-	return
+	defer func() {
+		err =
+			s.formatError("complete_multipart", err)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CompleteMultipart...)
+	var opt pairStorageCompleteMultipart
+
+	opt, err = s.parsePairStorageCompleteMultipart(pairs)
+	if err != nil {
+		return
+	}
+	return s.completeMultipart(ctx, o, parts, opt)
 }
 
 type pairStorageCopy struct {
@@ -537,18 +558,30 @@ func (s *Storage) parsePairStorageCopy(opts []types.Pair) (pairStorageCopy, erro
 	return result, nil
 }
 func (s *Storage) Copy(src string, dst string, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("copy")
-	return
+	ctx := context.Background()
+	return s.CopyWithContext(ctx, src, dst, pairs...)
 }
 func (s *Storage) CopyWithContext(ctx context.Context, src string, dst string, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("copy")
-	return
+	defer func() {
+		err =
+			s.formatError("copy", err, src, dst)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Copy...)
+	var opt pairStorageCopy
+
+	opt, err = s.parsePairStorageCopy(pairs)
+	if err != nil {
+		return
+	}
+	return s.copy(ctx, strings.ReplaceAll(src, "\\", "/"), strings.ReplaceAll(dst, "\\", "/"), opt)
 }
 
 type pairStorageCreate struct {
-	pairs         []types.Pair
-	HasObjectMode bool
-	ObjectMode    types.ObjectMode
+	pairs          []types.Pair
+	HasMultipartID bool
+	MultipartID    string
+	HasObjectMode  bool
+	ObjectMode     types.ObjectMode
 }
 
 func (s *Storage) parsePairStorageCreate(opts []types.Pair) (pairStorageCreate, error) {
@@ -557,6 +590,14 @@ func (s *Storage) parsePairStorageCreate(opts []types.Pair) (pairStorageCreate, 
 
 	for _, v := range opts {
 		switch v.Key {
+		case "multipart_id":
+			if result.HasMultipartID {
+				continue
+			}
+			result.MultipartID, result.HasMultipartID = v.Value.(string)
+			if !result.HasMultipartID {
+				return pairStorageCreate{}, services.ErrRestrictionDissatisfied
+			}
 		case "object_mode":
 			if result.HasObjectMode {
 				continue
@@ -701,7 +742,9 @@ func (s *Storage) CreateLinkWithContext(ctx context.Context, path string, target
 }
 
 type pairStorageCreateMultipart struct {
-	pairs []types.Pair
+	pairs          []types.Pair
+	HasContentType bool
+	ContentType    string
 }
 
 func (s *Storage) parsePairStorageCreateMultipart(opts []types.Pair) (pairStorageCreateMultipart, error) {
@@ -710,6 +753,14 @@ func (s *Storage) parsePairStorageCreateMultipart(opts []types.Pair) (pairStorag
 
 	for _, v := range opts {
 		switch v.Key {
+		case "content_type":
+			if result.HasContentType {
+				continue
+			}
+			result.ContentType, result.HasContentType = v.Value.(string)
+			if !result.HasContentType {
+				return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageCreateMultipart{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -717,12 +768,22 @@ func (s *Storage) parsePairStorageCreateMultipart(opts []types.Pair) (pairStorag
 	return result, nil
 }
 func (s *Storage) CreateMultipart(path string, pairs ...types.Pair) (o *types.Object, err error) {
-	err = types.NewOperationNotImplementedError("create_multipart")
-	return
+	ctx := context.Background()
+	return s.CreateMultipartWithContext(ctx, path, pairs...)
 }
 func (s *Storage) CreateMultipartWithContext(ctx context.Context, path string, pairs ...types.Pair) (o *types.Object, err error) {
-	err = types.NewOperationNotImplementedError("create_multipart")
-	return
+	defer func() {
+		err =
+			s.formatError("create_multipart", err, path)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CreateMultipart...)
+	var opt pairStorageCreateMultipart
+
+	opt, err = s.parsePairStorageCreateMultipart(pairs)
+	if err != nil {
+		return
+	}
+	return s.createMultipart(ctx, strings.ReplaceAll(path, "\\", "/"), opt)
 }
 
 type pairStorageCreatePage struct {
@@ -751,9 +812,11 @@ func (s *Storage) CreatePageWithContext(ctx context.Context, path string, pairs 
 }
 
 type pairStorageDelete struct {
-	pairs         []types.Pair
-	HasObjectMode bool
-	ObjectMode    types.ObjectMode
+	pairs          []types.Pair
+	HasMultipartID bool
+	MultipartID    string
+	HasObjectMode  bool
+	ObjectMode     types.ObjectMode
 }
 
 func (s *Storage) parsePairStorageDelete(opts []types.Pair) (pairStorageDelete, error) {
@@ -762,6 +825,14 @@ func (s *Storage) parsePairStorageDelete(opts []types.Pair) (pairStorageDelete, 
 
 	for _, v := range opts {
 		switch v.Key {
+		case "multipart_id":
+			if result.HasMultipartID {
+				continue
+			}
+			result.MultipartID, result.HasMultipartID = v.Value.(string)
+			if !result.HasMultipartID {
+				return pairStorageDelete{}, services.ErrRestrictionDissatisfied
+			}
 		case "object_mode":
 			if result.HasObjectMode {
 				continue
@@ -907,12 +978,22 @@ func (s *Storage) parsePairStorageListMultipart(opts []types.Pair) (pairStorageL
 	return result, nil
 }
 func (s *Storage) ListMultipart(o *types.Object, pairs ...types.Pair) (pi *types.PartIterator, err error) {
-	err = types.NewOperationNotImplementedError("list_multipart")
-	return
+	ctx := context.Background()
+	return s.ListMultipartWithContext(ctx, o, pairs...)
 }
 func (s *Storage) ListMultipartWithContext(ctx context.Context, o *types.Object, pairs ...types.Pair) (pi *types.PartIterator, err error) {
-	err = types.NewOperationNotImplementedError("list_multipart")
-	return
+	defer func() {
+		err =
+			s.formatError("list_multipart", err)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.ListMultipart...)
+	var opt pairStorageListMultipart
+
+	opt, err = s.parsePairStorageListMultipart(pairs)
+	if err != nil {
+		return
+	}
+	return s.listMultipart(ctx, o, opt)
 }
 
 type pairStorageMetadata struct {
@@ -1216,9 +1297,11 @@ func (s *Storage) ReadWithContext(ctx context.Context, path string, w io.Writer,
 }
 
 type pairStorageStat struct {
-	pairs         []types.Pair
-	HasObjectMode bool
-	ObjectMode    types.ObjectMode
+	pairs          []types.Pair
+	HasMultipartID bool
+	MultipartID    string
+	HasObjectMode  bool
+	ObjectMode     types.ObjectMode
 }
 
 func (s *Storage) parsePairStorageStat(opts []types.Pair) (pairStorageStat, error) {
@@ -1227,6 +1310,14 @@ func (s *Storage) parsePairStorageStat(opts []types.Pair) (pairStorageStat, erro
 
 	for _, v := range opts {
 		switch v.Key {
+		case "multipart_id":
+			if result.HasMultipartID {
+				continue
+			}
+			result.MultipartID, result.HasMultipartID = v.Value.(string)
+			if !result.HasMultipartID {
+				return pairStorageStat{}, services.ErrRestrictionDissatisfied
+			}
 		case "object_mode":
 			if result.HasObjectMode {
 				continue
@@ -1406,7 +1497,11 @@ func (s *Storage) WriteBlockWithContext(ctx context.Context, o *types.Object, r 
 }
 
 type pairStorageWriteMultipart struct {
-	pairs []types.Pair
+	pairs         []types.Pair
+	HasContentMd5 bool
+	ContentMd5    string
+	HasIoCallback bool
+	IoCallback    func([]byte)
 }
 
 func (s *Storage) parsePairStorageWriteMultipart(opts []types.Pair) (pairStorageWriteMultipart, error) {
@@ -1415,6 +1510,22 @@ func (s *Storage) parsePairStorageWriteMultipart(opts []types.Pair) (pairStorage
 
 	for _, v := range opts {
 		switch v.Key {
+		case "content_md5":
+			if result.HasContentMd5 {
+				continue
+			}
+			result.ContentMd5, result.HasContentMd5 = v.Value.(string)
+			if !result.HasContentMd5 {
+				return pairStorageWriteMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "io_callback":
+			if result.HasIoCallback {
+				continue
+			}
+			result.IoCallback, result.HasIoCallback = v.Value.(func([]byte))
+			if !result.HasIoCallback || result.IoCallback == nil {
+				return pairStorageWriteMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageWriteMultipart{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1422,12 +1533,22 @@ func (s *Storage) parsePairStorageWriteMultipart(opts []types.Pair) (pairStorage
 	return result, nil
 }
 func (s *Storage) WriteMultipart(o *types.Object, r io.Reader, size int64, index int, pairs ...types.Pair) (n int64, part *types.Part, err error) {
-	err = types.NewOperationNotImplementedError("write_multipart")
-	return
+	ctx := context.Background()
+	return s.WriteMultipartWithContext(ctx, o, r, size, index, pairs...)
 }
 func (s *Storage) WriteMultipartWithContext(ctx context.Context, o *types.Object, r io.Reader, size int64, index int, pairs ...types.Pair) (n int64, part *types.Part, err error) {
-	err = types.NewOperationNotImplementedError("write_multipart")
-	return
+	defer func() {
+		err =
+			s.formatError("write_multipart", err)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.WriteMultipart...)
+	var opt pairStorageWriteMultipart
+
+	opt, err = s.parsePairStorageWriteMultipart(pairs)
+	if err != nil {
+		return
+	}
+	return s.writeMultipart(ctx, o, r, size, index, opt)
 }
 
 type pairStorageWritePage struct {
