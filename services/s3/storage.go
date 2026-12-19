@@ -120,7 +120,7 @@ func (s *Storage) createDir(ctx context.Context, path string, opt pairStorageCre
 	if v := aws.ToString(output.SSECustomerKeyMD5); v != "" {
 		sm.ServerSideEncryptionCustomerKeyMd5 = v
 	}
-	sm.ServerSideEncryptionBucketKeyEnabled = *output.BucketKeyEnabled
+	sm.ServerSideEncryptionBucketKeyEnabled = aws.ToBool(output.BucketKeyEnabled)
 	o.SetSystemMetadata(sm)
 
 	return o, nil
@@ -176,7 +176,7 @@ func (s *Storage) createLink(ctx context.Context, path string, target string, op
 	if v := aws.ToString(output.SSECustomerKeyMD5); v != "" {
 		sm.ServerSideEncryptionCustomerKeyMd5 = v
 	}
-	sm.ServerSideEncryptionBucketKeyEnabled = *output.BucketKeyEnabled
+	sm.ServerSideEncryptionBucketKeyEnabled = aws.ToBool(output.BucketKeyEnabled)
 
 	o.SetSystemMetadata(sm)
 
@@ -215,7 +215,7 @@ func (s *Storage) createMultipart(ctx context.Context, path string, opt pairStor
 	if v := aws.ToString(output.SSECustomerKeyMD5); v != "" {
 		sm.ServerSideEncryptionCustomerKeyMd5 = v
 	}
-	sm.ServerSideEncryptionBucketKeyEnabled = *output.BucketKeyEnabled
+	sm.ServerSideEncryptionBucketKeyEnabled = aws.ToBool(output.BucketKeyEnabled)
 
 	o.SetSystemMetadata(sm)
 	return o, nil
@@ -683,7 +683,9 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 			o.Mode |= types.ModeRead
 		}
 	}
-	o.SetContentLength(*output.ContentLength)
+	if output.ContentLength != nil {
+		o.SetContentLength(*output.ContentLength)
+	}
 	o.SetLastModified(aws.ToTime(output.LastModified))
 	if output.ContentType != nil {
 		o.SetContentType(*output.ContentType)
@@ -695,9 +697,7 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 	var sm ObjectSystemMetadata
 	//output.StorageClass's type is s3types.StorageClass, which is equivalent to string
 	sm.StorageClass = string(output.StorageClass)
-	if output.ServerSideEncryption != "" {
-		sm.ServerSideEncryption = "output.ServerSideEncryption"
-	}
+	sm.ServerSideEncryption = string(output.ServerSideEncryption)
 	if v := aws.ToString(output.SSEKMSKeyId); v != "" {
 		sm.ServerSideEncryptionAwsKmsKeyID = v
 	}
@@ -707,7 +707,7 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 	if v := aws.ToString(output.SSECustomerKeyMD5); v != "" {
 		sm.ServerSideEncryptionCustomerKeyMd5 = v
 	}
-	sm.ServerSideEncryptionBucketKeyEnabled = *output.BucketKeyEnabled
+	sm.ServerSideEncryptionBucketKeyEnabled = aws.ToBool(output.BucketKeyEnabled)
 
 	o.SetSystemMetadata(sm)
 

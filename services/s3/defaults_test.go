@@ -18,11 +18,12 @@ import (
 
 type captureClient struct {
 	request *http.Request
+	header  http.Header
 }
 
 func (c *captureClient) Do(req *http.Request) (*http.Response, error) {
 	c.request = req
-	return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: http.NoBody, Request: req}, nil
+	return &http.Response{StatusCode: http.StatusOK, Header: c.header.Clone(), Body: http.NoBody, Request: req}, nil
 }
 
 // Capture requests after SDK serialization and signing, without a network.
@@ -184,5 +185,43 @@ func TestSharedOptionsDuringSigning(t *testing.T) {
 	wg.Wait()
 	if opts[1] != pairs.WithName("sentinel") {
 		t.Error("appending defaults overwrote caller options")
+	}
+}
+
+func TestOptionalEncryptionMetadata(t *testing.T) {
+	isolateAWSConfig(t)
+	store, err := NewStorager(pairs.WithCredential("hmac:test:fake"), pairs.WithName("test-bucket"),
+		pairs.WithLocation("us-east-1"), pairs.WithEnableVirtualDir(), pairs.WithEnableVirtualLink())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := store.(*Storage)
+	c := &captureClient{header: make(http.Header)}
+	s.service = captureRequests(s.service, c)
+	operations := map[string]func() (*types.Object, error){
+		"dir":       func() (*types.Object, error) { return s.CreateDir("dir") },
+		"link":      func() (*types.Object, error) { return s.CreateLink("link", "target") },
+		"multipart": func() (*types.Object, error) { return s.CreateMultipart("key") },
+		"stat":      func() (*types.Object, error) { return s.Stat("key") },
+	}
+	for name, op := range operations {
+		t.Run(name, func(t *testing.T) {
+			c.header = make(http.Header)
+			c.header.Set("Content-Length", "0")
+			for _, enabled := range []bool{false, true} {
+				if enabled {
+					c.header.Set("X-Amz-Server-Side-Encryption-Bucket-Key-Enabled", "true")
+					c.header.Set("X-Amz-Server-Side-Encryption", "aws:kms")
+				}
+				o, err := op()
+				if err != nil {
+					t.Fatal(err)
+				}
+				m := GetObjectSystemMetadata(o)
+				if m.ServerSideEncryptionBucketKeyEnabled != enabled || m.ServerSideEncryption != c.header.Get("X-Amz-Server-Side-Encryption") {
+					t.Errorf("wrong encryption metadata %+v", m)
+				}
+			}
+		})
 	}
 }
