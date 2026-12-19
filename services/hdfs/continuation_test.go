@@ -8,6 +8,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/colinmarc/hdfs/v2"
+
 	"github.com/rgglez/go-storage/v5/types"
 )
 
@@ -40,7 +42,7 @@ func TestResumeHDFS(t *testing.T) {
 			}
 			reader.entries = append(reader.entries, info)
 		}
-		status := &listDirInput{dir: reader, ObjectPathCursor: types.ObjectPathCursor{After: token}}
+		status := &listDirInput{rp: "/root/sub", prefix: "sub/", dir: reader, ObjectPathCursor: types.ObjectPathCursor{After: token}}
 		return types.NewObjectIterator(context.Background(), s.listDirNext, status), reader
 	}
 	first, _ := list("", io.EOF)
@@ -50,7 +52,7 @@ func TestResumeHDFS(t *testing.T) {
 	it, d := list(first.ContinuationToken(), io.EOF)
 	for _, want := range []string{"b", "c"} {
 		o, err := it.Next()
-		if err != nil || o.Path != want || it.ContinuationToken() != want {
+		if err != nil || o.Path != "sub/"+want || o.ID != "/root/sub/"+want || it.ContinuationToken() != o.Path {
 			t.Fatalf("expected %q: %v", want, err)
 		}
 	}
@@ -61,8 +63,35 @@ func TestResumeHDFS(t *testing.T) {
 	if _, err := bad.Next(); !errors.Is(err, types.ErrInvalidContinuationToken) || !d.closed {
 		t.Fatalf("missing token: %v", err)
 	}
-	failed, d := list("b", io.ErrUnexpectedEOF)
+	failed, d := list("sub/b", io.ErrUnexpectedEOF)
 	if _, err := failed.Next(); !errors.Is(err, io.ErrUnexpectedEOF) || !d.closed {
 		t.Fatalf("read failure: %v", err)
+	}
+}
+
+type closeFunc func() error
+
+func (fn closeFunc) Close() error { return fn() }
+
+func TestCloseWriter(t *testing.T) {
+	calls := 0
+	retry := closeFunc(func() error {
+		calls++
+		if calls == 1 {
+			return &os.PathError{Op: "create", Path: "/file", Err: hdfs.ErrReplicating}
+		}
+		return nil
+	})
+	if err := closeWriter(context.Background(), retry); err != nil || calls != 2 {
+		t.Fatalf("retry: %d calls, %v", calls, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	calls = 0
+	if err := closeWriter(ctx, retry); !errors.Is(err, context.Canceled) || calls != 1 {
+		t.Fatalf("cancellation: %d calls, %v", calls, err)
+	}
+	if err := closeWriter(ctx, closeFunc(func() error { return io.ErrClosedPipe })); err != io.ErrClosedPipe {
+		t.Fatalf("permanent error: %v", err)
 	}
 }

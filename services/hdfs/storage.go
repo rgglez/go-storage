@@ -20,6 +20,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
+
+	"github.com/colinmarc/hdfs/v2"
 
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
@@ -76,6 +79,7 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 	if !opt.HasListMode || opt.ListMode.IsDir() {
 		input := &listDirInput{
 			rp:               s.getAbsPath(path),
+			prefix:           path,
 			ObjectPathCursor: types.ObjectPathCursor{After: opt.ContinuationToken},
 		}
 		return types.NewObjectIterator(ctx, s.listDirNext, input), nil
@@ -208,7 +212,7 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 	}
 
 	defer func() {
-		closeErr := f.Close()
+		closeErr := closeWriter(ctx, f)
 		if err == nil {
 			err = closeErr
 		}
@@ -219,4 +223,20 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 	}
 
 	return io.CopyN(f, r, size)
+}
+
+// Close can return ErrReplicating after all data has been sent but before
+// the NameNode acknowledges completion. Retry only the close, never the write.
+func closeWriter(ctx context.Context, f io.Closer) error {
+	for delay := 10 * time.Millisecond; ; delay *= 2 {
+		err := f.Close()
+		if !errors.Is(err, hdfs.ErrReplicating) || delay > time.Second {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+	}
 }

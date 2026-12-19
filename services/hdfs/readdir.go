@@ -18,6 +18,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
 
 	"github.com/rgglez/go-storage/v5/types"
 )
@@ -25,8 +26,8 @@ import (
 const defaultListObjectLimit = 100
 
 type listDirInput struct {
-	rp  string
-	dir interface {
+	rp, prefix string
+	dir        interface {
 		Readdir(int) ([]os.FileInfo, error)
 		Close() error
 	}
@@ -57,8 +58,8 @@ func (s *Storage) listDirNext(ctx context.Context, page *types.ObjectPage) (err 
 
 	for _, f := range fileList {
 		o := s.newObject(true)
-		o.ID = input.rp
-		o.Path = f.Name()
+		o.ID = path.Join(input.rp, f.Name())
+		o.Path = path.Join(input.prefix, f.Name())
 
 		if f.Mode().IsDir() {
 			o.Mode |= types.ModeDir

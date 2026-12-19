@@ -807,3 +807,7 @@ Se probó por separado la misma imagen 1.52.3 con `-backend memory` y `-public-h
 ### 2026-12-18 · Metadatos opcionales de S3 con MinIO
 
 La prueba local `TestOptionalEncryptionMetadata` reprodujo el fallo de la línea base sin servidor. Se corrigió la lectura del indicador opcional de clave de bucket en las cuatro operaciones afectadas. `Stat` conserva el valor de cifrado devuelto por el servidor y tolera respuestas sin longitud. Se comprobaron respuestas con y sin cabeceras de cifrado en el módulo y se repitió la sección 6.1 contra el mismo MinIO. **Pasaron las 32 pruebas y subpruebas de S3** con detector de carreras. La integración con MinIO no acredita el funcionamiento de KMS en AWS.
+
+### 2026-12-18 · Listados y cierre de escrituras en HDFS
+
+Se repitió la sección 6.6 contra Hadoop 3.4.1. **Pasaron las 29 pruebas y subpruebas de HDFS en tres ejecuciones consecutivas** con `-race`. El listado y el token de reanudación conservan el subdirectorio solicitado. El identificador incluye también el nombre de la entrada. El cliente reintenta el cierre únicamente cuando el SDK devuelve `hdfs.ErrReplicating`. La espera acumulada está limitada a 1,27 segundos y admite cancelación. Las pruebas del módulo simulan el error transitorio, la cancelación y un fallo permanente.
