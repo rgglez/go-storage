@@ -9,7 +9,7 @@ La máquina permite comenzar las primeras tres fases de la auditoría con las he
 | Prioridad | Software o entorno     | Servicios         | Acción propuesta                                                                                                    |
 | --------- | ---------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Inmediata | OSS Emulator           | `oss`           | Conservar la instalación existente y separar las pruebas compatibles de las que requieren un entorno más completo. |
-| Alta      | MinIO Server y AWS CLI | `s3`, `minio` | Construir MinIO en Docker y preparar el bucket con AWS CLI en un contenedor efímero.                                |
+| Alta      | MinIO Server y AWS CLI | `s3`, `minio`, `obs` | Construir MinIO en Docker y preparar el bucket con AWS CLI en un contenedor efímero.                                |
 | Alta      | Azurite y Azure CLI    | `azblob`        | Crear el contenedor de blobs y validar el formato del endpoint.                                                      |
 | Alta      | fake-gcs-server        | `gcs`           | Crear un bucket local y adaptar la autenticación del cliente Go.                                                    |
 | Alta      | vsftpd                 | `ftp`           | Reproducir la modalidad de FTP pasivo que usa la integración continua.                                              |
@@ -313,7 +313,7 @@ almacen_lab run --rm aws --endpoint-url http://minio:9000 \
 
 Si el bucket ya existe, omitir `s3 mb` y comprobarlo con `head-bucket`. La consola web está en `http://127.0.0.1:9002`. El contenedor de AWS CLI recibe únicamente las credenciales locales definidas en Compose.
 
-**Integración con ambos módulos.** Ejecutar desde la raíz. S3 activa el direccionamiento por ruta en [setupTest](services/s3/tests/utils_test.go). Se usa la región local `us-east-1` para mantener la configuración alineada con el cliente AWS del laboratorio.
+**Integración con S3 y MinIO.** Ejecutar desde la raíz. S3 activa el direccionamiento por ruta en [setupTest](services/s3/tests/utils_test.go). Se usa la región local `us-east-1` para mantener la configuración alineada con el cliente AWS del laboratorio.
 
 ```bash
 (
@@ -330,6 +330,18 @@ Si el bucket ya existe, omitir `s3 mb` y comprobarlo con `head-bucket`. La conso
   export STORAGE_MINIO_ENDPOINT=http:127.0.0.1:9000
   export STORAGE_MINIO_CREDENTIAL=hmac:gostoragelab:local-minio-pruebas
   go test -count=1 -race -v ./tests
+)
+```
+
+**Pruebas de compatibilidad de OBS.** El SDK de Huawei instalado permite ejecutar las suites de almacenamiento y multipart contra el mismo bucket local. Este bloque utiliza exclusivamente credenciales del laboratorio. La [bitácora de F4.2](#2026-12-18--f42--obs) describe el alcance de la prueba.
+
+```bash
+(
+  cd "$GO_STORAGE_ROOT/services/obs" || exit 1
+  export STORAGE_OBS_INTEGRATION_TEST=on STORAGE_OBS_NAME=gostorage-test
+  export STORAGE_OBS_ENDPOINT=http:127.0.0.1:9000
+  export STORAGE_OBS_CREDENTIAL=hmac:gostoragelab:local-minio-pruebas
+  GOPROXY=off go test -mod=readonly -race -count=1 -timeout=150s -json ./...
 )
 ```
 
@@ -580,11 +592,11 @@ Los 27 servicios quedan repartidos en los siguientes grupos. La disponibilidad d
 | Cobertura                            | Backends                                                                                                                          | Condición                                                                                                                                              |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Local comprobada                     | `memory`, `fs`, `tar`                                                                                                       | Pasaron las suites locales actuales. Persisten los defectos documentados en la auditoría.                                                              |
-| Local parcial comprobada             | `oss`                                                                                                                           | OSS Emulator cubre operaciones básicas. Véanse las incompatibilidades de la sección 4.                                                               |
+| Local parcial comprobada             | `oss`, `obs`                                                                                                                           | OSS Emulator cubre operaciones básicas de OSS. MinIO permite probar el SDK de OBS según la sección 6.1.                                                               |
 | Local probada con contenedores       | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs`                                                               | Véanse las ejecuciones por módulo y los ajustes necesarios de GCS en la bitácora.                                                                        |
 | Local con red de desarrollo          | `storj`                                                                                                                         | Requiere una red de nodos, un bucket y un permiso de acceso local.                                                                                      |
 | Pendiente de implementación         | `zip`, `webdav`, `cephfs`                                                                                                   | ZIP puede probarse con archivos de prueba creados mediante `archive/zip` de Go. WebDAV y CephFS tienen instrucciones de preparación en este informe. |
-| Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `obs`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI y US3 tienen además constructores sin implementar.       |
+| Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI y US3 tienen además constructores sin implementar.       |
 
 Para el último grupo, empezar con servidores de prueba de [net/http/httptest](https://pkg.go.dev/net/http/httptest), incluido en Go. Cuando el SDK lo permita, inyectar el endpoint o el transporte HTTP y reproducir respuestas válidas, errores y paginación. Una cuenta específica de pruebas sigue siendo importante para comprobar autenticación, permisos, firmas, límites y particularidades de cada proveedor. Un endpoint compatible con S3 solo ejercita el adaptador nativo del proveedor si ese adaptador utiliza realmente dicho protocolo.
 
@@ -868,3 +880,22 @@ STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
 MinIO verificó la copia y la reanudación por prefijo y directorio sobre 201 objetos temporales con páginas de hasta 200. También aceptó una subida de parte firmada y devolvió el mismo ETag al listar las partes. La reanudación entre páginas multipart se probó mediante respuestas XML simuladas. Las opciones de región, cifrado y clase se verificaron en solicitudes generadas por el SDK, sin contactar con AWS.
 
 En una sonda temporal independiente del adaptador se ejecutó un `DELETE` de objeto firmado con `PresignDeleteObject`, caducidad de 60 segundos y cabeceras firmadas `host` y `x-amz-content-sha256`. MinIO respondió con HTTP 204 y la consulta posterior confirmó la ausencia del objeto. La cancelación firmada de una carga sigue pendiente de F6.2.
+
+### 2026-12-18 · F4.2 · OBS
+
+Se usaron el SDK de Huawei v3.23.9 y MinIO en el laboratorio de la sección 6.1. No se instalaron dependencias ni se modificó Compose. Con Go 1.27.5 y el detector de carreras pasaron 19 pruebas y subpruebas locales y 28 de integración. Se omitió únicamente `TestStorage/TestList/TestListEmptyDir` porque el adaptador no declara `CreateDir`. En la raíz pasaron 218 pruebas y subpruebas con las cinco omisiones habituales de la sonda de constructores.
+
+Las [pruebas de lectura](services/obs/read_test.go) utilizan un transporte HTTP simulado para comprobar rangos, errores de escritura y cierre, cancelación y llamadas de seguimiento. Las [pruebas multipart](services/obs/multipart_test.go) cubren la paginación, los límites, las respuestas incompletas y el estado de la sesión cuando falla la confirmación. Se ejecutaron tres veces, sin red. La regeneración produjo código idéntico y `go vet` terminó sin errores.
+
+La primera integración detectó HTTP 400 al duplicar el prefijo en rutas absolutas y HTTP 411 al enviar objetos vacíos. Tras corregirlos pasaron las suites compartidas. La [prueba de dos partes](services/obs/tests/multipart_test.go) recuperó la carga por ID, confirmó partes presentadas en orden inverso y leyó cinco bytes a ambos lados de la unión. También comprobó que cancelar dos veces una segunda carga conserva la versión publicada.
+
+MinIO ejercitó las solicitudes reales del adaptador Go de OBS. Queda pendiente comprobar con Huawei Cloud la autenticación del proveedor, las políticas de acceso, las clases de almacenamiento y los límites efectivos de las partes.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+(cd services/obs && go generate -mod=readonly ./... && gofmt -w generated.go && go vet -mod=readonly ./...)
+(cd services/obs && go test -mod=readonly -race -count=3 .)
+go run -mod=readonly ./internal/cmd/audit > /tmp/go-storage-matrix.csv
+diff -u docs/README/API-MATRIX.csv /tmp/go-storage-matrix.csv
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+```

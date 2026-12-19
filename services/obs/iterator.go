@@ -14,10 +14,11 @@
 package obs
 
 type objectPageStatus struct {
-	prefix    string
-	maxKeys   int
-	delimiter string
-	marker    string
+	prefix         string
+	maxKeys        int
+	delimiter      string
+	marker         string
+	uploadIDMarker string
 }
 
 func (i *objectPageStatus) ContinuationToken() string {
@@ -29,3 +30,10 @@ type storagePageStatus struct{}
 func (i *storagePageStatus) ContinuationToken() string {
 	return ""
 }
+
+type partPageStatus struct {
+	key, uploadID string
+	marker        int
+}
+
+func (i *partPageStatus) ContinuationToken() string { return "" }

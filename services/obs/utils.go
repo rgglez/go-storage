@@ -14,7 +14,9 @@
 package obs
 
 import (
+	"context"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/huaweicloud/huaweicloud-sdk-go-obs/obs"
@@ -58,7 +60,7 @@ type Storage struct {
 
 // String implements Storager.String
 func (s *Storage) String() string {
-	return fmt.Sprintf("Storager obs {Name: %s, WorkDir: %s", s.bucket, s.workDir)
+	return fmt.Sprintf("Storager obs {Name: %s, WorkDir: %s}", s.bucket, s.workDir)
 }
 
 func New(pairs ...types.Pair) (types.Servicer, types.Storager, error) {
@@ -114,6 +116,14 @@ func (f *Factory) newService() (srv *Service, err error) {
 		features:     f.serviceFeatures(),
 	}
 
+	srv.service, err = f.newClient(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return srv, nil
+}
+
+func (f *Factory) newClient(ctx context.Context) (*obs.ObsClient, error) {
 	cp, err := credential.Parse(f.Credential)
 	if err != nil {
 		return nil, err
@@ -138,12 +148,29 @@ func (f *Factory) newService() (srv *Service, err error) {
 		return nil, services.PairUnsupportedError{Pair: ps.WithEndpoint(f.Endpoint)}
 	}
 
-	srv.service, err = obs.New(ak, sk, url)
-	if err != nil {
+	if ctx.Done() != nil {
+		// SDK retries wait independently of cancellation.
+		return obs.New(ak, sk, url, obs.WithRequestContext(ctx), obs.WithMaxRetryCount(0))
+	}
+	return obs.New(ak, sk, url)
+}
+
+// The SDK attaches a context to the whole client. Never change the shared
+// client for a single operation or retain a canceled context for later calls.
+func (s *Storage) clientFor(ctx context.Context) (*obs.ObsClient, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if ctx.Done() == nil {
+		return s.client, nil
+	}
+	return s.f.newClient(ctx)
+}
 
-	return
+func (s *Storage) release(client *obs.ObsClient) {
+	if client != s.client {
+		client.Close()
+	}
 }
 
 func (f *Factory) newStorage() (store *Storage, err error) {
@@ -201,7 +228,7 @@ func (s *Storage) formatError(op string, err error, path ...string) error {
 }
 
 // formatError converts errors returned by SDK into errors defined in go-storage and go-service-*.
-// The original error SHOULD NOT be wrapped.
+// Keep local I/O and context errors available to errors.Is.
 func formatError(err error) error {
 	if _, ok := err.(services.InternalError); ok {
 		return err
@@ -212,20 +239,29 @@ func formatError(err error) error {
 		switch e.Code {
 		case "AccessDenied":
 			return fmt.Errorf("%w, %v", services.ErrPermissionDenied, err)
-		case "NoSuchKey":
+		case "NoSuchKey", "NoSuchUpload", "NotFound":
 			return fmt.Errorf("%w, %v", services.ErrObjectNotExist, err)
-		default:
-			return fmt.Errorf("%w, %v", services.ErrUnexpected, err)
+		case "":
+			// A failed HEAD can have no error body.
+			if e.StatusCode == http.StatusNotFound {
+				return fmt.Errorf("%w, %v", services.ErrObjectNotExist, err)
+			}
+			if e.StatusCode == http.StatusForbidden {
+				return fmt.Errorf("%w, %v", services.ErrPermissionDenied, err)
+			}
 		}
+		return fmt.Errorf("%w, %v", services.ErrUnexpected, err)
 	}
 
-	return fmt.Errorf("%w, %v", services.ErrUnexpected, err)
+	return fmt.Errorf("%w, %w", services.ErrUnexpected, err)
 }
 
 // getAbsPath will calculate object storage's abs path
 func (s *Storage) getAbsPath(path string) string {
-	prefix := strings.TrimPrefix(s.workDir, "/")
-	return prefix + path
+	if strings.HasPrefix(path, "/") {
+		return strings.TrimPrefix(path, "/")
+	}
+	return strings.TrimPrefix(s.workDir, "/") + path
 }
 
 // getRelPath will get object storage's rel path.

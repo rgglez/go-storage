@@ -26,3 +26,10 @@ func TestStorage(t *testing.T) {
 	}
 	tests.TestStorager(t, setupTest(t))
 }
+
+func TestMultiparter(t *testing.T) {
+	if os.Getenv("STORAGE_OBS_INTEGRATION_TEST") != "on" {
+		t.Skip("OBS integration disabled")
+	}
+	tests.TestMultiparter(t, setupTest(t))
+}

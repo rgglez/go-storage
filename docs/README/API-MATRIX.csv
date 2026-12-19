@@ -545,20 +545,20 @@ obs,Service,Get,Servicer Yes,true,delegate,body,,ok,true
 obs,Service,List,Servicer Yes,true,delegate,body,,ok,true
 obs,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
-obs,Storage,CompleteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+obs,Storage,CompleteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 obs,Storage,Copy,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,Create,Storager Yes,true,delegate,body,VirtualDir,ok,true
 obs,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,CreateDir,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
-obs,Storage,CreateMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+obs,Storage,CreateMultipart,Multiparter Yes,true,delegate,body,,ok,true
 obs,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,Delete,Storager Yes,true,delegate,body,VirtualDir,ok,true
 obs,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,List,Storager Yes,true,delegate,body,,ok,true
 obs,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
-obs,Storage,ListMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+obs,Storage,ListMultipart,Multiparter Yes,true,delegate,body,,ok,true
 obs,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
 obs,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -568,12 +568,12 @@ obs,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ok,false
-obs,Storage,Read,Storager Yes,false,ErrNotImplemented,body,,ok,false
+obs,Storage,Read,Storager Yes,true,delegate,body,,ok,true
 obs,Storage,Stat,Storager Yes,true,delegate,body,VirtualDir,ok,true
 obs,Storage,Write,Storager Yes,true,delegate,body,,ok,true
 obs,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
-obs,Storage,WriteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+obs,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 obs,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 ocios,Service,Create,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
 ocios,Service,Delete,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,

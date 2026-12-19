@@ -73,6 +73,33 @@ store, err := services.NewStoragerFromString(
 | `Servicer` | Yes |
 | `Multiparter` | Yes |
 
+## Reading objects
+
+`sto.Read("report", dst, ps.WithOffset(2), ps.WithSize(3))` reads up to three bytes
+starting at offset two. Omit the size to continue through the end of the object.
+An explicit zero size performs no request. Negative bounds are rejected.
+The callback receives only bytes written to the destination. The adapter closes
+the response body after copying and uses HEAD for ordinary `Stat` calls.
+
+## Multipart uploads
+
+Start with `sto.CreateMultipart(path)`. Use `sto.WriteMultipart` with a zero-based
+index and retain the returned parts for `sto.CompleteMultipart`. The adapter
+converts indices to OBS part numbers and preserves the caller's slice order.
+The default content type and storage class apply when initiating the upload.
+`sto.Metadata()` reports the part limits from the pinned SDK. The final part
+can be smaller than the usual minimum.
+
+To recover an upload, pass `ps.WithMultipartID(id)` to `sto.Stat(path, ...)`
+and call `sto.ListMultipart(obj)`. To discover pending uploads, use
+`sto.List(prefix, ps.WithListMode(types.ListModePart))`. Both iterators fetch
+subsequent pages internally. To abort, call `sto.Delete(path, ps.WithMultipartID(id))`.
+Omitting the upload ID targets the published object.
+
+The [integration tests](../../../services/obs/tests/) ran against a local MinIO
+bucket using the Huawei SDK. Huawei Cloud authentication, permissions and
+provider-specific limits still require verification against a test account.
+
 ## References
 
 - [Huawei OBS documentation](https://support.huaweicloud.com/intl/en-us/obs/index.html)

@@ -276,7 +276,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 **P1 · Esfuerzo alto · 20 a 40 días-persona.** Usar la matriz de F1.1 y las correcciones de las fases 2 y 3. Verificar para cada operación si el proveedor y la versión del SDK pueden cumplir el contrato.
 
 - [x] **F4.1** S3. Implementar Copy, comprobar los valores predeterminados y la reanudación, y evaluar las firmas pendientes junto con F6.2.
-- [ ] **F4.2** OBS. Completar y habilitar Read, probar rangos y cierre de recursos e implementar multipart.
+- [x] **F4.2** OBS. Completar y habilitar Read, probar rangos y cierre de recursos e implementar multipart.
 - [ ] **F4.3** Azure Blob. Completar Copy y multipart. Coordinar Block y Page con F6.1.
 - [ ] **F4.4** GCS. Completar Copy y evaluar cómo ofrecer el ciclo multipart con la semántica de la API.
 - [ ] **F4.5** MinIO. Implementar multipart y verificar las operaciones compatibles con S3.
@@ -597,3 +597,14 @@ Véanse los [resultados y límites de F3.5](ENTORNO-PRUEBAS.md#2026-12-18--f35--
 - **F6.2 sigue abierta.** El módulo `service/s3` del SDK v1.55.2 ofrece `PresignDeleteObject`. La [prueba compartida](tests/storage_http_signer.go) también exige que la eliminación con identificador multipart cancele esa carga. El SDK fijado carece de métodos específicos para firmar `AbortMultipartUpload`, `CreateMultipartUpload`, `ListParts` y `CompleteMultipartUpload`. Se mantienen deshabilitadas las cuatro operaciones públicas pendientes. La firma de subida de una parte ya está habilitada y se comprobó en MinIO.
 
 Véanse los [resultados y límites de F4.1](ENTORNO-PRUEBAS.md#2026-12-18--f41--s3). La etapa siguiente es F4.2 para OBS.
+
+### 2026-12-18 · F4.2 · OBS
+
+**Completada** en `maintenance/api-audit` sobre `22e340b`. Las pruebas iniciales reprodujeron `ErrNotImplemented` en la lectura pública. También mostraron que `Stat` hacía un GET y dejaba el cuerpo abierto. La [matriz](docs/README/API-MATRIX.csv) registra cinco operaciones habilitadas en [los metadatos de OBS](services/obs/internal/cmd/meta.go) y en el adaptador regenerado.
+
+- [Read](services/obs/storage.go) envía el rango explícito porque el SDK v3.23.9 omite la cabecera cuando el extremo final coincide con el inicial o queda abierto. La [rutina común](pkg/iowrap/http.go) comprueba la posición en respuestas parciales, descarta el prefijo si el servidor devuelve todo el objeto y cierra el cuerpo incluso si falla el destino. `Stat` usa HEAD para objetos publicados.
+- `CreateMultipart`, `WriteMultipart`, `ListMultipart` y `CompleteMultipart` cubren la carga por partes. El adaptador convierte los índices a partir de cero en números de parte a partir de uno. Solo cambia el modo del objeto tras completar la carga con éxito. `ListModePart` enumera las cargas pendientes y conserva ambos marcadores de paginación. Los marcadores son internos.
+- `Create`, `Stat` y `Delete` aceptan `WithMultipartID` para reconstruir, consultar o cancelar una carga. Repetir una cancelación que devuelve `NoSuchUpload` se considera éxito. Las pruebas verificaron que la cancelación conserva un objeto publicado con la misma clave.
+- La suite compartida detectó además que las rutas absolutas duplicaban el directorio de trabajo y que las escrituras vacías omitían la longitud. Se corrigieron ambos problemas y se repitieron las pruebas en MinIO.
+
+Véanse los [resultados y límites de F4.2](ENTORNO-PRUEBAS.md#2026-12-18--f42--obs). La etapa siguiente es F4.3 para Azure Blob.
