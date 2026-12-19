@@ -15,9 +15,13 @@ package tests
 
 import (
 	"bytes"
+	"io"
+	"net/http"
 	"os"
 	"testing"
+	"time"
 
+	"github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/tests"
 )
 
@@ -55,11 +59,7 @@ func TestHTTPSigner(t *testing.T) {
 	}
 	tests.TestStorageHTTPSignerWrite(t, setupTest(t))
 	tests.TestStorageHTTPSignerRead(t, setupTest(t))
-	// presign operations don't support DeleteObject & CreateMultipartUpload
-	// DeleteObject is used in TestStorageHTTPSignerDelete
-	// CreateMultipartUpload is used in TestMultipartHTTPSigner
-	// tests.TestStorageHTTPSignerDelete(t, setupTest(t)) is not supported
-	// tests.TestMultipartHTTPSigner(t, setupTest(t)) is not supported
+	// The shared suites also require signed abort and initiation, which the pinned SDK lacks.
 }
 
 // https://github.com/rgglez/go-storage/issues/741
@@ -72,10 +72,53 @@ func TestIssue741(t *testing.T) {
 	content := []byte("Hello, World!")
 	r := bytes.NewReader(content)
 
-	_, err := store.Write("IMG@@@¥&_0960.jpg", r, int64(len(content)))
-	if err != nil {
-		t.Errorf("write: %v", err)
-		return
+	const key = "IMG@@@¥&_0960.jpg"
+	if _, err := store.Write(key, r, int64(len(content))); err != nil {
+		t.Fatal(err)
 	}
-	return
+	if err := store.Delete(key); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestSignedUploadPart(t *testing.T) {
+	if os.Getenv("STORAGE_S3_INTEGRATION_TEST") != "on" {
+		t.Skip("S3 integration disabled")
+	}
+	store := setupTest(t)
+	o, err := store.CreateMultipart("signed-part")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := o.MustGetMultipartID()
+	t.Cleanup(func() {
+		if err := store.Delete(o.Path, pairs.WithMultipartID(id)); err != nil {
+			t.Error(err)
+		}
+	})
+	req, err := store.QuerySignHTTPWriteMultipart(o, 4, 0, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := req.URL.Query()
+	if req.Method != http.MethodPut || q.Get("uploadId") != id || q.Get("partNumber") != "1" ||
+		q.Get("X-Amz-Expires") != "60" || q.Get("X-Amz-Signature") == "" || req.ContentLength != 4 {
+		t.Fatal("invalid signed UploadPart request")
+	}
+	req.Body = io.NopCloser(bytes.NewBufferString("data"))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal("signed upload failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("ETag") == "" {
+		t.Fatalf("signed upload returned %s or missing ETag", resp.Status)
+	}
+	it, err := store.ListMultipart(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if part, err := it.Next(); err != nil || part.Index != 0 || part.Size != 4 || part.ETag != resp.Header.Get("ETag") {
+		t.Fatalf("missing or incorrect uploaded part: %v", err)
+	}
 }

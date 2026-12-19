@@ -275,7 +275,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 
 **P1 · Esfuerzo alto · 20 a 40 días-persona.** Usar la matriz de F1.1 y las correcciones de las fases 2 y 3. Verificar para cada operación si el proveedor y la versión del SDK pueden cumplir el contrato.
 
-- [ ] **F4.1** S3. Implementar Copy, comprobar los valores predeterminados y la reanudación, y evaluar las firmas pendientes junto con F6.2.
+- [x] **F4.1** S3. Implementar Copy, comprobar los valores predeterminados y la reanudación, y evaluar las firmas pendientes junto con F6.2.
 - [ ] **F4.2** OBS. Completar y habilitar Read, probar rangos y cierre de recursos e implementar multipart.
 - [ ] **F4.3** Azure Blob. Completar Copy y multipart. Coordinar Block y Page con F6.1.
 - [ ] **F4.4** GCS. Completar Copy y evaluar cómo ofrecer el ciclo multipart con la semántica de la API.
@@ -586,3 +586,14 @@ El análisis sintáctico señaló 42 operaciones con al menos una opción sin re
 | Propagación de errores | [Azure Blob](services/azblob/storage.go#L253), [Azure Files](services/azfile/storage.go#L215), [GCS](services/gcs/storage.go#L198), [Kodo](services/kodo/storage.go#L238) y [MinIO](services/minio/storage.go#L126) pueden sustituir el error de lectura por el de cierre. [COS](services/cos/storage.go#L392), [OSS](services/oss/storage.go#L479), [QingStor](services/qingstor/storage.go), [S3](services/s3/storage.go#L587) y [Storj](services/storj/storage.go) descartan el resultado de `Close` en la lectura. | Inyectar por separado errores de copia, de cierre y simultáneos para verificar cuál recibe el llamador. |
 
 Véanse los [resultados y límites de F3.5](ENTORNO-PRUEBAS.md#2026-12-18--f35--onedrive-y-uss). La siguiente etapa del plan es F4.1 para S3, con MinIO como servidor de referencia local.
+
+### 2026-12-18 · F4.1 · S3
+
+**Completada** en `maintenance/api-audit` sobre `96367f1`. Se reprodujeron el rechazo de `Copy`, la pérdida de clase y tipo de contenido en la inicialización multipart y la omisión de la región de `Get`. La [matriz](docs/README/API-MATRIX.csv) cambió únicamente en la fila de copia de S3.
+
+- [Copy](services/s3/storage.go) utiliza una solicitud `CopyObject` en el mismo bucket. Escapa el origen una vez y conserva el prefijo de trabajo para las rutas relativas. Las pruebas cubren sobrescritura, directorios virtuales, caracteres especiales, origen ausente, cancelación y conservación del contenido y su tipo. Quedan fuera las copias recursivas y las que requieren dividir el objeto en partes.
+- Los [metadatos](services/s3/internal/cmd/meta.go) activan la clase y el cifrado predeterminados de la copia, además de la clase y el tipo de contenido al iniciar una carga multipart. La región de la fábrica se aplica también al servicio. `Create`, `Delete` y `Get` admiten cambiarla por operación sin modificar el cliente compartido.
+- [List y ListMultipart](services/s3/iterator.go) aceptan `WithContinuationToken` al terminar una página con más resultados. El listado de cargas conserva tanto la clave como el identificador. Se corrigió también el listado de directorio con ruta vacía, que podía ignorar el directorio de trabajo. Los listados de buckets siguen sin reanudación.
+- **F6.2 sigue abierta.** El módulo `service/s3` del SDK v1.55.2 ofrece `PresignDeleteObject`. La [prueba compartida](tests/storage_http_signer.go) también exige que la eliminación con identificador multipart cancele esa carga. El SDK fijado carece de métodos específicos para firmar `AbortMultipartUpload`, `CreateMultipartUpload`, `ListParts` y `CompleteMultipartUpload`. Se mantienen deshabilitadas las cuatro operaciones públicas pendientes. La firma de subida de una parte ya está habilitada y se comprobó en MinIO.
+
+Véanse los [resultados y límites de F4.1](ENTORNO-PRUEBAS.md#2026-12-18--f41--s3). La etapa siguiente es F4.2 para OBS.

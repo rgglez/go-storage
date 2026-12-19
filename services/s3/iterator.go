@@ -13,7 +13,13 @@
 // limitations under the License.
 package s3
 
-import "io"
+import (
+	"io"
+	"net/url"
+	"strings"
+
+	"github.com/rgglez/go-storage/v5/types"
+)
 
 type objectPageStatus struct {
 	delimiter string
@@ -51,9 +57,27 @@ func (i *objectPageStatus) advance(next string) error {
 	return nil
 }
 
-// S3 uses markers internally, but List does not accept a continuation pair.
+// A key alone cannot distinguish concurrent uploads of the same object.
 func (i *objectPageStatus) ContinuationToken() string {
-	return ""
+	if i.keyMarker != "" {
+		return url.QueryEscape(i.keyMarker) + "&" + url.QueryEscape(i.uploadIdMarker)
+	}
+	return i.continuationToken
+}
+
+func (i *objectPageStatus) resumeUploads(token string) error {
+	key, upload, ok := strings.Cut(token, "&")
+	if !ok || key == "" || strings.Contains(upload, "&") {
+		return types.ErrInvalidContinuationToken
+	}
+	var err error
+	if i.keyMarker, err = url.QueryUnescape(key); err != nil {
+		return types.ErrInvalidContinuationToken
+	}
+	if i.uploadIdMarker, err = url.QueryUnescape(upload); err != nil {
+		return types.ErrInvalidContinuationToken
+	}
+	return nil
 }
 
 type storagePageStatus struct {
@@ -76,5 +100,5 @@ type partPageStatus struct {
 }
 
 func (i *partPageStatus) ContinuationToken() string {
-	return ""
+	return i.partNumberMarker
 }

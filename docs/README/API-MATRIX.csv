@@ -727,7 +727,7 @@ s3,Service,List,Servicer Yes,true,delegate,body,,ok,true
 s3,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 s3,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
 s3,Storage,CompleteMultipart,Multiparter Yes,true,delegate,body,,ok,true
-s3,Storage,Copy,Copier Yes,false,ErrNotImplemented,absent,,ok,false
+s3,Storage,Copy,Copier Yes,true,delegate,body,,ok,true
 s3,Storage,Create,Storager Yes,true,delegate,body,VirtualDir,ok,true
 s3,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ok,false
 s3,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false

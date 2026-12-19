@@ -347,6 +347,7 @@ func (f *Factory) serviceFeatures() (s types.ServiceFeatures) {
 }
 func (f *Factory) storageFeatures() (s types.StorageFeatures) {
 	s.CompleteMultipart = true
+	s.Copy = true
 	s.Create = true
 	s.CreateDir = true
 	s.CreateLink = true
@@ -381,11 +382,23 @@ func (f *Factory) storageDefaults() (d types.DefaultStoragePairs) {
 	if f.defaultStoragePairs != nil {
 		d = *f.defaultStoragePairs
 	}
+	if f.DefaultServerSideEncryption != "" {
+		d.Copy = append(d.Copy[:len(d.Copy):len(d.Copy)], types.Pair{Key: "server_side_encryption", Value: f.DefaultServerSideEncryption})
+	}
+	if f.DefaultStorageClass != "" {
+		d.Copy = append(d.Copy[:len(d.Copy):len(d.Copy)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
+	}
 	if f.DefaultStorageClass != "" {
 		d.CreateDir = append(d.CreateDir[:len(d.CreateDir):len(d.CreateDir)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
 	}
+	if f.DefaultContentType != "" {
+		d.CreateMultipart = append(d.CreateMultipart[:len(d.CreateMultipart):len(d.CreateMultipart)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
+	}
 	if f.DefaultServerSideEncryption != "" {
 		d.CreateMultipart = append(d.CreateMultipart[:len(d.CreateMultipart):len(d.CreateMultipart)], types.Pair{Key: "server_side_encryption", Value: f.DefaultServerSideEncryption})
+	}
+	if f.DefaultStorageClass != "" {
+		d.CreateMultipart = append(d.CreateMultipart[:len(d.CreateMultipart):len(d.CreateMultipart)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
 	}
 	if f.DefaultContentType != "" {
 		d.QuerySignHTTPWrite = append(d.QuerySignHTTPWrite[:len(d.QuerySignHTTPWrite):len(d.QuerySignHTTPWrite)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
@@ -717,7 +730,17 @@ func (s *Storage) CompleteMultipartWithContext(ctx context.Context, o *types.Obj
 }
 
 type pairStorageCopy struct {
-	pairs []types.Pair
+	pairs                                   []types.Pair
+	HasExpectedBucketOwner                  bool
+	ExpectedBucketOwner                     string
+	HasServerSideEncryption                 bool
+	ServerSideEncryption                    string
+	HasServerSideEncryptionAwsKmsKeyID      bool
+	ServerSideEncryptionAwsKmsKeyID         string
+	HasServerSideEncryptionBucketKeyEnabled bool
+	ServerSideEncryptionBucketKeyEnabled    bool
+	HasStorageClass                         bool
+	StorageClass                            string
 }
 
 func (s *Storage) parsePairStorageCopy(opts []types.Pair) (pairStorageCopy, error) {
@@ -726,6 +749,46 @@ func (s *Storage) parsePairStorageCopy(opts []types.Pair) (pairStorageCopy, erro
 
 	for _, v := range opts {
 		switch v.Key {
+		case "expected_bucket_owner":
+			if result.HasExpectedBucketOwner {
+				continue
+			}
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageCopy{}, services.ErrRestrictionDissatisfied
+			}
+		case "server_side_encryption":
+			if result.HasServerSideEncryption {
+				continue
+			}
+			result.ServerSideEncryption, result.HasServerSideEncryption = v.Value.(string)
+			if !result.HasServerSideEncryption {
+				return pairStorageCopy{}, services.ErrRestrictionDissatisfied
+			}
+		case "server_side_encryption_aws_kms_key_id":
+			if result.HasServerSideEncryptionAwsKmsKeyID {
+				continue
+			}
+			result.ServerSideEncryptionAwsKmsKeyID, result.HasServerSideEncryptionAwsKmsKeyID = v.Value.(string)
+			if !result.HasServerSideEncryptionAwsKmsKeyID {
+				return pairStorageCopy{}, services.ErrRestrictionDissatisfied
+			}
+		case "server_side_encryption_bucket_key_enabled":
+			if result.HasServerSideEncryptionBucketKeyEnabled {
+				continue
+			}
+			result.ServerSideEncryptionBucketKeyEnabled, result.HasServerSideEncryptionBucketKeyEnabled = v.Value.(bool)
+			if !result.HasServerSideEncryptionBucketKeyEnabled {
+				return pairStorageCopy{}, services.ErrRestrictionDissatisfied
+			}
+		case "storage_class":
+			if result.HasStorageClass {
+				continue
+			}
+			result.StorageClass, result.HasStorageClass = v.Value.(string)
+			if !result.HasStorageClass {
+				return pairStorageCopy{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageCopy{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -733,12 +796,22 @@ func (s *Storage) parsePairStorageCopy(opts []types.Pair) (pairStorageCopy, erro
 	return result, nil
 }
 func (s *Storage) Copy(src string, dst string, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("copy")
-	return
+	ctx := context.Background()
+	return s.CopyWithContext(ctx, src, dst, pairs...)
 }
 func (s *Storage) CopyWithContext(ctx context.Context, src string, dst string, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("copy")
-	return
+	defer func() {
+		err =
+			s.formatError("copy", err, src, dst)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Copy...)
+	var opt pairStorageCopy
+
+	opt, err = s.parsePairStorageCopy(pairs)
+	if err != nil {
+		return
+	}
+	return s.copy(ctx, strings.ReplaceAll(src, "\\", "/"), strings.ReplaceAll(dst, "\\", "/"), opt)
 }
 
 type pairStorageCreate struct {
@@ -928,6 +1001,8 @@ func (s *Storage) CreateLinkWithContext(ctx context.Context, path string, target
 
 type pairStorageCreateMultipart struct {
 	pairs                                    []types.Pair
+	HasContentType                           bool
+	ContentType                              string
 	HasExpectedBucketOwner                   bool
 	ExpectedBucketOwner                      string
 	HasServerSideEncryption                  bool
@@ -942,6 +1017,8 @@ type pairStorageCreateMultipart struct {
 	ServerSideEncryptionCustomerAlgorithm    string
 	HasServerSideEncryptionCustomerKey       bool
 	ServerSideEncryptionCustomerKey          []byte
+	HasStorageClass                          bool
+	StorageClass                             string
 }
 
 func (s *Storage) parsePairStorageCreateMultipart(opts []types.Pair) (pairStorageCreateMultipart, error) {
@@ -950,6 +1027,14 @@ func (s *Storage) parsePairStorageCreateMultipart(opts []types.Pair) (pairStorag
 
 	for _, v := range opts {
 		switch v.Key {
+		case "content_type":
+			if result.HasContentType {
+				continue
+			}
+			result.ContentType, result.HasContentType = v.Value.(string)
+			if !result.HasContentType {
+				return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		case "expected_bucket_owner":
 			if result.HasExpectedBucketOwner {
 				continue
@@ -1004,6 +1089,14 @@ func (s *Storage) parsePairStorageCreateMultipart(opts []types.Pair) (pairStorag
 			}
 			result.ServerSideEncryptionCustomerKey, result.HasServerSideEncryptionCustomerKey = v.Value.([]byte)
 			if !result.HasServerSideEncryptionCustomerKey {
+				return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "storage_class":
+			if result.HasStorageClass {
+				continue
+			}
+			result.StorageClass, result.HasStorageClass = v.Value.(string)
+			if !result.HasStorageClass {
 				return pairStorageCreateMultipart{}, services.ErrRestrictionDissatisfied
 			}
 		default:
@@ -1148,6 +1241,8 @@ func (s *Storage) FetchWithContext(ctx context.Context, path string, url string,
 
 type pairStorageList struct {
 	pairs                  []types.Pair
+	HasContinuationToken   bool
+	ContinuationToken      string
 	HasExpectedBucketOwner bool
 	ExpectedBucketOwner    string
 	HasListMode            bool
@@ -1160,6 +1255,14 @@ func (s *Storage) parsePairStorageList(opts []types.Pair) (pairStorageList, erro
 
 	for _, v := range opts {
 		switch v.Key {
+		case "continuation_token":
+			if result.HasContinuationToken {
+				continue
+			}
+			result.ContinuationToken, result.HasContinuationToken = v.Value.(string)
+			if !result.HasContinuationToken {
+				return pairStorageList{}, services.ErrRestrictionDissatisfied
+			}
 		case "expected_bucket_owner":
 			if result.HasExpectedBucketOwner {
 				continue
@@ -1228,6 +1331,8 @@ func (s *Storage) ListBlockWithContext(ctx context.Context, o *types.Object, pai
 
 type pairStorageListMultipart struct {
 	pairs                  []types.Pair
+	HasContinuationToken   bool
+	ContinuationToken      string
 	HasExpectedBucketOwner bool
 	ExpectedBucketOwner    string
 }
@@ -1238,6 +1343,14 @@ func (s *Storage) parsePairStorageListMultipart(opts []types.Pair) (pairStorageL
 
 	for _, v := range opts {
 		switch v.Key {
+		case "continuation_token":
+			if result.HasContinuationToken {
+				continue
+			}
+			result.ContinuationToken, result.HasContinuationToken = v.Value.(string)
+			if !result.HasContinuationToken {
+				return pairStorageListMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		case "expected_bucket_owner":
 			if result.HasExpectedBucketOwner {
 				continue

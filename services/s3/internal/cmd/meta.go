@@ -79,6 +79,7 @@ var Metadata = def.Metadata{
 			WriteEmptyObject: true,
 
 			CompleteMultipart:           true,
+			Copy:                        true,
 			Create:                      true,
 			CreateDir:                   true,
 			CreateLink:                  true,
@@ -96,6 +97,13 @@ var Metadata = def.Metadata{
 			WriteMultipart:              true,
 		},
 
+		Copy: []def.Pair{
+			pairExpectedBucketOwner,
+			pairStorageClass,
+			pairServerSideEncryption,
+			pairServerSideEncryptionAwsKmsKeyId,
+			pairServerSideEncryptionBucketKeyEnable,
+		},
 		Create: []def.Pair{
 			def.PairMultipartID,
 			def.PairObjectMode,
@@ -110,6 +118,7 @@ var Metadata = def.Metadata{
 			def.PairObjectMode,
 		},
 		List: []def.Pair{
+			def.PairContinuationToken,
 			def.PairListMode,
 			pairExpectedBucketOwner,
 		},
@@ -142,6 +151,8 @@ var Metadata = def.Metadata{
 			pairServerSideEncryptionCustomerKey,
 		},
 		CreateMultipart: []def.Pair{
+			def.PairContentType,
+			pairStorageClass,
 			pairExpectedBucketOwner,
 			pairServerSideEncryptionBucketKeyEnable,
 			pairServerSideEncryptionCustomerAlgorithm,
@@ -157,6 +168,7 @@ var Metadata = def.Metadata{
 			pairServerSideEncryptionCustomerKey,
 		},
 		ListMultipart: []def.Pair{
+			def.PairContinuationToken,
 			pairExpectedBucketOwner,
 		},
 		CompleteMultipart: []def.Pair{

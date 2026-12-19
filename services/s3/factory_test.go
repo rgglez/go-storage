@@ -51,9 +51,6 @@ func TestConcurrentFactories(t *testing.T) {
 
 func TestDisabledOperations(t *testing.T) {
 	s := &Storage{}
-	if !errors.Is(s.Copy("a", "b"), types.ErrNotImplemented) {
-		t.Error("Copy must report unsupported operation")
-	}
 	if _, err := s.QuerySignHTTPDelete("a", 0); !errors.Is(err, types.ErrNotImplemented) {
 		t.Error("public signature should be disabled")
 	}

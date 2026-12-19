@@ -26,17 +26,21 @@ import (
 func (s *Service) create(ctx context.Context, name string, opt pairServiceCreate) (store types.Storager, err error) {
 	f := s.f
 	f.Name = name
+	if opt.HasLocation {
+		f.Location = opt.Location
+	}
 	st, err := f.newStorage()
 	if err != nil {
 		return nil, err
 	}
-	input := &s3.CreateBucketInput{
-		Bucket: aws.String(name),
-		CreateBucketConfiguration: &s3types.CreateBucketConfiguration{
-			LocationConstraint: s3types.BucketLocationConstraint(opt.Location),
-		},
+	input := &s3.CreateBucketInput{Bucket: aws.String(name)}
+	region := st.service.Options().Region
+	if region != "" && region != "us-east-1" {
+		input.CreateBucketConfiguration = &s3types.CreateBucketConfiguration{
+			LocationConstraint: s3types.BucketLocationConstraint(region),
+		}
 	}
-	_, err = s.service.CreateBucket(ctx, input)
+	_, err = s.service.CreateBucket(ctx, input, func(o *s3.Options) { o.Region = region })
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +54,11 @@ func (s *Service) delete(ctx context.Context, name string, opt pairServiceDelete
 	if opt.HasExpectedBucketOwner {
 		input.ExpectedBucketOwner = &opt.ExpectedBucketOwner
 	}
-	_, err = s.service.DeleteBucket(ctx, input)
+	_, err = s.service.DeleteBucket(ctx, input, func(o *s3.Options) {
+		if opt.HasLocation {
+			o.Region = opt.Location
+		}
+	})
 	if err != nil {
 		return err
 	}
@@ -60,6 +68,9 @@ func (s *Service) delete(ctx context.Context, name string, opt pairServiceDelete
 func (s *Service) get(ctx context.Context, name string, opt pairServiceGet) (store types.Storager, err error) {
 	f := s.f
 	f.Name = name
+	if opt.HasLocation {
+		f.Location = opt.Location
+	}
 	st, err := f.newStorage()
 	if err != nil {
 		return nil, err

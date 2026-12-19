@@ -42,8 +42,6 @@ import (
 type Service struct {
 	f Factory
 
-	cfg     aws.Config
-	options []func(*s3.Options)
 	service *s3.Client
 
 	features     typ.ServiceFeatures
@@ -130,6 +128,10 @@ func (f *Factory) newService() (srv *Service, err error) {
 		return nil, err
 	}
 
+	if f.Location != "" {
+		cfg.Region = f.Location
+	}
+
 	var opts []func(*s3.Options)
 
 	// Handle credential
@@ -203,8 +205,6 @@ func (f *Factory) newService() (srv *Service, err error) {
 		defaultPairs: f.serviceDefaults(),
 		f:            *f,
 		features:     f.serviceFeatures(),
-		cfg:          cfg,
-		options:      opts,
 		service:      service,
 	}
 	return
@@ -222,6 +222,9 @@ const (
 )
 
 func formatError(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
 	if _, ok := err.(services.InternalError); ok {
 		return err
 	}
@@ -253,17 +256,11 @@ func (f *Factory) newStorage() (st *Storage, err error) {
 		return
 	}
 
-	// Copy config to prevent change the service config.
-	cfg := s.cfg
-	if f.Location != "" {
-		cfg.Region = f.Location
-	}
-
 	st = &Storage{
 		defaultPairs: f.storageDefaults(),
 		f:            *f,
 		features:     f.storageFeatures(),
-		service:      s3.NewFromConfig(cfg, s.options...),
+		service:      s.service,
 		name:         f.Name,
 		workDir:      "/",
 	}
@@ -497,6 +494,12 @@ func (s *Storage) formatCreateMultipartUploadInput(path string, opt pairStorageC
 		Key:    aws.String(rp),
 	}
 
+	if opt.HasContentType {
+		input.ContentType = &opt.ContentType
+	}
+	if opt.HasStorageClass {
+		input.StorageClass = s3types.StorageClass(opt.StorageClass)
+	}
 	if opt.HasServerSideEncryptionBucketKeyEnabled {
 		input.BucketKeyEnabled = &opt.ServerSideEncryptionBucketKeyEnabled
 	}

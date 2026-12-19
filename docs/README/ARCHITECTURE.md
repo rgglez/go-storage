@@ -512,11 +512,13 @@ previous checkpoint until a new one is available or the listing finishes.
 |---|---|---|
 | FS, HDFS, USS prefix mode | After each object | Scan through the last delivered path, then return the following object. |
 | FTP | After each entry with more entries to follow | Read the directory again and skip the number of entries already delivered. |
-| OneDrive, USS directory mode | After consuming the entire page, if another page exists | Request the next page using the provider's marker. |
-| Other backends, including S3 | Never | Start a new listing. Internal pagination markers stay private. |
+| OneDrive, USS directory mode, S3 prefix and directory modes | After consuming the entire page, if another page exists | Request the next page using the provider's marker. |
+| S3 multipart uploads | After consuming a page with more uploads to follow | Resume using the key and upload ID stored in one token. |
+| Other backends | Never | Start a new listing. Internal pagination markers stay private. |
 
-Only the object listings above accept resume tokens. Storage, block and part
-iterators return an empty string. Restarting from the previous page boundary may
+S3 also supports resuming `ListMultipart` for the same upload at page boundaries
+using `pairs.WithContinuationToken(token)`. Other part iterators, storage iterators
+and block iterators return an empty string. Restarting from the previous page boundary may
 replay objects processed since that checkpoint. Path and position tokens assume
 stable contents and ordering. If a saved path disappears or an FTP position is
 invalid, `List` or `Next` returns an error matching `types.ErrInvalidContinuationToken`.
@@ -881,13 +883,13 @@ store.List("prefix/")
   │
   └─ generated.go → storage.go: list()
        ├─ Create objectPageStatus{} with prefix and delimiter
-       └─ Return types.NewObjectIterator(ctx, s.nextObjectPage, status)
+       └─ Return types.NewObjectIterator(ctx, s.nextObjectPageByPrefix, status)
             │
             iter.Next() calls:
-            └─ iterator.go: nextObjectPage(ctx, page)
+            └─ storage.go: nextObjectPageByPrefix(ctx, page)
                  ├─ s.service.ListObjectsV2(ctx, input)
                  ├─ Append *types.Object for each result to page.Data
-                 ├─ Advance the internal S3 marker for a truncated page
+                 ├─ Save the S3 marker for use after the page is consumed
                  └─ Return IterateDone when IsTruncated == false
 ```
 

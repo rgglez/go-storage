@@ -851,3 +851,20 @@ go vet -mod=readonly ./pkg/headers ./pkg/iowrap
 (cd services/uss && go test -mod=readonly -race -count=1 -json ./... && go vet -mod=readonly ./...)
 (cd services/qingstor && go test -mod=readonly -race -count=1 -run '^TestFactory' .)
 ```
+
+### 2026-12-18 · F4.1 · S3
+
+Se reutilizó MinIO en `127.0.0.1:9000` y el bucket `gostorage-test` sin instalaciones ni cambios en Compose. Con las variables de S3 de la sección 6.1 pasaron 25 pruebas y subpruebas del paquete y 36 de integración, sin omisiones. En la raíz pasaron 218, con las cinco omisiones de la sonda de constructores. La regeneración de S3 fue reproducible y `go vet` terminó sin errores.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+(cd services/s3 && go generate -mod=readonly ./... && gofmt -w generated.go && go vet -mod=readonly ./...)
+(cd services/s3 && go test -mod=readonly -race -count=1 -timeout=180s -json ./...)
+go run -mod=readonly ./internal/cmd/audit > /tmp/go-storage-matrix.csv
+diff -u docs/README/API-MATRIX.csv /tmp/go-storage-matrix.csv
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+```
+
+MinIO verificó la copia y la reanudación por prefijo y directorio sobre 201 objetos temporales con páginas de hasta 200. También aceptó una subida de parte firmada y devolvió el mismo ETag al listar las partes. La reanudación entre páginas multipart se probó mediante respuestas XML simuladas. Las opciones de región, cifrado y clase se verificaron en solicitudes generadas por el SDK, sin contactar con AWS.
+
+En una sonda temporal independiente del adaptador se ejecutó un `DELETE` de objeto firmado con `PresignDeleteObject`, caducidad de 60 segundos y cabeceras firmadas `host` y `x-amz-content-sha256`. MinIO respondió con HTTP 204 y la consulta posterior confirmó la ausencia del objeto. La cancelación firmada de una carga sigue pendiente de F6.2.

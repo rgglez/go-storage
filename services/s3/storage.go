@@ -20,12 +20,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go/encoding/httpbinding"
 
 	ps "github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
@@ -43,6 +45,30 @@ func (s *Storage) completeMultipart(ctx context.Context, o *types.Object, parts 
 	o.Mode.Del(types.ModePart)
 	o.Mode.Add(types.ModeRead)
 	return
+}
+
+func (s *Storage) copy(ctx context.Context, src, dst string, opt pairStorageCopy) error {
+	// The SDK serializes CopySource verbatim as a header. Escape the original
+	// key once and keep its separators, including repeated slashes.
+	input := &s3.CopyObjectInput{
+		Bucket:               &s.name,
+		Key:                  aws.String(s.getAbsPath(dst)),
+		CopySource:           aws.String(httpbinding.EscapePath(s.name+"/"+s.getAbsPath(src), false)),
+		StorageClass:         s3types.StorageClass(opt.StorageClass),
+		ServerSideEncryption: s3types.ServerSideEncryption(opt.ServerSideEncryption),
+	}
+	if opt.HasExpectedBucketOwner {
+		input.ExpectedBucketOwner = &opt.ExpectedBucketOwner
+		input.ExpectedSourceBucketOwner = &opt.ExpectedBucketOwner
+	}
+	if opt.HasServerSideEncryptionAwsKmsKeyID {
+		input.SSEKMSKeyId = &opt.ServerSideEncryptionAwsKmsKeyID
+	}
+	if opt.HasServerSideEncryptionBucketKeyEnabled {
+		input.BucketKeyEnabled = &opt.ServerSideEncryptionBucketKeyEnabled
+	}
+	_, err := s.service.CopyObject(ctx, input)
+	return err
 }
 
 func (s *Storage) create(path string, opt pairStorageCreate) (o *types.Object) {
@@ -268,16 +294,20 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 		opt.ListMode = types.ListModePrefix
 	}
 
-	if opt.ListMode.IsDir() {
-		// If ListMode is dir, we need to add suffix for it.
-		if !strings.HasSuffix(path, "/") {
-			path += "/"
-		}
-	}
-
 	input := &objectPageStatus{
 		maxKeys: 200,
 		prefix:  s.getAbsPath(path),
+	}
+	if opt.ListMode.IsDir() && input.prefix != "" && !strings.HasSuffix(input.prefix, "/") {
+		input.prefix += "/"
+	}
+
+	if opt.ListMode.IsPart() && opt.ContinuationToken != "" {
+		if err := input.resumeUploads(opt.ContinuationToken); err != nil {
+			return nil, err
+		}
+	} else {
+		input.continuationToken = opt.ContinuationToken
 	}
 
 	if opt.HasExpectedBucketOwner {
@@ -306,6 +336,13 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 		maxParts: 200,
 		key:      o.ID,
 		uploadId: o.MustGetMultipartID(),
+	}
+	if opt.ContinuationToken != "" {
+		n, err := strconv.Atoi(opt.ContinuationToken)
+		if err != nil || n < 1 || n >= multipartNumberMaximum || strconv.Itoa(n) != opt.ContinuationToken {
+			return nil, types.ErrInvalidContinuationToken
+		}
+		input.partNumberMarker = opt.ContinuationToken
 	}
 	if opt.HasExpectedBucketOwner {
 		input.expectedBucketOwner = opt.ExpectedBucketOwner
@@ -407,11 +444,15 @@ func (s *Storage) nextPartObjectPageByPrefix(ctx context.Context, page *types.Ob
 	input := page.Status.(*objectPageStatus)
 	maxKeys := int32(input.maxKeys)
 	listInput := &s3.ListMultipartUploadsInput{
-		Bucket:         &s.name,
-		KeyMarker:      &input.keyMarker,
-		MaxUploads:     &maxKeys,
-		Prefix:         &input.prefix,
-		UploadIdMarker: &input.uploadIdMarker,
+		Bucket:     &s.name,
+		MaxUploads: &maxKeys,
+		Prefix:     &input.prefix,
+	}
+	if input.keyMarker != "" {
+		listInput.KeyMarker = &input.keyMarker
+	}
+	if input.uploadIdMarker != "" {
+		listInput.UploadIdMarker = &input.uploadIdMarker
 	}
 	if input.expectedBucketOwner != "" {
 		listInput.ExpectedBucketOwner = &input.expectedBucketOwner
@@ -445,11 +486,13 @@ func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error 
 	input := page.Status.(*partPageStatus)
 	maxKeys := int32(input.maxParts)
 	listInput := &s3.ListPartsInput{
-		Bucket:           &s.name,
-		Key:              &input.key,
-		MaxParts:         &maxKeys,
-		PartNumberMarker: &input.partNumberMarker,
-		UploadId:         &input.uploadId,
+		Bucket:   &s.name,
+		Key:      &input.key,
+		MaxParts: &maxKeys,
+		UploadId: &input.uploadId,
+	}
+	if input.partNumberMarker != "" {
+		listInput.PartNumberMarker = &input.partNumberMarker
 	}
 	if input.expectedBucketOwner != "" {
 		listInput.ExpectedBucketOwner = &input.expectedBucketOwner
@@ -482,27 +525,23 @@ func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error 
 }
 
 func (s *Storage) querySignHTTPCompleteMultipart(ctx context.Context, o *types.Object, parts []*types.Part, expire time.Duration, opt pairStorageQuerySignHTTPCompleteMultipart) (req *http.Request, err error) {
-
-	// Currently presign only support Get/Put/Head object & UploadPart
-	// We don't support  querySignHTTPCompleteMultipart for now
+	// The pinned SDK has no presigner for this multipart operation.
 	return nil, services.ErrCapabilityInsufficient
 }
 
 func (s *Storage) querySignHTTPCreateMultipart(ctx context.Context, path string, expire time.Duration, opt pairStorageQuerySignHTTPCreateMultipart) (req *http.Request, err error) {
-	// Currently presign only support Get/Put/Head object & UploadPart
-	// We don't support  querySignHTTPCreateMultipart for now
+	// The pinned SDK has no presigner for this multipart operation.
 	return nil, services.ErrCapabilityInsufficient
 }
 
 func (s *Storage) querySignHTTPDelete(ctx context.Context, path string, expire time.Duration, opt pairStorageQuerySignHTTPDelete) (req *http.Request, err error) {
-	// Currently presign only support Get/Put/Head object & UploadPart
-	// We don't support  querySignHTTPDelete for now
+	// PresignDeleteObject alone cannot sign AbortMultipartUpload when
+	// the caller supplies a multipart ID. Keep this operation disabled.
 	return nil, services.ErrCapabilityInsufficient
 }
 
 func (s *Storage) querySignHTTPListMultipart(ctx context.Context, o *types.Object, expire time.Duration, opt pairStorageQuerySignHTTPListMultipart) (req *http.Request, err error) {
-	// Currently presign only support Get/Put/Head object & UploadPart
-	// We don't support  querySignHTTPListMultipart for now
+	// The pinned SDK has no presigner for this multipart operation.
 	return nil, services.ErrCapabilityInsufficient
 }
 

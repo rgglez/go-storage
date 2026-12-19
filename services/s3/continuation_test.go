@@ -9,7 +9,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/rgglez/go-storage/v5/pairs"
-	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
 
@@ -33,34 +32,48 @@ func listFixture(t *testing.T, fn listClient) types.Storager {
 	return store
 }
 
-func TestInternalPageTokens(t *testing.T) {
+func TestResumeObjectPage(t *testing.T) {
 	for _, mode := range []types.ListMode{types.ListModeDir, types.ListModePrefix} {
 		calls := 0
 		s := listFixture(t, func(r *http.Request) string {
 			calls++
+			q := r.URL.Query()
+			if q.Get("prefix") != "data/" || q.Has("delimiter") != mode.IsDir() {
+				t.Fatalf("wrong scope: %v", q)
+			}
 			if calls == 1 {
-				return `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>more</NextContinuationToken><Contents><Key>a</Key><Size>1</Size></Contents></ListBucketResult>`
+				if q.Has("continuation-token") {
+					t.Fatal("initial request sent a token")
+				}
+				return `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>a+/=</NextContinuationToken><Contents><Key>data/a</Key><Size>1</Size></Contents><Contents><Key>data/b</Key><Size>1</Size></Contents></ListBucketResult>`
 			}
-			if calls > 2 || r.URL.Query().Get("continuation-token") != "more" {
-				t.Fatal("missing internal page marker")
+			if calls > 3 || q.Get("continuation-token") != "a+/=" {
+				t.Fatal("missing page marker")
 			}
-			return `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>b</Key><Size>1</Size></Contents></ListBucketResult>`
+			return `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>data/c</Key><Size>1</Size></Contents></ListBucketResult>`
 		})
+		s.(*Storage).workDir = "/data/"
 		it, err := s.List("", pairs.WithListMode(mode))
-		if err != nil {
-			t.Fatal(err)
+		if err != nil || it.ContinuationToken() != "" {
+			t.Fatalf("initial state: %v", err)
 		}
 		for _, want := range []string{"a", "b"} {
 			o, err := it.Next()
-			if err != nil || o.Path != want || it.ContinuationToken() != "" {
-				t.Fatalf("internal marker exposed or wrong object %s: %v", want, err)
+			if err != nil || o.Path != want || (it.ContinuationToken() != "") != (want == "b") {
+				t.Fatalf("wrong checkpoint at %s: %v", want, err)
 			}
 		}
-		if _, err = it.Next(); err != types.IterateDone {
+		resumed, err := s.List("", pairs.WithListMode(mode), pairs.WithContinuationToken(it.ContinuationToken()))
+		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = s.List("", pairs.WithContinuationToken("more")); !errors.Is(err, services.ErrCapabilityInsufficient) {
-			t.Fatal("accepted unsupported continuation")
+		for _, next := range []*types.ObjectIterator{it, resumed} {
+			if o, err := next.Next(); err != nil || o.Path != "c" || next.ContinuationToken() != "" {
+				t.Fatalf("last page: %v", err)
+			}
+			if _, err := next.Next(); err != types.IterateDone {
+				t.Fatal(err)
+			}
 		}
 	}
 }
@@ -97,5 +110,73 @@ func TestNextUploadMarkers(t *testing.T) {
 	o, err := it.Next()
 	if err != nil || o.Path != "b" || it.ContinuationToken() != "" {
 		t.Fatalf("multipart listing: %v", err)
+	}
+}
+
+func TestResumeUploads(t *testing.T) {
+	calls := 0
+	s := listFixture(t, func(r *http.Request) string {
+		calls++
+		if calls == 1 {
+			return `<ListMultipartUploadsResult><IsTruncated>true</IsTruncated><NextKeyMarker>a &amp;+%</NextKeyMarker><NextUploadIdMarker>id+/=</NextUploadIdMarker><Upload><Key>a &amp;+%</Key><UploadId>id+/=</UploadId></Upload></ListMultipartUploadsResult>`
+		}
+		if calls != 2 || r.URL.Query().Get("key-marker") != "a &+%" || r.URL.Query().Get("upload-id-marker") != "id+/=" {
+			t.Fatal("lost multipart markers")
+		}
+		return `<ListMultipartUploadsResult><Upload><Key>a &amp;+%</Key><UploadId>second</UploadId></Upload></ListMultipartUploadsResult>`
+	})
+	mode := pairs.WithListMode(types.ListModePart)
+	it, err := s.List("", mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := it.Next(); err != nil || it.ContinuationToken() == "" {
+		t.Fatalf("missing upload checkpoint: %v", err)
+	}
+	resumed, err := s.List("", mode, pairs.WithContinuationToken(it.ContinuationToken()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o, err := resumed.Next(); err != nil || o.MustGetMultipartID() != "second" || resumed.ContinuationToken() != "" {
+		t.Fatalf("second upload: %v", err)
+	}
+	for _, bad := range []string{"key", "&id", "a&%x", "%x&b", "a&b&c"} {
+		if _, err := s.List("", mode, pairs.WithContinuationToken(bad)); !errors.Is(err, types.ErrInvalidContinuationToken) {
+			t.Errorf("invalid upload token %q: %v", bad, err)
+		}
+	}
+}
+
+func TestResumeParts(t *testing.T) {
+	calls := 0
+	s := listFixture(t, func(r *http.Request) string {
+		calls++
+		if calls == 1 {
+			return `<ListPartsResult><IsTruncated>true</IsTruncated><NextPartNumberMarker>2</NextPartNumberMarker><Part><PartNumber>2</PartNumber><Size>3</Size></Part></ListPartsResult>`
+		}
+		if calls != 2 || r.URL.Query().Get("part-number-marker") != "2" || r.URL.Query().Get("uploadId") != "upload" {
+			t.Fatal("lost part marker or upload ID")
+		}
+		return `<ListPartsResult><Part><PartNumber>3</PartNumber><Size>4</Size></Part></ListPartsResult>`
+	})
+	o := s.Create("key", pairs.WithMultipartID("upload"))
+	it, err := s.ListMultipart(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if part, err := it.Next(); err != nil || part.Index != 1 || it.ContinuationToken() == "" {
+		t.Fatalf("missing part checkpoint: %v", err)
+	}
+	resumed, err := s.ListMultipart(o, pairs.WithContinuationToken(it.ContinuationToken()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if part, err := resumed.Next(); err != nil || part.Index != 2 || resumed.ContinuationToken() != "" {
+		t.Fatalf("second page: %v", err)
+	}
+	for _, bad := range []string{"0", "no", "-1", "10000"} {
+		if _, err := s.ListMultipart(o, pairs.WithContinuationToken(bad)); !errors.Is(err, types.ErrInvalidContinuationToken) {
+			t.Errorf("invalid part token %q: %v", bad, err)
+		}
 	}
 }

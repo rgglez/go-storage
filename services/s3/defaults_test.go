@@ -19,11 +19,12 @@ import (
 type captureClient struct {
 	request *http.Request
 	header  http.Header
+	body    string
 }
 
 func (c *captureClient) Do(req *http.Request) (*http.Response, error) {
 	c.request = req
-	return &http.Response{StatusCode: http.StatusOK, Header: c.header.Clone(), Body: http.NoBody, Request: req}, nil
+	return &http.Response{StatusCode: http.StatusOK, Header: c.header.Clone(), Body: io.NopCloser(strings.NewReader(c.body)), Request: req}, nil
 }
 
 // Capture requests after SDK serialization and signing, without a network.
@@ -223,5 +224,57 @@ func TestOptionalEncryptionMetadata(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMultipartDefaults(t *testing.T) {
+	isolateAWSConfig(t)
+	store, err := NewStorager(pairs.WithName("test-bucket"), pairs.WithCredential("hmac:test:fake"),
+		pairs.WithLocation("us-east-1"), WithDefaultStorageClass("STANDARD_IA"),
+		pairs.WithDefaultContentType("text/plain"), WithDefaultServerSideEncryption("AES256"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := store.(*Storage)
+	c := &captureClient{}
+	s.service = captureRequests(s.service, c)
+	if _, err := store.CreateMultipart("key"); err != nil {
+		t.Fatal(err)
+	}
+	h := c.request.Header
+	if h.Get("X-Amz-Storage-Class") != "STANDARD_IA" || h.Get("Content-Type") != "text/plain" || h.Get("X-Amz-Server-Side-Encryption") != "AES256" {
+		t.Fatal("multipart initiation lost storage class, content type or encryption")
+	}
+}
+
+func TestServiceLocation(t *testing.T) {
+	isolateAWSConfig(t)
+	t.Setenv("AWS_REGION", "us-east-2")
+	srv, err := NewServicer(pairs.WithCredential("hmac:test:fake"), pairs.WithLocation("us-east-1"),
+		WithDefaultServicePairs(types.DefaultServicePairs{Get: []types.Pair{pairs.WithLocation("eu-west-1")}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := srv.(*Service)
+	c := &captureClient{}
+	s.service = captureRequests(s.service, c)
+	for _, tc := range []struct {
+		region string
+		opts   []types.Pair
+	}{{"eu-west-1", nil}, {"us-west-2", []types.Pair{pairs.WithLocation("us-west-2")}}} {
+		st, err := srv.Get("test-bucket", tc.opts...)
+		if err != nil || st.(*Storage).service.Options().Region != tc.region {
+			t.Fatalf("Get: expected region %s, err %v", tc.region, err)
+		}
+	}
+	st, err := srv.Create("test-bucket", pairs.WithLocation("eu-west-1"))
+	if err != nil || st.(*Storage).service.Options().Region != "eu-west-1" || !strings.Contains(c.request.Header.Get("Authorization"), "/eu-west-1/s3/") {
+		t.Fatalf("Create did not use requested region: %v", err)
+	}
+	if err := srv.Delete("test-bucket", pairs.WithLocation("us-west-2")); err != nil || !strings.Contains(c.request.Header.Get("Authorization"), "/us-west-2/s3/") {
+		t.Fatalf("Delete did not use requested region: %v", err)
+	}
+	if err := srv.Delete("test-bucket"); err != nil || !strings.Contains(c.request.Header.Get("Authorization"), "/us-east-1/s3/") {
+		t.Fatalf("lost factory region: %v", err)
 	}
 }
