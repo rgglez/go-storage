@@ -435,7 +435,7 @@ curl -fsS --retry 12 --retry-connrefused --retry-delay 1 \
 )
 ```
 
-Un listado vacío puede ser correcto en una cuenta nueva. Se redujo el rango pasivo de CI a diez puertos para el laboratorio. Si el inicio de sesión funciona pero falla el listado, revisar el mapeo de esos puertos y `PASV_ADDRESS`. Comprobar los casos omitidos por la inicialización de `Features()` en FTP descrita en la auditoría. Para detener el servicio, ejecutar `almacen_lab stop ftp`.
+Un listado vacío puede ser correcto en una cuenta nueva. Se redujo el rango pasivo de CI a diez puertos para el laboratorio. Si el inicio de sesión funciona pero falla el listado, revisar el mapeo de esos puertos y `PASV_ADDRESS`. La suite comprueba también los directorios y la reanudación de listados. Para detener el servicio, ejecutar `almacen_lab stop ftp`.
 
 ### 6.5. Kubo para IPFS
 
@@ -811,3 +811,7 @@ La prueba local `TestOptionalEncryptionMetadata` reprodujo el fallo de la línea
 ### 2026-12-18 · Listados y cierre de escrituras en HDFS
 
 Se repitió la sección 6.6 contra Hadoop 3.4.1. **Pasaron las 29 pruebas y subpruebas de HDFS en tres ejecuciones consecutivas** con `-race`. El listado y el token de reanudación conservan el subdirectorio solicitado. El identificador incluye también el nombre de la entrada. El cliente reintenta el cierre únicamente cuando el SDK devuelve `hdfs.ErrReplicating`. La espera acumulada está limitada a 1,27 segundos y admite cancelación. Las pruebas del módulo simulan el error transitorio, la cancelación y un fallo permanente.
+
+### 2026-12-18 · F4.7 · Directorios y escrituras de FTP
+
+Tras corregir la creación de directorios y la cuenta de bytes escritos, **pasaron las 29 pruebas y subpruebas** de la sección 6.4 con vsftpd y `-race`. Se incluyeron la suite común de directorios y una prueba de subdirectorios con dos archivos que comprueba conflictos de nombre, el borrado rechazado y la reanudación del listado. También pasaron las dos pruebas del módulo con el servidor simulado. La segunda generación produjo el mismo archivo y la única operación que cambió en la matriz fue `ftp,Storage,CreateDir`.

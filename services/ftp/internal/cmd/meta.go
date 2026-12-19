@@ -28,13 +28,14 @@ var Metadata = def.Metadata{
 	Service: def.Service{},
 	Storage: def.Storage{
 		Features: types.StorageFeatures{
-			Create:   true,
-			Delete:   true,
-			List:     true,
-			Metadata: true,
-			Read:     true,
-			Stat:     true,
-			Write:    true,
+			Create:    true,
+			CreateDir: true,
+			Delete:    true,
+			List:      true,
+			Metadata:  true,
+			Read:      true,
+			Stat:      true,
+			Write:     true,
 		},
 
 		Create: []def.Pair{

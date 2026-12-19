@@ -281,7 +281,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [ ] **F4.4** GCS. Completar Copy y evaluar cómo ofrecer el ciclo multipart con la semántica de la API.
 - [ ] **F4.5** MinIO. Implementar multipart y verificar las operaciones compatibles con S3.
 - [ ] **F4.6** COS. Completar Copy y Append.
-- [ ] **F4.7** FTP. Adaptar la firma de `createDir`, habilitarla y verificar las características de la instancia.
+- [x] **F4.7** FTP. Adaptar la firma de `createDir`, habilitarla y verificar las características de la instancia.
 - [ ] **F4.8** Dropbox y Google Drive. Completar Copy y Move en Dropbox y Move en Google Drive.
 - [ ] **F4.9** BOS, Kodo y USS. Completar multipart y evaluar Append en BOS.
 - [ ] **F4.10** Azure Files y Storj. Resolver el alcance de Servicer y la disponibilidad de Append en Azure Files.
@@ -548,3 +548,9 @@ El [contrato de reanudación](docs/README/ARCHITECTURE.md#72-continuable-interfa
 Conviene reiniciar los listados que guardaron tokens de la implementación anterior. Se corrigió también la preparación aleatoria de la prueba de listados que fallaba de forma intermitente desde F2.2. Véanse los [resultados y las limitaciones](ENTORNO-PRUEBAS.md#2026-12-18--f25--pruebas-de-iteradores-y-reanudación).
 
 **Siguiente paso.** En F2.6, normalizar los errores de `NewServicer` en los proveedores sin operaciones de servicio y verificar las correcciones previas de `Features()` y de los cinco constructores de la sección 5.1.
+
+### 2026-12-18 · F4.7 · Directorios y escrituras de FTP
+
+Se adelantó esta etapa tras reproducir los fallos de la sección 6.4 del entorno de pruebas. Se alinearon la firma de `createDir`, los metadatos y el despacho generado. `Features().CreateDir` está habilitado. Se comprobó la creación repetida, la consulta de directorios vacíos, el borrado mediante `RMD` y la conservación de un directorio con archivos. Las escrituras crean los padres necesarios y devuelven el número de bytes leídos de la fuente dentro del límite solicitado.
+
+La matriz refleja el nuevo despacho de `CreateDir`. La apertura de FTP sigue marcada como pendiente en la sonda sin servidores. Se probó por separado con vsftpd en la [integración de FTP](ENTORNO-PRUEBAS.md#2026-12-18--f47--directorios-y-escrituras-de-ftp).

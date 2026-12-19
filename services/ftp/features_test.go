@@ -74,7 +74,7 @@ func ftpFixture(t *testing.T) *Storage {
 
 func TestStorageFeatures(t *testing.T) {
 	s := ftpFixture(t)
-	if s.Features() != (&Factory{}).storageFeatures() {
+	if !s.Features().CreateDir || s.Features() != (&Factory{}).storageFeatures() {
 		t.Fatal("FTP features differ from factory")
 	}
 }

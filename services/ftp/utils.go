@@ -157,12 +157,41 @@ func (s *Storage) connect() error {
 	return nil
 }
 
-func (s *Storage) makeDir(path string) error {
-	if path == s.workDir || path == "." {
+// LIST on a directory returns its children. Look in its parent to stat
+// the directory itself, even when it is empty.
+func (s *Storage) lookup(rp string) (*ftp.Entry, error) {
+	rp = filepath.Clean(rp)
+	entries, err := s.connection.List(filepath.Dir(rp))
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.Name == filepath.Base(rp) {
+			return entry, nil
+		}
+	}
+	return nil, services.ErrObjectNotExist
+}
+
+func (s *Storage) makeDir(rp string) error {
+	rp = filepath.Clean(rp)
+	parent := filepath.Dir(rp)
+	if rp == filepath.Clean(s.workDir) || rp == parent {
 		return nil
 	}
-	rp := s.getAbsPath(path)
-	return s.connection.MakeDir(rp)
+	if err := s.makeDir(parent); err != nil {
+		return err
+	}
+	if err := s.connection.MakeDir(rp); err != nil {
+		entry, lookupErr := s.lookup(rp)
+		if lookupErr != nil {
+			return err
+		}
+		if entry.Type != ftp.EntryTypeFolder {
+			return services.ErrObjectModeInvalid
+		}
+	}
+	return nil
 }
 
 // getAbsPath will calculate object storage's abs path(include workDir).
@@ -181,8 +210,8 @@ func (s *Storage) getAbsPath(path string) string {
 
 // getRelPath will get object storage's rel path(exclude workDir).
 func (s *Storage) getRelPath(path string) string {
-	path = strings.TrimPrefix(path, string(filepath.Separator))
-	return strings.TrimPrefix(path, s.workDir)
+	prefix := strings.TrimSuffix(s.workDir, "/") + "/"
+	return strings.TrimPrefix(path, prefix)
 }
 
 func (s *Storage) getNameList(path string) (namelist []string, err error) {

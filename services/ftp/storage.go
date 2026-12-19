@@ -54,9 +54,9 @@ func (s *Storage) create(path string, opt pairStorageCreate) (o *types.Object) {
 	return o
 }
 
-func (s *Storage) createDir(ctx context.Context, path string) (o *types.Object, err error) {
+func (s *Storage) createDir(ctx context.Context, path string, opt pairStorageCreateDir) (o *types.Object, err error) {
 	rp := s.getAbsPath(path)
-	err = s.connection.MakeDir(rp)
+	err = s.makeDir(rp)
 	if err != nil {
 		return nil, err
 	}
@@ -69,16 +69,19 @@ func (s *Storage) createDir(ctx context.Context, path string) (o *types.Object, 
 
 func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete) (err error) {
 	rp := s.getAbsPath(path)
-	err = s.connection.Delete(rp)
-	if err != nil {
-		var txtErr *textproto.Error
-		// ignore error with code ftp.StatusFileUnavailable, to make delete idempotent
-		if errors.As(err, &txtErr) && (txtErr.Code == ftp.StatusFileUnavailable || txtErr.Code == ftp.StatusFileActionIgnored) {
+	if opt.HasObjectMode && opt.ObjectMode.IsDir() {
+		err = s.connection.RemoveDir(rp)
+	} else {
+		err = s.connection.Delete(rp)
+	}
+	var reply *textproto.Error
+	if errors.As(err, &reply) && (reply.Code == ftp.StatusFileUnavailable || reply.Code == ftp.StatusFileActionIgnored) {
+		// 550 can also mean permission denied or directory not empty.
+		if _, lookupErr := s.lookup(rp); errors.Is(lookupErr, services.ErrObjectNotExist) {
 			return nil
 		}
-		return err
 	}
-	return nil
+	return err
 }
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
@@ -133,25 +136,12 @@ func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairSt
 
 func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o *types.Object, err error) {
 	rp := s.getAbsPath(path)
-	fl, err := s.connection.List(rp)
+	fe, err := s.lookup(rp)
 	if err != nil {
-		flst, err := s.connection.List(filepath.Dir(rp))
-		if err != nil {
-			return nil, err
-		}
-		for i := range flst {
-			if filepath.Base(rp) == flst[i].Name {
-				fl = []*ftp.Entry{flst[i]}
-				break
-			}
-		}
+		return nil, err
 	}
-	if len(fl) == 0 {
-		return nil, services.ErrObjectNotExist
-	}
-	var fe *ftp.Entry = fl[0]
-	if fe == nil {
-		return nil, services.ErrObjectNotExist
+	if opt.HasObjectMode && opt.ObjectMode.IsDir() && fe.Type != ftp.EntryTypeFolder {
+		return nil, services.ErrObjectModeInvalid
 	}
 	o = s.newObject(true)
 	o.ID = rp
@@ -162,11 +152,7 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 		return
 	case ftp.EntryTypeLink:
 		o.Mode |= types.ModeLink
-		target := fe.Target
-		if err != nil {
-			return nil, err
-		}
-		o.SetLinkTarget(target)
+		o.SetLinkTarget(fe.Target)
 	default:
 		o.Mode |= types.ModeRead | types.ModePage | types.ModeAppend
 		o.SetContentLength(int64(fe.Size))
@@ -180,23 +166,21 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 
 func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int64, opt pairStorageWrite) (n int64, err error) {
 	rp := s.getAbsPath(path)
-	err = s.makeDir(filepath.Dir(rp))
-	if err != nil {
-		return
+	if size < 0 {
+		return 0, services.ErrRestrictionDissatisfied
 	}
 	if size == 0 {
-		r = bytes.NewReader([]byte{})
-	}
-	if r == nil {
+		r = bytes.NewReader(nil)
+	} else if r == nil {
 		return 0, services.ErrObjectNotExist
 	}
-	lr := io.LimitReader(r, size)
+	if err = s.makeDir(filepath.Dir(rp)); err != nil {
+		return 0, err
+	}
 	if opt.HasIoCallback {
-		lr = iowrap.CallbackReader(lr, opt.IoCallback)
+		r = iowrap.CallbackReader(r, opt.IoCallback)
 	}
+	lr := &io.LimitedReader{R: r, N: size}
 	err = s.connection.Stor(rp, lr)
-	if err != nil {
-		return
-	}
-	return
+	return size - lr.N, err
 }

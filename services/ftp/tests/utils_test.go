@@ -31,7 +31,7 @@ func initTest(t *testing.T) (store types.Storager) {
 		ps.WithEndpoint(os.Getenv("STORAGE_FTP_ENDPOINT")),
 	)
 	if err != nil {
-		t.Errorf("create storager: %v", err)
+		t.Fatalf("create storager: %v", err)
 	}
 
 	return
