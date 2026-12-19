@@ -25,16 +25,20 @@ import (
 )
 
 func setupTest(t *testing.T) types.Storager {
-	t.Log("Setup test for minio")
+	return setupAt(t, "/"+uuid.New().String()+"/")
+}
+
+func setupAt(t *testing.T, dir string) types.Storager {
+	t.Helper()
 
 	store, err := minio.NewStorager(
 		ps.WithCredential(os.Getenv("STORAGE_MINIO_CREDENTIAL")),
 		ps.WithEndpoint(os.Getenv("STORAGE_MINIO_ENDPOINT")),
 		ps.WithName(os.Getenv("STORAGE_MINIO_NAME")),
-		ps.WithWorkDir("/"+uuid.New().String()),
+		ps.WithWorkDir(dir),
 	)
 	if err != nil {
-		t.Errorf("new storager: %v", err)
+		t.Fatalf("new storager: %v", err)
 	}
 	return store
 }

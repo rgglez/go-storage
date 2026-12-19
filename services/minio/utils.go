@@ -166,7 +166,7 @@ func formatError(err error) error {
 		switch e.Code {
 		case "AccessDenied":
 			return fmt.Errorf("%w, %v", services.ErrPermissionDenied, err)
-		case "NoSuchKey":
+		case "NoSuchKey", "NoSuchUpload":
 			return fmt.Errorf("%w, %v", services.ErrObjectNotExist, err)
 		case "InternalError":
 			return fmt.Errorf("%w, %v", services.ErrServiceInternal, err)
@@ -234,11 +234,10 @@ func (s *Storage) formatError(op string, err error, path ...string) error {
 
 // getAbsPath will calculate object storage's abs path
 func (s *Storage) getAbsPath(path string) string {
-	if strings.HasPrefix(path, s.workDir) {
+	if strings.HasPrefix(path, "/") {
 		return strings.TrimPrefix(path, "/")
 	}
-	prefix := strings.TrimPrefix(s.workDir, "/")
-	return prefix + path
+	return strings.TrimPrefix(s.workDir, "/") + path
 }
 
 // getRelPath will get object storage's rel path.

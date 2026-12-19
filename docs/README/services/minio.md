@@ -80,6 +80,60 @@ store, err := services.NewStoragerFromString(
 | `Multiparter` | Yes |
 | `Copier` | Yes |
 
+## Writing and reading objects
+
+`Write` accepts `ps.WithContentType`, `minio.WithStorageClass` and
+`ps.WithContentMd5`. With an MD5 digest, the adapter sends one `PutObject`
+request that carries it. The server rejects content that does not match, and
+S3 limits that request to 5 GiB. Without a digest, the SDK can split large writes
+into parts itself. A reader that ends before `size` bytes makes the write fail
+without publishing the object.
+
+`Read` accepts `ps.WithOffset` and `ps.WithSize`. If both the copy and closing the
+response fail, the caller receives the copy error.
+
+## Server-side copy
+
+`sto.Copy("reports/source.txt", "archive/copy.txt")` issues one `CopyObject`
+request in the same bucket. Relative keys use the configured work directory.
+A leading slash selects a key from the bucket root. S3 limits a single copy to
+sources of up to 5 GiB.
+
+## Multipart uploads
+
+Start with `sto.CreateMultipart(path)`. It accepts `ps.WithContentType` and
+`minio.WithStorageClass`. Use `sto.WriteMultipart` with a zero-based index and
+keep the returned parts for `sto.CompleteMultipart`. The adapter converts
+indices to S3 part numbers, which start at one, and sorts the parts without
+changing the caller's slice. Each part accepts `ps.WithContentMd5(...)` and
+`ps.WithIoCallback(...)`. Every part except the last needs at least 5 MiB.
+The server checks that rule only when the upload is completed. A rejected
+completion keeps the upload open.
+
+To recover an upload, pass `ps.WithMultipartID(id)` to `sto.Stat(path, ...)`
+and call `sto.ListMultipart(obj)`. To discover pending uploads, use
+`sto.List(key, ps.WithListMode(types.ListModePart))`. To abort, call
+`sto.Delete(path, ps.WithMultipartID(id))`. Repeating the abort succeeds.
+Omitting the upload ID targets the published object. Aborting keeps a published
+object with the same key.
+
+MinIO RELEASE.2025-10-15 lists pending uploads only for an exact object key.
+A shorter prefix returns no uploads, although Amazon S3 accepts one. Abandoned
+uploads stay on the server until they are aborted or expire under the server's
+own cleanup settings.
+
+## Limits
+
+| Operation | Limit |
+|-----------|-------|
+| Write with `WithContentMd5`, `Copy` | 5 GiB |
+| Multipart part (`WriteMultipart`) | 5 MiB to 5 GiB, except the last part |
+| Max multipart parts | 10 000 |
+
+`sto.Metadata()` reports the multipart limits. The
+[integration tests](../../../services/minio/tests/) ran against a local MinIO
+server built from RELEASE.2025-10-15T17-29-55Z.
+
 ## References
 
 - [MinIO documentation](https://min.io/docs/minio/linux/index.html)

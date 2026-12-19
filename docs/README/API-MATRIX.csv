@@ -509,20 +509,20 @@ minio,Service,Get,Servicer Yes,true,delegate,body,,ok,true
 minio,Service,List,Servicer Yes,true,delegate,body,,ok,true
 minio,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 minio,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
-minio,Storage,CompleteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+minio,Storage,CompleteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 minio,Storage,Copy,Copier Yes,true,delegate,body,,ok,true
 minio,Storage,Create,Storager Yes,true,delegate,body,VirtualDir,ok,true
 minio,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ok,false
 minio,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
 minio,Storage,CreateDir,,false,ErrNotImplemented,absent,,ok,false
 minio,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
-minio,Storage,CreateMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+minio,Storage,CreateMultipart,Multiparter Yes,true,delegate,body,,ok,true
 minio,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
 minio,Storage,Delete,Storager Yes,true,delegate,body,VirtualDir,ok,true
 minio,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
 minio,Storage,List,Storager Yes,true,delegate,body,,ok,true
 minio,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
-minio,Storage,ListMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+minio,Storage,ListMultipart,Multiparter Yes,true,delegate,body,,ok,true
 minio,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
 minio,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
 minio,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -537,7 +537,7 @@ minio,Storage,Stat,Storager Yes,true,delegate,body,VirtualDir,ok,true
 minio,Storage,Write,Storager Yes,true,delegate,body,,ok,true
 minio,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 minio,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
-minio,Storage,WriteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+minio,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 minio,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 obs,Service,Create,Servicer Yes,true,delegate,body,,ok,true
 obs,Service,Delete,Servicer Yes,true,delegate,body,,ok,true

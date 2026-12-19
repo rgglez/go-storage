@@ -36,3 +36,16 @@ type objectPageStatus struct {
 func (i *objectPageStatus) ContinuationToken() string {
 	return ""
 }
+
+type uploadPageStatus struct {
+	prefix, keyMarker, uploadIDMarker string
+}
+
+func (i *uploadPageStatus) ContinuationToken() string { return "" }
+
+type partPageStatus struct {
+	key, uploadID string
+	marker        int
+}
+
+func (i *partPageStatus) ContinuationToken() string { return "" }

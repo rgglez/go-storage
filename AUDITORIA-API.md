@@ -279,7 +279,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F4.2** OBS. Completar y habilitar Read, probar rangos y cierre de recursos e implementar multipart.
 - [x] **F4.3** Azure Blob. Completar Copy y multipart. Coordinar Block y Page con F6.1.
 - [x] **F4.4** GCS. Completar Copy y evaluar cómo ofrecer el ciclo multipart con la semántica de la API.
-- [ ] **F4.5** MinIO. Implementar multipart y verificar las operaciones compatibles con S3.
+- [x] **F4.5** MinIO. Implementar multipart y verificar las operaciones compatibles con S3.
 - [ ] **F4.6** COS. Completar Copy y Append.
 - [x] **F4.7** FTP. Adaptar la firma de `createDir`, habilitarla y verificar las características de la instancia.
 - [ ] **F4.8** Dropbox y Google Drive. Completar Copy y Move en Dropbox y Move en Google Drive.
@@ -645,3 +645,22 @@ Véanse los [resultados y límites de F4.3](ENTORNO-PRUEBAS.md#2026-12-18--f43--
 **Pendiente.** Los listados siguen sin `WithContinuationToken`, y el token devuelto es vacío según el contrato de F2.5. La [ficha de GCS](docs/README/services/gcs.md) corrige además el ejemplo de cifrado, que citaba funciones inexistentes.
 
 Véanse los [resultados y límites de F4.4](ENTORNO-PRUEBAS.md#2026-12-18--f44--gcs). La etapa siguiente es F4.5 para MinIO.
+
+### 2026-12-19 · F4.5 · MinIO
+
+**Completada** en `maintenance/api-audit` sobre `85fbb99`. La [matriz](docs/README/API-MATRIX.csv) registra cuatro operaciones habilitadas en [los metadatos de MinIO](services/minio/internal/cmd/meta.go) y en el adaptador regenerado: `CreateMultipart`, `WriteMultipart`, `ListMultipart` y `CompleteMultipart`. `Copy` ya estaba habilitada.
+
+- El ciclo multipart usa directamente la API S3 a través de `minio.Core` del SDK v7.0.70. Se siguió el modelo de F4.2: [el adaptador](services/minio/storage.go) convierte los índices a partir de cero en números de parte a partir de uno y ordena las partes sin modificar el slice del llamador. Solo cambia el modo del objeto tras completar la carga con éxito. `ListMultipart` y `ListModePart` paginan con los marcadores de S3 y detectan la falta de avance.
+- `Create`, `Stat` y `Delete` aceptan `WithMultipartID`. Repetir una cancelación que devuelve `NoSuchUpload` se considera éxito y `formatError` asigna ese código a `ErrObjectNotExist`. `CreateMultipart` acepta el tipo de contenido y la clase de almacenamiento. Cada parte acepta MD5 y callback de progreso. Los metadatos informan 10 000 partes de 5 MiB a 5 GiB.
+- **Verificación de las operaciones compatibles con S3.** Pasaron las suites compartidas `Storager`, `Copier` y `Multiparter`, además de la lectura por rangos a ambos lados de la unión de dos partes. Sigue omitida `TestListEmptyDir`, porque MinIO no declara `CreateDir`.
+- **Defectos corregidos durante la tarea.**
+  - `Write` aceptaba `WithContentMd5` sin enviarlo. Ahora se valida y se envía en una única solicitud `PutObject`, y el servidor rechaza el contenido que no coincide.
+  - El error de cierre de la lectura reemplazaba el error de copia. Ahora solo se informa si la copia terminó bien.
+  - `getAbsPath` trataba como absoluta solo una ruta que empezara por el directorio de trabajo. Ahora sigue la convención de los demás adaptadores: una barra inicial selecciona la raíz del bucket. El listado de directorio con ruta vacía ya no añade una barra al prefijo.
+  - La prueba de integración configuraba el directorio de trabajo sin barra final y no se detenía si fallaba la construcción.
+
+**Límites conocidos.** Una escritura con MD5 y `Copy` usan una sola solicitud, limitada a 5 GiB. Las partes intermedias menores de 5 MiB se rechazan al completar la carga, no al escribirlas. MinIO RELEASE.2025-10-15 lista las cargas pendientes solo con la clave exacta del objeto. Con un prefijo más corto devuelve una lista vacía, aunque Amazon S3 lo admite.
+
+**Pendiente.** `CreateDir` sigue sin implementarse en MinIO. Las clases de almacenamiento requieren un despliegue con codificación de borrado. La comprobación en otros servidores se solicita en la [guía de contribución](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
+
+Véanse los [resultados y límites de F4.5](ENTORNO-PRUEBAS.md#2026-12-19--f45--minio). La etapa siguiente es F4.6 para COS.
