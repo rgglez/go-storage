@@ -14,7 +14,10 @@
 package dropbox
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/dropbox/dropbox-sdk-go-unofficial/v6/dropbox"
@@ -67,7 +70,7 @@ func (f *Factory) newService() (srv *Service, err error) {
 type Storage struct {
 	f Factory
 
-	client files.Client
+	config dropbox.Config
 
 	workDir string
 
@@ -103,9 +106,7 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 		}
 	}()
 
-	cfg := dropbox.Config{
-		// Client: httpclient.New(opt.HTTPClientOptions),
-	}
+	var cfg dropbox.Config
 
 	cred, err := credential.Parse(f.Credential)
 	if err != nil {
@@ -119,11 +120,12 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 		return nil, services.PairUnsupportedError{Pair: ps.WithCredential(f.Credential)}
 	}
 
+	cfg.Client = dropbox.NewContext(cfg).Client
 	store = &Storage{
 		defaultPairs: f.storageDefaults(),
 		f:            *f,
 		features:     f.storageFeatures(),
-		client:       files.New(cfg),
+		config:       cfg,
 
 		workDir: "/",
 	}
@@ -134,33 +136,41 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 	return
 }
 
-// ref: https://www.dropbox.com/developers/documentation/http/documentation
-//
-// FIXME: I don't know how to handle dropbox's API error correctly, please give me some help.
+// The SDK constructs requests without a context. Bind each operation to its
+// own client while sharing the authenticated transport and connection pool.
+type contextTransport struct {
+	ctx  context.Context
+	base http.RoundTripper
+}
+
+func (t contextTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return t.base.RoundTrip(req.WithContext(t.ctx))
+}
+
+func (s *Storage) client(ctx context.Context) files.Client {
+	cfg := s.config
+	cfg.Client = &http.Client{Transport: contextTransport{ctx, cfg.Client.Transport}}
+	return files.New(cfg)
+}
+
 func formatError(err error) error {
-	if _, ok := err.(services.InternalError); ok {
+	var internal services.InternalError
+	if errors.As(err, &internal) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-
-	fn := func(errorSummary, s string) bool {
-		return strings.Contains(errorSummary, s)
-	}
-
 	switch e := err.(type) {
-	case files.GetMetadataAPIError:
-		if fn(e.ErrorSummary, "not_found") {
-			err = fmt.Errorf("%w: %v", services.ErrObjectNotExist, err)
+	case files.GetMetadataAPIError, files.DownloadAPIError:
+		if strings.HasPrefix(e.Error(), "path/not_found") {
+			return fmt.Errorf("%w: %w", services.ErrObjectNotExist, err)
 		}
-	case files.DownloadAPIError:
-		if fn(e.ErrorSummary, "not_found") {
-			err = fmt.Errorf("%w: %v", services.ErrObjectNotExist, err)
+	case files.CopyV2APIError, files.MoveV2APIError:
+		if strings.HasPrefix(e.Error(), "from_lookup/not_found") {
+			return fmt.Errorf("%w: %w", services.ErrObjectNotExist, err)
 		}
 	case auth.AccessAPIError:
-		err = fmt.Errorf("%w: %v", services.ErrPermissionDenied, err)
-	default:
-		err = fmt.Errorf("%w, %v", services.ErrUnexpected, err)
+		return fmt.Errorf("%w: %w", services.ErrPermissionDenied, err)
 	}
-	return err
+	return fmt.Errorf("%w: %w", services.ErrUnexpected, err)
 }
 
 func checkError(err error, codes ...string) bool {
@@ -173,15 +183,13 @@ func checkError(err error, codes ...string) bool {
 }
 
 func (s *Storage) getAbsPath(path string) string {
-	// Return workDir while input path is empty.
-	if path == "" {
-		return s.workDir
-	}
-	// Return directly if input path is already an absolute path.
 	if strings.HasPrefix(path, "/") {
 		return path
 	}
-	return s.workDir + "/" + path
+	if path == "" {
+		return s.workDir
+	}
+	return strings.TrimRight(s.workDir, "/") + "/" + path
 }
 
 func (s *Storage) formatError(op string, err error, path ...string) error {
@@ -199,7 +207,7 @@ func (s *Storage) formatError(op string, err error, path ...string) error {
 
 // getRelPath will get object storage's rel path.
 func (s *Storage) getRelPath(path string) string {
-	prefix := s.workDir + "/"
+	prefix := strings.TrimRight(s.workDir, "/") + "/"
 	return strings.TrimPrefix(path, prefix)
 }
 

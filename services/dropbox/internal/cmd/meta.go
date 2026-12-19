@@ -35,12 +35,14 @@ var Metadata = def.Metadata{
 		Features: types.StorageFeatures{
 			WriteEmptyObject: true,
 
+			Copy:         true,
 			Create:       true,
 			CreateDir:    true,
 			CreateAppend: true,
 			Delete:       true,
 			List:         true,
 			Metadata:     true,
+			Move:         true,
 			Read:         true,
 			Stat:         true,
 			Write:        true,

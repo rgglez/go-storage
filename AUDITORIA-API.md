@@ -282,7 +282,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F4.5** MinIO. Implementar multipart y verificar las operaciones compatibles con S3.
 - [x] **F4.6** COS. Completar Copy y Append.
 - [x] **F4.7** FTP. Adaptar la firma de `createDir`, habilitarla y verificar las características de la instancia.
-- [ ] **F4.8** Dropbox y Google Drive. Completar Copy y Move en Dropbox y Move en Google Drive.
+- [x] **F4.8** Dropbox y Google Drive. Completar Copy y Move en Dropbox y Move en Google Drive.
 - [ ] **F4.9** BOS, Kodo y USS. Completar multipart y evaluar Append en BOS.
 - [ ] **F4.10** Azure Files y Storj. Resolver el alcance de Servicer y la disponibilidad de Append en Azure Files.
 
@@ -681,3 +681,15 @@ Véanse los [resultados y límites de F4.5](ENTORNO-PRUEBAS.md#2026-12-19--f45--
 **Pendiente.** No hay emulador local de COS. Las pruebas usaron un servidor HTTP en memoria que reproduce el flujo de solicitudes, no el comportamiento del proveedor. La comprobación con una cuenta real se solicita en la [guía de contribución](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
 
 Véanse los [resultados y límites de F4.6](ENTORNO-PRUEBAS.md#2026-12-19--f46--cos). La etapa siguiente es F4.8 para Dropbox y Google Drive.
+
+### 2026-12-19 · F4.8 · Dropbox y Google Drive
+
+**Completada** en `maintenance/api-audit` sobre `4cbda68`. La [matriz](docs/README/API-MATRIX.csv) confirma que `Copy` y `Move` en Dropbox y `Move` en Google Drive pasaron de `ErrNotImplemented` a métodos habilitados en los metadatos, el código generado y las instancias. Ambas implementaciones operan sobre archivos y siguen el [contrato de reemplazo](docs/rfcs/134-write-behavior-consistency.md). Si las dos rutas corresponden al mismo identificador, la operación termina sin modificar el archivo.
+
+- [Dropbox](services/dropbox/storage.go) usa `CopyV2` y `MoveV2` del SDK v6.0.5. Para reemplazar un archivo, mueve el destino anterior a un nombre temporal en la misma carpeta. Si la transferencia falla, intenta restaurarlo. Si tiene éxito, elimina el respaldo con la revisión devuelta por Dropbox. El [transporte HTTP](services/dropbox/utils.go) propaga el contexto de cada llamada y permite hasta 30 segundos para recuperar o limpiar el respaldo después de una cancelación.
+- [Google Drive](services/gdrive/storage.go) usa `Files.Update` del SDK v0.183.0 para cambiar el nombre y, cuando corresponde, la carpeta del archivo. La copia existente eliminaba el destino antes de copiar y omitía la carpeta de destino. Ahora ambas operaciones resuelven las rutas por nombre y carpeta, descartan los elementos de la papelera, rechazan coincidencias múltiples y envían el destino anterior a la papelera solo después de la transferencia. Se invalidan las entradas afectadas de la caché. También se corrigieron el avance entre páginas y la gestión de errores de `Stat`.
+- Ambas lecturas cierran el cuerpo de la respuesta. Los errores de cancelación y las causas de los errores de transferencia se conservan para `errors.Is` y `errors.As`.
+
+**Límites.** Ninguno de los dos reemplazos es atómico. Si falla la recuperación o la limpieza en [Dropbox](docs/README/services/dropbox.md#copying-and-moving-files), el error indica la ruta temporal que conviene revisar. En [Drive](docs/README/services/gdrive.md#copying-and-moving-files), si falla el envío a la papelera, pueden quedar dos archivos con el mismo nombre. El error identifica el archivo anterior. La [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-19--f48--dropbox-y-google-drive) distingue la simulación HTTP de las integraciones pendientes con cuentas reales.
+
+**Siguiente paso.** F4.9. Empezar por [los metadatos de BOS](services/bos/internal/cmd/meta.go) y [su adaptador](services/bos/storage.go). Contrastar el SDK con las suites [Multiparter](tests/multiparter.go) y [Appender](tests/appender.go). Continuar con Kodo y USS. La [ficha de USS](docs/README/services/uss.md) ya indica que `Multiparter` no está disponible.

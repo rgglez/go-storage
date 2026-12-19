@@ -186,7 +186,7 @@ dropbox,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 dropbox,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 dropbox,Storage,CommitAppend,,true,delegate,body,,ok,true
 dropbox,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
-dropbox,Storage,Copy,Copier Yes,false,ErrNotImplemented,absent,,ok,false
+dropbox,Storage,Copy,Copier Yes,true,delegate,body,,ok,true
 dropbox,Storage,Create,Storager Yes,true,delegate,body,,ok,true
 dropbox,Storage,CreateAppend,,true,delegate,body,,ok,true
 dropbox,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
@@ -200,7 +200,7 @@ dropbox,Storage,List,Storager Yes,true,delegate,body,,ok,true
 dropbox,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
 dropbox,Storage,ListMultipart,,false,ErrNotImplemented,absent,,ok,false
 dropbox,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
-dropbox,Storage,Move,Mover Yes,false,ErrNotImplemented,absent,,ok,false
+dropbox,Storage,Move,Mover Yes,true,delegate,body,,ok,true
 dropbox,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
 dropbox,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ok,false
 dropbox,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ok,false
@@ -344,7 +344,7 @@ gdrive,Storage,List,Storager Yes,true,delegate,body,,ok,true
 gdrive,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
 gdrive,Storage,ListMultipart,,false,ErrNotImplemented,absent,,ok,false
 gdrive,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
-gdrive,Storage,Move,Mover Yes,false,ErrNotImplemented,absent,,ok,false
+gdrive,Storage,Move,Mover Yes,true,delegate,body,,ok,true
 gdrive,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
 gdrive,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ok,false
 gdrive,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ok,false

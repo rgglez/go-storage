@@ -15,12 +15,16 @@ package dropbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"path"
 	"strings"
+	"time"
 
 	"github.com/dropbox/dropbox-sdk-go-unofficial/v6/dropbox"
 	"github.com/dropbox/dropbox-sdk-go-unofficial/v6/dropbox/files"
+	"github.com/google/uuid"
 
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
@@ -53,7 +57,7 @@ func (s *Storage) commitAppend(ctx context.Context, o *types.Object, opt pairSto
 		Commit: input,
 	}
 
-	fileMetadata, err := s.client.UploadSessionFinish(finishArg, nil)
+	fileMetadata, err := s.client(ctx).UploadSessionFinish(finishArg, nil)
 	if err != nil {
 		return
 	}
@@ -63,6 +67,84 @@ func (s *Storage) commitAppend(ctx context.Context, o *types.Object, opt pairSto
 		o.Mode |= types.ModeRead
 	}
 
+	return nil
+}
+
+func (s *Storage) copy(ctx context.Context, src, dst string, opt pairStorageCopy) error {
+	return s.relocate(ctx, src, dst, false)
+}
+
+func (s *Storage) move(ctx context.Context, src, dst string, opt pairStorageMove) error {
+	return s.relocate(ctx, src, dst, true)
+}
+
+func (s *Storage) relocate(ctx context.Context, src, dst string, move bool) error {
+	if src == "" || dst == "" || strings.HasSuffix(src, "/") || strings.HasSuffix(dst, "/") {
+		return services.ErrObjectModeInvalid
+	}
+	client := s.client(ctx)
+	src, dst = s.getAbsPath(src), s.getAbsPath(dst)
+	metadata, err := client.GetMetadata(files.NewGetMetadataArg(src))
+	if err != nil {
+		return err
+	}
+	source, ok := metadata.(*files.FileMetadata)
+	if !ok {
+		return services.ErrObjectModeInvalid
+	}
+
+	transfer := client.CopyV2
+	if move {
+		transfer = client.MoveV2
+	}
+	arg := files.NewRelocationArg(source.Id, dst)
+	metadata, err = client.GetMetadata(files.NewGetMetadataArg(dst))
+	if err != nil {
+		if !errors.Is(formatError(err), services.ErrObjectNotExist) {
+			return err
+		}
+		_, err = transfer(arg)
+		return err
+	}
+	target, ok := metadata.(*files.FileMetadata)
+	if !ok {
+		return services.ErrObjectModeInvalid
+	}
+	if source.Id == target.Id {
+		return nil
+	}
+
+	// Dropbox has no overwrite flag. Keep the previous file in the same
+	// folder until publication succeeds. Never auto-rename on a conflict.
+	dir, _ := path.Split(dst)
+	backup := dir + ".go-storage-" + uuid.NewString()
+	saved, err := client.MoveV2(files.NewRelocationArg(target.Id, backup))
+	if err != nil {
+		return fmt.Errorf("stage destination at %q: %w", backup, err)
+	}
+	var previous *files.FileMetadata
+	if saved != nil {
+		previous, _ = saved.Metadata.(*files.FileMetadata)
+	}
+	if previous == nil || previous.Id != target.Id || previous.Rev == "" {
+		err = fmt.Errorf("cannot verify backup at %q", backup)
+	} else {
+		_, err = transfer(arg)
+	}
+
+	// A canceled caller must not prevent recovery of the previous file.
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	cleanup := s.client(cleanupCtx)
+	if err != nil {
+		if _, restoreErr := cleanup.MoveV2(files.NewRelocationArg(target.Id, dst)); restoreErr != nil {
+			return fmt.Errorf("%w (restore %q: %w)", err, backup, restoreErr)
+		}
+		return err
+	}
+	if _, err = cleanup.DeleteV2(&files.DeleteArg{Path: backup, ParentRev: previous.Rev}); err != nil {
+		return fmt.Errorf("remove backup %q: %w", backup, err)
+	}
 	return nil
 }
 
@@ -90,7 +172,7 @@ func (s *Storage) createAppend(ctx context.Context, path string, opt pairStorage
 		},
 	}
 
-	res, err := s.client.UploadSessionStart(startArg, nil)
+	res, err := s.client(ctx).UploadSessionStart(startArg, nil)
 	if err != nil {
 		return
 	}
@@ -111,7 +193,7 @@ func (s *Storage) createAppend(ctx context.Context, path string, opt pairStorage
 func (s *Storage) createDir(ctx context.Context, path string, opt pairStorageCreateDir) (o *types.Object, err error) {
 	rp := s.getAbsPath(path)
 
-	res, err := s.client.CreateFolderV2(&files.CreateFolderArg{
+	res, err := s.client(ctx).CreateFolderV2(&files.CreateFolderArg{
 		Path: rp,
 	})
 	if err != nil && checkError(err, files.CreateFolderErrorPath, files.WriteErrorConflict, files.WriteConflictErrorFolder) {
@@ -148,7 +230,7 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 
 	// If the path is a folder, all its contents will be deleted too.
 	// ref: https://www.dropbox.com/developers/documentation/http/documentation#files-delete
-	_, err = s.client.DeleteV2(input)
+	_, err = s.client(ctx).DeleteV2(input)
 	if err != nil && checkError(err, files.DeleteErrorPathLookup, files.LookupErrorNotFound) {
 		// Omit `path_lookup/not_found` error here.
 		// ref: [GSP-46](https://github.com/rgglez/specs/blob/master/rfcs/46-idempotent-delete.md)
@@ -196,12 +278,12 @@ func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) er
 	var output *files.ListFolderResult
 
 	if input.cursor == "" {
-		output, err = s.client.ListFolder(&files.ListFolderArg{
+		output, err = s.client(ctx).ListFolder(&files.ListFolderArg{
 			Path:      input.path,
 			Recursive: input.recursive,
 		})
 	} else {
-		output, err = s.client.ListFolderContinue(&files.ListFolderContinueArg{
+		output, err = s.client(ctx).ListFolderContinue(&files.ListFolderContinueArg{
 			Cursor: input.cursor,
 		})
 	}
@@ -245,11 +327,12 @@ func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairSt
 		input.ExtraHeaders["Range"] = fmt.Sprintf("bytes=%d-%d", opt.Offset, opt.Offset+opt.Size-1)
 	}
 
-	_, rc, err := s.client.Download(input)
+	_, rc, err := s.client(ctx).Download(input)
 	if err != nil {
 		return 0, err
 	}
 
+	defer rc.Close()
 	if opt.HasIoCallback {
 		rc = iowrap.CallbackReadCloser(rc, opt.IoCallback)
 	}
@@ -264,7 +347,7 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 		Path: rp,
 	}
 
-	output, err := s.client.GetMetadata(input)
+	output, err := s.client(ctx).GetMetadata(input)
 	if err != nil {
 		return nil, err
 	}
@@ -274,8 +357,10 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 		o = s.formatFolderObject(path, meta)
 	case *files.FileMetadata:
 		o = s.formatFileObject(path, meta)
+	default:
+		return nil, services.ErrObjectModeInvalid
 	}
-
+	o.Path = path
 	return o, nil
 }
 
@@ -310,7 +395,7 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 		},
 	}
 
-	_, err = s.client.Upload(input, r)
+	_, err = s.client(ctx).Upload(input, r)
 	if err != nil {
 		return 0, err
 	}
@@ -333,7 +418,7 @@ func (s *Storage) writeAppend(ctx context.Context, o *types.Object, r io.Reader,
 		Close:  false,
 	}
 
-	err = s.client.UploadSessionAppendV2(appendArg, r)
+	err = s.client(ctx).UploadSessionAppendV2(appendArg, r)
 	if err != nil {
 		return
 	}

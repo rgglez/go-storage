@@ -15,9 +15,10 @@ package gdrive
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
+	"path"
 	"strings"
 
 	"google.golang.org/api/drive/v3"
@@ -30,35 +31,73 @@ import (
 
 const directoryMimeType = "application/vnd.google-apps.folder"
 
-func (s *Storage) copy(ctx context.Context, src string, dst string, opt pairStorageCopy) (err error) {
+func (s *Storage) copy(ctx context.Context, src, dst string, opt pairStorageCopy) error {
+	return s.transfer(ctx, src, dst, false)
+}
 
-	var dstFile *drive.File
+func (s *Storage) move(ctx context.Context, src, dst string, opt pairStorageMove) error {
+	return s.transfer(ctx, src, dst, true)
+}
 
-	srcFileId, err := s.pathToId(ctx, src)
+func (s *Storage) transfer(ctx context.Context, src, dst string, move bool) error {
+	if src == "" || dst == "" || strings.HasSuffix(src, "/") || strings.HasSuffix(dst, "/") {
+		return services.ErrObjectModeInvalid
+	}
+	src, dst = s.getAbsPath(src), s.getAbsPath(dst)
+	// Resolve both names afresh. A stale ID could refer to a different path.
+	source, err := s.lookup(ctx, src)
 	if err != nil {
 		return err
 	}
-
-	dstFileId, err := s.pathToId(ctx, dst)
+	if source == nil {
+		return services.ErrObjectNotExist
+	}
+	if source.MimeType == directoryMimeType {
+		return services.ErrObjectModeInvalid
+	}
+	dir, name := path.Split(dst)
+	parent, err := s.createDirs(ctx, dir)
 	if err != nil {
 		return err
 	}
-
-	// FIXME: I don't know how to directly copy a file into an existing one
-	if dstFileId != "" {
-		err = s.service.Files.Delete(dstFileId).Do()
-		if err != nil {
-			return err
+	target, err := s.searchContentInDir(ctx, parent, name)
+	if err != nil {
+		return err
+	}
+	if target != nil {
+		if target.MimeType == directoryMimeType {
+			return services.ErrObjectModeInvalid
+		}
+		if target.Id == source.Id {
+			return nil
 		}
 	}
-	dstFile = &drive.File{
-		Name: s.getFileName(dst),
+
+	defer s.cache.Del(dst)
+	if move {
+		defer s.cache.Del(src)
+		update := s.service.Files.Update(source.Id, &drive.File{Name: name})
+		if srcDir, _ := path.Split(src); srcDir != dir {
+			if len(source.Parents) != 1 {
+				return fmt.Errorf("move requires a single source parent: %w", services.ErrCapabilityInsufficient)
+			}
+			update.AddParents(parent).RemoveParents(source.Parents[0])
+		}
+		_, err = update.Context(ctx).Do()
+	} else {
+		file := &drive.File{Name: name, Parents: []string{parent}}
+		_, err = s.service.Files.Copy(source.Id, file).Context(ctx).Do()
 	}
-	_, err = s.service.Files.Copy(srcFileId, dstFile).Context(ctx).Do()
-	if err != nil {
+	if err != nil || target == nil {
 		return err
 	}
 
+	// Drive allows duplicate names. Only retire the old ID after the new
+	// file is in place. Never delete the old file on a failed transfer.
+	_, err = s.service.Files.Update(target.Id, &drive.File{Trashed: true}).Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("transfer succeeded but could not trash previous file %q: %w", target.Id, err)
+	}
 	return nil
 }
 
@@ -71,7 +110,7 @@ func (s *Storage) create(path string, opt pairStorageCreate) (o *types.Object) {
 
 func (s *Storage) createDir(ctx context.Context, path string, opt pairStorageCreateDir) (o *types.Object, err error) {
 
-	_, err = s.createDirs(ctx, path)
+	_, err = s.createDirs(ctx, s.getAbsPath(path))
 
 	if err != nil {
 		return nil, err
@@ -106,23 +145,21 @@ func (s *Storage) createDirs(ctx context.Context, path string) (parentsId string
 	return parentsId, nil
 }
 
-func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete) (err error) {
-	var fileId string
-	fileId, err = s.pathToId(ctx, path)
-	if err != nil {
+func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete) error {
+	fileID, err := s.pathToId(ctx, path)
+	if err != nil || fileID == "" {
 		return err
 	}
-	err = s.service.Files.Delete(fileId).Do()
-
-	// Omit `path_lookup/not_found` error here.
-	// ref: [GSP-46](https://github.com/rgglez/specs/blob/master/rfcs/46-idempotent-delete.md)
-	if err != nil && strings.Contains(err.Error(), "404") {
-		err = nil
+	if fileID == "root" {
+		return services.ErrObjectModeInvalid
 	}
-	if err != nil {
-		return err
+	defer s.cache.Del(s.getAbsPath(path))
+	err = s.service.Files.Delete(fileID).Context(ctx).Do()
+	var apiErr *googleapi.Error
+	if errors.As(err, &apiErr) && apiErr.Code == 404 {
+		return nil
 	}
-	return nil
+	return err
 }
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
@@ -149,13 +186,16 @@ func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 // It will return the fileId of the directory whether it exist or not.
 // If error occurs, it will return an empty string and error.
 func (s *Storage) mkDir(ctx context.Context, parents string, dirName string) (string, error) {
-	id, err := s.searchContentInDir(ctx, parents, dirName)
+	existing, err := s.searchContentInDir(ctx, parents, dirName)
 	if err != nil {
 		return "", err
 	}
 	// Simply return the fileId if the directory already exist
-	if id != "" {
-		return id, nil
+	if existing != nil {
+		if existing.MimeType != directoryMimeType {
+			return "", services.ErrObjectModeInvalid
+		}
+		return existing.Id, nil
 	}
 
 	// create a directory if not exist
@@ -185,7 +225,7 @@ func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) (e
 		return types.IterateDone
 	}
 
-	q := s.service.Files.List().Q(fmt.Sprintf("parents='%s'", dirId)).Fields("*")
+	q := s.service.Files.List().Q(fmt.Sprintf("'%s' in parents and trashed = false", dirId)).Context(ctx).Fields("*")
 
 	if input.pageToken != "" {
 		q = q.PageToken(input.pageToken)
@@ -199,7 +239,7 @@ func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) (e
 	for _, f := range r.Files {
 		o := s.newObject(true)
 		o.SetContentLength(f.Size)
-		o.Path = s.getRelPath(input.path) + "/" + f.Name
+		o.Path = path.Join(input.path, f.Name)
 		switch f.MimeType {
 		case directoryMimeType:
 			o.Mode = types.ModeDir
@@ -209,7 +249,7 @@ func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) (e
 		page.Data = append(page.Data, o)
 	}
 
-	if r.IncompleteSearch == false {
+	if r.NextPageToken == "" {
 		return types.IterateDone
 	}
 
@@ -217,50 +257,44 @@ func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) (e
 	return nil
 }
 
-// pathToId converts path to fileId, as we discussed in RFC-14.
-// Ref: https://github.com/rgglez/go-service-gdrive/blob/master/docs/rfcs/14-gdrive-for-go-storage-design.md
-// Behavior:
-// err represents the error handled in pathToId
-// fileId represents the results: fileId empty means the path is not exist, otherwise it's the fileId of input path
-func (s *Storage) pathToId(ctx context.Context, path string) (fileId string, err error) {
-	path = s.getAbsPath(path)
-
-	fileId, found := s.getCache(path)
-	if found {
-		return fileId, nil
+func (s *Storage) pathToId(ctx context.Context, path string) (string, error) {
+	key := s.getAbsPath(path)
+	if id, found := s.getCache(key); found {
+		return id, nil
 	}
-
-	pathUnits := strings.Split(path, "/")
-	fileId = "root"
-	cacheCurrentPath := ""
-	// Traverse the whole path, break the loop if we fails at one search
-	for _, v := range pathUnits {
-		fileId, err = s.searchContentInDir(ctx, fileId, v)
-
-		if fileId == "" || err != nil {
-			break
-		}
-
-		if cacheCurrentPath == "" {
-			cacheCurrentPath = v
-		} else {
-			cacheCurrentPath += "/" + v
-		}
-
-		s.setCache(cacheCurrentPath, fileId)
-	}
-
-	if err != nil {
+	file, err := s.lookup(ctx, key)
+	if err != nil || file == nil {
 		return "", err
 	}
+	s.setCache(key, file.Id)
+	return file.Id, nil
+}
 
-	return fileId, nil
+func (s *Storage) lookup(ctx context.Context, key string) (*drive.File, error) {
+	file := &drive.File{Id: "root", MimeType: directoryMimeType}
+	for _, name := range strings.Split(key, "/") {
+		if name == "" {
+			continue
+		}
+		if file.MimeType != directoryMimeType {
+			return nil, services.ErrObjectModeInvalid
+		}
+		var err error
+		file, err = s.searchContentInDir(ctx, file.Id, name)
+		if err != nil || file == nil {
+			return nil, err
+		}
+	}
+	return file, nil
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {
 	fileId, err := s.pathToId(ctx, path)
 	if err != nil {
 		return 0, err
+	}
+	if fileId == "" {
+		return 0, services.ErrObjectNotExist
 	}
 	fileGetCall := s.service.Files.Get(fileId)
 	if opt.HasOffset && !opt.HasSize {
@@ -278,8 +312,8 @@ func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairSt
 		return 0, err
 	}
 
-	var rc io.ReadCloser
-	rc = f.Body
+	defer f.Body.Close()
+	rc := f.Body
 	if opt.HasIoCallback {
 		rc = iowrap.CallbackReadCloser(rc, opt.IoCallback)
 	}
@@ -287,34 +321,42 @@ func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairSt
 	return io.Copy(w, rc)
 }
 
-// Search something in directory by passing it's name and the fileId of the folder.
-// It will return the fileId of the content we want, and nil for sure.
-// If nothing is found, we will return an empty string and nil.
-// We will only return non nil if error occurs.
-func (s *Storage) searchContentInDir(ctx context.Context, dirId string, contentName string) (fileId string, err error) {
-	searchArg := fmt.Sprintf("name = '%s' and parents = '%s'", contentName, dirId)
-	fileList, err := s.service.Files.List().Context(ctx).Q(searchArg).Fields("*").Do()
-	if err != nil {
-		return "", err
+// Drive permits duplicate names. Refuse ambiguous paths, including
+// duplicates split across pages, instead of modifying an arbitrary file.
+func (s *Storage) searchContentInDir(ctx context.Context, parent, name string) (*drive.File, error) {
+	escaped := strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(name)
+	q := fmt.Sprintf("name = '%s' and '%s' in parents and trashed = false", escaped, parent)
+	call := s.service.Files.List().Context(ctx).Q(q).PageSize(2).
+		Fields("nextPageToken,incompleteSearch,files(id,mimeType,parents)")
+	var match *drive.File
+	for {
+		page, err := call.Do()
+		if err != nil {
+			return nil, err
+		}
+		if page.IncompleteSearch {
+			return nil, fmt.Errorf("incomplete search for %q", name)
+		}
+		for _, file := range page.Files {
+			if match != nil {
+				return nil, fmt.Errorf("ambiguous name %q: %w", name, services.ErrCapabilityInsufficient)
+			}
+			match = file
+		}
+		if page.NextPageToken == "" {
+			return match, nil
+		}
+		call.PageToken(page.NextPageToken)
 	}
-	// Because we assume that the path is unique, so there would be only two results: One file matches or none
-	if len(fileList.Files) == 0 {
-		return "", nil
-	}
-	return fileList.Files[0].Id, nil
-
 }
 
 func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o *types.Object, err error) {
-
 	content, err := s.pathToId(ctx, path)
-
-	if content == "" {
-		return nil, services.ErrObjectNotExist
-	}
-
 	if err != nil {
 		return nil, err
+	}
+	if content == "" {
+		return nil, services.ErrObjectNotExist
 	}
 
 	rp := s.getAbsPath(path)
@@ -322,11 +364,15 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 	o.ID = rp
 	o.Path = path
 
-	//TODO: Just a temporary hack, maybe add a helper function to do this?
-	file, _ := s.service.Files.Get(content).Context(ctx).Fields("*").Do()
+	file, err := s.service.Files.Get(content).Context(ctx).Fields("mimeType,size").Do()
+	if err != nil {
+		return nil, err
+	}
 
 	if file.MimeType == directoryMimeType {
 		o.Mode |= types.ModeDir
+	} else {
+		o.Mode = types.ModeRead
 	}
 
 	o.SetContentLength(file.Size)
@@ -336,7 +382,7 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 
 // First we need make sure this file is not exist.
 // If it is, then we upload it, or we will overwrite it.
-func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int64, opt pairStorageWrite) (n int64, err error) {
+func (s *Storage) write(ctx context.Context, key string, r io.Reader, size int64, opt pairStorageWrite) (n int64, err error) {
 	// According to GSP-751, we should allow the user to pass in a nil io.Reader.
 	// ref: https://github.com/rgglez/go-storage/blob/master/docs/rfcs/751-write-empty-file-behavior.md
 	if r == nil && size != 0 {
@@ -344,7 +390,7 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 	}
 
 	// Parent directory of the file
-	var parentsId string
+	parentsId := "root"
 
 	r = io.LimitReader(r, size)
 
@@ -357,7 +403,7 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 		media = append(media, googleapi.ContentType(opt.ContentType))
 	}
 
-	fileId, err := s.pathToId(ctx, path)
+	fileId, err := s.pathToId(ctx, key)
 
 	if err != nil {
 		return 0, err
@@ -366,7 +412,7 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 	// fileId can be empty when err is nil
 	if fileId == "" {
 		// upload
-		dirs, fileName := filepath.Split(s.getAbsPath(path))
+		dirs, fileName := path.Split(s.getAbsPath(key))
 
 		if dirs != "" {
 			parentsId, err = s.createDirs(ctx, dirs)
@@ -388,7 +434,7 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 
 	} else {
 		// update
-		newFile := &drive.File{Name: s.getFileName(path)}
+		newFile := &drive.File{Name: path.Base(key)}
 		_, err = s.service.Files.Update(fileId, newFile).Context(ctx).Media(r, media...).Do()
 
 		if err != nil {

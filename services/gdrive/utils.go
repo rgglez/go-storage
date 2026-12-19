@@ -16,6 +16,7 @@ package gdrive
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -181,30 +182,31 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 }
 
 func formatError(err error) error {
-	if _, ok := err.(services.InternalError); ok {
+	var internal services.InternalError
+	if errors.As(err, &internal) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 
 	e, ok := err.(*googleapi.Error)
 	if !ok {
-		return fmt.Errorf("%w: %v", services.ErrUnexpected, err)
+		return fmt.Errorf("%w: %w", services.ErrUnexpected, err)
 	}
 
 	// FIXME: find better way to deal with errors.
 	//Ref: https://developers.google.com/drive/api/v3/handle-errors
 	switch e.Code {
 	case 400:
-		return fmt.Errorf("%w: %v", services.ErrCapabilityInsufficient, err)
+		return fmt.Errorf("%w: %w", services.ErrCapabilityInsufficient, err)
 	case 401:
-		return fmt.Errorf("%w: %v", credential.ErrInvalidValue, err)
+		return fmt.Errorf("%w: %w", credential.ErrInvalidValue, err)
 	case 403:
-		return fmt.Errorf("%w: %v", services.ErrRequestThrottled, err)
+		return fmt.Errorf("%w: %w", services.ErrRequestThrottled, err)
 	case 404:
-		return fmt.Errorf("%w: %v", services.ErrObjectNotExist, err)
+		return fmt.Errorf("%w: %w", services.ErrObjectNotExist, err)
 	case 500:
-		return fmt.Errorf("%w: %v", services.ErrServiceInternal, err)
+		return fmt.Errorf("%w: %w", services.ErrServiceInternal, err)
 	default:
-		return fmt.Errorf("%w: %v", services.ErrUnexpected, err)
+		return fmt.Errorf("%w: %w", services.ErrUnexpected, err)
 	}
 }
 
@@ -227,32 +229,10 @@ func (s *Storage) newObject(done bool) *types.Object {
 
 // getAbsPath will calculate object storage's abs path
 func (s *Storage) getAbsPath(path string) string {
-	if strings.HasPrefix(path, s.workDir) {
-		return strings.TrimPrefix(path, "/")
-	} else if strings.TrimPrefix(s.workDir, "/") == strings.Trim(path, "/") {
-		return strings.TrimPrefix(s.workDir, "/")
-	} else if path == "" {
-		return strings.TrimPrefix(s.workDir, "/")
-	} else {
-		prefix := strings.TrimPrefix(s.workDir, "/")
-		return prefix + "/" + path
+	if strings.HasPrefix(path, "/") {
+		return strings.Trim(path, "/")
 	}
-}
-
-// getRelPath will get object storage's rel path.
-func (s *Storage) getRelPath(path string) string {
-	prefix := strings.TrimPrefix(s.workDir, "/") + "/"
-	return strings.TrimPrefix(path, prefix)
-}
-
-// getFileName will get a file's name without path
-func (s *Storage) getFileName(path string) string {
-	if strings.Contains(path, "/") {
-		tmp := strings.Split(path, "/")
-		return tmp[len(tmp)-1]
-	} else {
-		return path
-	}
+	return strings.Trim(strings.Trim(s.workDir, "/")+"/"+path, "/")
 }
 
 func initCache(nc int64, mc int64, bi int64) (cache *Cache, err error) {

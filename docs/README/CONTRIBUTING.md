@@ -8,7 +8,7 @@ Before contributing, please read the [Architecture Overview](ARCHITECTURE.md) to
 
 ## Help wanted
 
-If you already have authorized access to a service below, we would welcome test results from your environment. You do not need to buy a subscription or share access. A reproducible Debian setup or a local emulator that covers one of these gaps is equally useful. See the [local test environment](../../ENTORNO-PRUEBAS.md) for existing coverage.
+We’re looking for volunteers who already have authorized access to a real account with one of the providers below. Please run the checks for your provider and [report your results](#running-and-reporting-a-check). You do not need to buy a subscription or share access. A reproducible Debian setup or a local emulator that covers one of these gaps is equally useful. See the [local test environment](../../ENTORNO-PRUEBAS.md) for existing coverage.
 
 ### Checks that need provider access
 
@@ -26,8 +26,8 @@ Use a disposable bucket, share or folder with synthetic data. The suites create,
 | Tencent Cloud COS (`cos`) | Run the `tests/` suite, including `TestAppender` and `TestCopier`, against a bucket. Verify bucket and region selection, virtual directories, part listing, completion and abort. Check that the first append sets the content type, that a stale append position is rejected, that `CreateAppend` replaces a normal object, and that `Copy` keeps the source content type and fails for an appendable source. An in-memory HTTP server covered the request flow only. |
 | Qiniu Kodo (`kodo`) | Verify upload and download endpoints, storage class, byte ranges and directory listing. |
 | QingCloud QingStor (`qingstor`) | Check append, links, multipart uploads and signed GET and PUT requests. Report whether expired requests are rejected. |
-| Dropbox (`dropbox`) | Check access to an isolated app folder, directory listing, append offsets and the final file contents after commit. |
-| Google Drive (`gdrive`) | Check folder selection, copying over an existing file, range reads and listing more than one page. |
+| Dropbox (`dropbox`) | Run [`TestCopier` and `TestMover`](../../services/dropbox/tests/storage_test.go) in an isolated app folder. Our local tests simulated Dropbox responses. Please check that replacement by file ID removes the temporary backup using its revision and that a failed transfer restores the previous file. Also check directory listing, append offsets and the final file contents after commit. |
+| Google Drive (`gdrive`) | Run [`TestCopier` and `TestMover`](../../services/gdrive/tests/storage_test.go) in a disposable folder. Our local tests simulated Drive responses. Please check that moving between folders preserves the file ID and that replacing a file sends only the previous destination to the trash. Report any permission errors. Also check duplicate names, range reads and multi-page listings. Review the trash for test files afterwards. |
 | Microsoft OneDrive (`onedrive`) | Check empty files, single-byte reads, resuming a listing and cancellation during a multi-chunk upload. |
 | UPYUN USS (`uss`) | Use the [USS adapter](services/uss.md) to check range reads, upload length, MD5 validation and pagination. Please contribute a small opt-in integration test or a sanitized reproduction. The current package tests use simulated responses. |
 

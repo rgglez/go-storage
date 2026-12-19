@@ -21,7 +21,7 @@ import (
 
 // Create Storager
 sto, err := dropbox.NewStorager(
-    ps.WithCredential("token:<access_token>"),
+    ps.WithCredential("apikey:<access_token>"),
     ps.WithWorkDir("/optional/folder/"),
 )
 ```
@@ -35,7 +35,7 @@ import (
 )
 
 store, err := services.NewStoragerFromString(
-    "dropbox:///photos/?credential=token:YOUR_ACCESS_TOKEN",
+    "dropbox:///photos/?credential=apikey:YOUR_ACCESS_TOKEN",
 )
 ```
 
@@ -43,13 +43,13 @@ store, err := services.NewStoragerFromString(
 |-----------|---------|-------|
 | scheme | `dropbox` | |
 | work_dir | `/photos/` | Optional folder path inside Dropbox |
-| `credential` | `token:ACCESS_TOKEN` | Dropbox OAuth2 access token |
+| `credential` | `apikey:ACCESS_TOKEN` | Dropbox OAuth2 access token |
 
 ## Configuration
 
 | Pair | Type | Required | Description |
 |------|------|----------|-------------|
-| `credential` | string | Yes | OAuth2 access token. Format: `token:<access_token>` |
+| `credential` | string | Yes | OAuth2 access token. Format: `apikey:<access_token>` |
 | `work_dir` | string | No | Working directory path inside Dropbox. Defaults to `/` |
 
 ## Supported Interfaces
@@ -59,6 +59,23 @@ store, err := services.NewStoragerFromString(
 | `Storager` | Yes |
 | `Copier` | Yes |
 | `Mover` | Yes |
+
+## Copying and moving files
+
+`sto.Copy("reports/a.txt", "reports/b.txt")` keeps the source.
+`sto.Move("reports/b.txt", "archive/b.txt")` moves the file on Dropbox.
+Relative paths use `work_dir`. A leading slash selects the root visible to
+the app. Both operations reject folders and leave a file unchanged when
+both paths resolve to the same Dropbox ID, including case-only changes.
+
+The adapter uses [Dropbox relocation requests](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone)
+with automatic renaming disabled. Replacing an existing file takes several
+requests and is **not atomic**. The adapter moves the previous destination
+to a temporary sibling named `.go-storage-<uuid>`, then copies or moves
+the source. On success it deletes the backup using its revision. On failure
+it attempts to restore the previous file. Recovery can take up to 30 seconds
+after cancellation. If recovery or cleanup fails, check the temporary path
+in the error and inspect both files before retrying.
 
 ## Getting a Dropbox Access Token
 

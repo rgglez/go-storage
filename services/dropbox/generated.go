@@ -181,12 +181,14 @@ func (f *Factory) serviceFeatures() (s types.ServiceFeatures) {
 }
 func (f *Factory) storageFeatures() (s types.StorageFeatures) {
 	s.CommitAppend = true
+	s.Copy = true
 	s.Create = true
 	s.CreateAppend = true
 	s.CreateDir = true
 	s.Delete = true
 	s.List = true
 	s.Metadata = true
+	s.Move = true
 	s.Read = true
 	s.Stat = true
 	s.Write = true
@@ -442,12 +444,22 @@ func (s *Storage) parsePairStorageCopy(opts []types.Pair) (pairStorageCopy, erro
 	return result, nil
 }
 func (s *Storage) Copy(src string, dst string, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("copy")
-	return
+	ctx := context.Background()
+	return s.CopyWithContext(ctx, src, dst, pairs...)
 }
 func (s *Storage) CopyWithContext(ctx context.Context, src string, dst string, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("copy")
-	return
+	defer func() {
+		err =
+			s.formatError("copy", err, src, dst)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Copy...)
+	var opt pairStorageCopy
+
+	opt, err = s.parsePairStorageCopy(pairs)
+	if err != nil {
+		return
+	}
+	return s.copy(ctx, strings.ReplaceAll(src, "\\", "/"), strings.ReplaceAll(dst, "\\", "/"), opt)
 }
 
 type pairStorageCreate struct {
@@ -862,12 +874,22 @@ func (s *Storage) parsePairStorageMove(opts []types.Pair) (pairStorageMove, erro
 	return result, nil
 }
 func (s *Storage) Move(src string, dst string, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("move")
-	return
+	ctx := context.Background()
+	return s.MoveWithContext(ctx, src, dst, pairs...)
 }
 func (s *Storage) MoveWithContext(ctx context.Context, src string, dst string, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("move")
-	return
+	defer func() {
+		err =
+			s.formatError("move", err, src, dst)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Move...)
+	var opt pairStorageMove
+
+	opt, err = s.parsePairStorageMove(pairs)
+	if err != nil {
+		return
+	}
+	return s.move(ctx, strings.ReplaceAll(src, "\\", "/"), strings.ReplaceAll(dst, "\\", "/"), opt)
 }
 
 type pairStorageQuerySignHTTPCompleteMultipart struct {

@@ -40,3 +40,21 @@ func TestDir(t *testing.T) {
 	}
 	tests.TestDirer(t, setupTest(t))
 }
+
+func TestCopier(t *testing.T) {
+	if os.Getenv("STORAGE_DROPBOX_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_DROPBOX_INTEGRATION_TEST is not 'on', skipped")
+	}
+	store := setupTest(t)
+	tests.TestCopier(t, store)
+	tests.TestCopierWithDir(t, store)
+}
+
+func TestMover(t *testing.T) {
+	if os.Getenv("STORAGE_DROPBOX_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_DROPBOX_INTEGRATION_TEST is not 'on', skipped")
+	}
+	store := setupTest(t)
+	tests.TestMover(t, store)
+	tests.TestMoverWithDir(t, store)
+}

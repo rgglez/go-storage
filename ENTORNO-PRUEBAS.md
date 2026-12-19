@@ -1026,3 +1026,39 @@ STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
 ```
 
 Pendiente con una cuenta real de COS, según la [guía de contribución](docs/README/CONTRIBUTING.md#checks-that-need-provider-access): las suites de `tests/`, la creación con la primera adición, la posición obsoleta, el reemplazo de un objeto normal y la copia de un objeto adjuntable.
+
+### 2026-12-19 · F4.8 · Dropbox y Google Drive
+
+Los siete contenedores del proyecto `gostorage-lab` estaban detenidos. El archivo `$HOME/Desarrollo/go-storage_lab/compose.yaml` no incluye emuladores de Dropbox ni de Google Drive. El servicio `gcs` implementa la API de Cloud Storage. Se dejó el laboratorio intacto y se usaron servidores HTTP locales de `httptest` con los SDK que fija cada módulo. Las pruebas requieren permiso para abrir puertos de escucha en la interfaz local.
+
+Antes del cambio, ninguno de los dos paquetes tenía pruebas ejecutables sin activar la integración. Las tres pruebas de Dropbox y las dos de Drive se omitían. Con Go 1.27.5, después del cambio, se obtuvieron los siguientes resultados en cada una de tres repeticiones con el detector de carreras.
+
+| Módulo | Pruebas locales aprobadas | Pruebas de integración omitidas |
+|---|---:|---:|
+| [Dropbox](services/dropbox/transfer_test.go) | 4 | 5 |
+| [Google Drive](services/gdrive/transfer_test.go) | 5 | 3 |
+
+En ambos módulos se ejecutaron las suites compartidas `TestCopier`, `TestCopierWithDir`, `TestMover` y `TestMoverWithDir`. Comprueban el contenido del destino nuevo y del reemplazado, la desaparición del origen al mover y el rechazo de un directorio como destino. Las pruebas específicas cubren el origen ausente, los alias del mismo archivo, las rutas absolutas y relativas, la cancelación y los errores durante el reemplazo.
+
+- En Dropbox se comprobó que la solicitud lleva la autorización, que no se habilita el cambio automático de nombre y que la eliminación del respaldo incluye su revisión. Se simuló una cancelación justo al enviar la copia, después de apartar el destino. El archivo anterior volvió a su ruta y no quedaron respaldos temporales.
+- En Drive se probaron un cambio de carpeta, un cambio de nombre en la misma carpeta, un apóstrofo en la ruta, dos coincidencias repartidas entre páginas, la invalidación de la caché y un listado con la primera página vacía. Al simular el rechazo del envío a la papelera después de copiar, la operación informó del fallo y la consulta posterior rechazó la ruta ambigua.
+
+En la raíz pasaron 218 pruebas y subpruebas. Se omitieron las cinco sondas de almacenamiento que requieren servidor o acceso externo (`azfile`, `ftp`, `hdfs`, `ipfs` y `storj`). La regeneración de los dos adaptadores produjo archivos idénticos. La matriz cambió en tres filas y se reprodujo sin diferencias. `go vet` terminó sin errores en ambos módulos.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+docker compose -p gostorage-lab -f "$HOME/Desarrollo/go-storage_lab/compose.yaml" ps --all
+for servicio in dropbox gdrive; do
+  (
+    cd "services/$servicio" || exit 1
+    go generate -mod=readonly ./... && gofmt -w generated.go &&
+      go vet -mod=readonly ./... &&
+      go test -mod=readonly -race -count=3 -v ./...
+  ) || exit 1
+done
+go run -mod=readonly ./internal/cmd/audit > /tmp/go-storage-matrix.csv
+diff -u docs/README/API-MATRIX.csv /tmp/go-storage-matrix.csv
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+```
+
+**Pendiente con cuentas reales.** Las pruebas de integración siguen condicionadas a `STORAGE_DROPBOX_INTEGRATION_TEST=on` y `STORAGE_GDRIVE_INTEGRATION_TEST=on` con las credenciales correspondientes. La [guía de contribución](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) detalla las comprobaciones de permisos, revisiones y recuperación que requieren acceso al proveedor.

@@ -38,6 +38,7 @@ var Metadata = def.Metadata{
 			Delete:    true,
 			List:      true,
 			Metadata:  true,
+			Move:      true,
 			Read:      true,
 			Stat:      true,
 			Write:     true,

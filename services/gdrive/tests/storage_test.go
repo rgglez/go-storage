@@ -29,7 +29,18 @@ func TestStorage(t *testing.T) {
 
 func TestCopier(t *testing.T) {
 	if os.Getenv("STORAGE_GDRIVE_INTEGRATION_TEST") != "on" {
-		t.Skipf("STORAGE_GDRIVE_INTEGRATION_TEST is not 'on', skipped")
+		t.Skip("STORAGE_GDRIVE_INTEGRATION_TEST is not 'on', skipped")
 	}
-	tests.TestCopier(t, setupTest(t))
+	store := setupTest(t)
+	tests.TestCopier(t, store)
+	tests.TestCopierWithDir(t, store)
+}
+
+func TestMover(t *testing.T) {
+	if os.Getenv("STORAGE_GDRIVE_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_GDRIVE_INTEGRATION_TEST is not 'on', skipped")
+	}
+	store := setupTest(t)
+	tests.TestMover(t, store)
+	tests.TestMoverWithDir(t, store)
 }

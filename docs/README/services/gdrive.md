@@ -61,6 +61,25 @@ store, err := services.NewStoragerFromString(
 | `Mover` | Yes |
 | `Direr` | Yes |
 
+## Copying and moving files
+
+`sto.Copy("reports/a.txt", "archive/b.txt")` creates a copy in the selected
+folder. `sto.Move("archive/b.txt", "reports/c.txt")` keeps the source file ID
+and [changes the parent folder](https://developers.google.com/workspace/drive/api/guides/folder)
+when necessary. Relative paths use `work_dir`. A leading slash selects the
+Drive root. The adapter creates missing destination folders. Both operations
+reject directories and leave a file unchanged if both paths identify it.
+
+Drive permits more than one item with the same name in a folder. The adapter
+[looks up each path component](https://developers.google.com/workspace/drive/api/guides/search-files)
+across all result pages and rejects ambiguous paths. It ignores trashed items.
+
+Replacing a file is **not atomic**. Only after the transfer succeeds does the
+adapter [move the old destination to the trash](https://developers.google.com/workspace/drive/api/guides/delete).
+If that step fails, the transfer may have left two files with the same name.
+The error includes the previous destination ID. Inspect the files by ID before
+retrying, especially after a move.
+
 ## References
 
 - [Google Drive API documentation](https://developers.google.com/drive/api)
