@@ -18,7 +18,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 
@@ -123,6 +125,29 @@ func (f *Factory) newService() (srv *Service, err error) {
 		defaultPairs: f.serviceDefaults(),
 		f:            *f,
 		features:     f.serviceFeatures(),
+		projectID:    f.ProjectID,
+	}
+
+	if host := os.Getenv("STORAGE_EMULATOR_HOST"); host != "" {
+		// The SDK selects the emulator and disables authentication itself.
+		// Never install our OAuth2 transport on an emulator client.
+		if f.Credential != "" || os.Getenv("STORAGE_USE_GRPC") != "" {
+			return nil, errors.New("the local GCS emulator requires HTTP without credentials")
+		}
+		if !strings.Contains(host, "://") {
+			host = "http://" + host
+		}
+		u, err := url.Parse(host)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") ||
+			u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" ||
+			(u.Hostname() != "localhost" && !net.ParseIP(u.Hostname()).IsLoopback()) {
+			return nil, errors.New("STORAGE_EMULATOR_HOST must be a local HTTP or HTTPS address")
+		}
+		srv.service, err = gs.NewClient(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return srv, nil
 	}
 
 	hc := &http.Client{}
@@ -180,7 +205,6 @@ func (f *Factory) newService() (srv *Service, err error) {
 	}
 
 	srv.service = client
-	srv.projectID = f.ProjectID
 
 	return
 }

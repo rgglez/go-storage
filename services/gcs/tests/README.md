@@ -14,6 +14,21 @@ Run tests
 make integration_test
 ```
 
+### Run against a local emulator
+
+Follow [the local setup](../../../ENTORNO-PRUEBAS.md#63-fake-gcs-server-para-google-cloud-storage) to create the test bucket. For fake-gcs-server 1.52.3, set `-backend memory` to preserve directory markers and `-public-host 127.0.0.1:4443` for downloads.
+
+```shell
+(
+  unset STORAGE_GCS_CREDENTIAL GOOGLE_APPLICATION_CREDENTIALS STORAGE_USE_GRPC
+  export STORAGE_EMULATOR_HOST=http://127.0.0.1:4443
+  export STORAGE_GCS_NAME=gostorage-test STORAGE_GCS_PROJECT_ID=gostorage-lab
+  STORAGE_GCS_INTEGRATION_TEST=on go test -race -count=1 .
+)
+```
+
+Only loopback addresses are accepted in emulator mode. Unset `STORAGE_EMULATOR_HOST` before using a real account.
+
 ### Run tests in CI
 
 Set following environment variables:

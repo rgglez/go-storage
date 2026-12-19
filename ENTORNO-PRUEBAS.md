@@ -222,7 +222,7 @@ services:
 
   gcs:
     image: fsouza/fake-gcs-server:1.52.3
-    command: ["-scheme", "http", "-external-url", "http://127.0.0.1:4443"]
+    command: ["-scheme", "http", "-backend", "memory", "-external-url", "http://127.0.0.1:4443", "-public-host", "127.0.0.1:4443"]
     ports:
       - "127.0.0.1:4443:4443"
 
@@ -401,14 +401,14 @@ curl -fsS -X POST -H 'Content-Type: application/json' \
 curl -fsS http://127.0.0.1:4443/storage/v1/b/gostorage-test
 ```
 
-**Cambio pendiente en el proyecto.** El [SDK de Google fijado en go.mod](services/gcs/go.mod) reconoce `STORAGE_EMULATOR_HOST`. Sin embargo, [newService](services/gcs/utils.go#L131) procesa credenciales y configura un transporte OAuth2 antes de crear el cliente. Definir únicamente el endpoint no resuelve ese requisito. La propuesta es añadir una ruta explícita de pruebas que construya el cliente sin OAuth2 cuando se seleccione el emulador local y conservar la autenticación habitual para destinos reales.
+**Configuración comprobada.** La imagen 1.52.3 necesita `-public-host 127.0.0.1:4443` para servir las lecturas del SDK y `-backend memory` para conservar los nombres terminados en `/` que representan directorios virtuales. Con el almacenamiento en memoria se pierde el contenido al parar el proceso. Si se conserva una copia anterior de Compose, actualizar la línea `command` del servicio `gcs` según la sección 5.2 antes de preparar una nueva instancia. Al cambiar de puerto, ajustar también `-external-url`, `-public-host` y `STORAGE_EMULATOR_HOST`.
 
-Cuando esa ruta exista, la suite se podrá verificar con el siguiente entorno. Hasta entonces, las consultas HTTP anteriores solo comprueban el servidor.
+El [cliente](services/gcs/utils.go) deja que el SDK gestione el emulador cuando se define `STORAGE_EMULATOR_HOST` con una dirección de bucle local. El modo local rechaza credenciales explícitas y el transporte gRPC. Para usar el servicio real, quitar esa variable y proporcionar las credenciales habituales.
 
 ```bash
 (
   cd "$GO_STORAGE_ROOT/services/gcs" || exit 1
-  unset STORAGE_GCS_CREDENTIAL GOOGLE_APPLICATION_CREDENTIALS
+  unset STORAGE_GCS_CREDENTIAL GOOGLE_APPLICATION_CREDENTIALS STORAGE_USE_GRPC
   export STORAGE_EMULATOR_HOST=http://127.0.0.1:4443
   export STORAGE_GCS_INTEGRATION_TEST=on STORAGE_GCS_NAME=gostorage-test
   export STORAGE_GCS_PROJECT_ID=gostorage-lab
@@ -581,7 +581,7 @@ Los 27 servicios quedan repartidos en los siguientes grupos. La disponibilidad d
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Local comprobada                     | `memory`, `fs`, `tar`                                                                                                       | Pasaron las suites locales actuales. Persisten los defectos documentados en la auditoría.                                                              |
 | Local parcial comprobada             | `oss`                                                                                                                           | OSS Emulator cubre operaciones básicas. Véanse las incompatibilidades de la sección 4.                                                               |
-| Local propuesta con contenedores     | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs`                                                               | Pendiente de ejecutar las integraciones. GCS requiere adaptar la autenticación.                                                                        |
+| Local probada con contenedores       | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs`                                                               | Véanse las ejecuciones por módulo y los ajustes necesarios de GCS en la bitácora.                                                                        |
 | Local con red de desarrollo          | `storj`                                                                                                                         | Requiere una red de nodos, un bucket y un permiso de acceso local.                                                                                      |
 | Pendiente de implementación         | `zip`, `webdav`, `cephfs`                                                                                                   | ZIP puede probarse con archivos de prueba creados mediante `archive/zip` de Go. WebDAV y CephFS tienen instrucciones de preparación en este informe. |
 | Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `obs`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI y US3 tienen además constructores sin implementar.       |
@@ -797,3 +797,9 @@ Se ejecutaron los módulos de `576fff4` con Go 1.27.5 en Linux amd64 y los siete
 - FTP devolvió cero bytes después de escrituras exitosas. Al escribir sucesivamente en el mismo directorio, el cliente intentó crearlo de nuevo y vsftpd respondió 550.
 - HDFS tenía un DataNode activo y accesible, con el NameNode fuera del modo seguro. Se observaron rutas de listado sin el directorio solicitado y un cierre de escritura con `replication in progress`.
 - En IPFS se cargó la muestra de la sección 6.5 y se recuperó desde el gateway. En WebDAV, rclone 1.70.3 respondió 207 a `PROPFIND`, 201 al crear un archivo temporal, 200 al leerlo, 204 al borrarlo y 404 al volver a consultarlo. Se verificó el contenido. WebDAV queda fuera del recuento de Go porque su constructor devuelve `types.ErrNotImplemented`.
+
+### 2026-12-18 · Integración de GCS con fake-gcs-server
+
+Tras adaptar la autenticación, 17 pruebas y subpruebas pasaron y 11 fallaron en el servidor original. Se aisló el problema con un objeto temporal. La lectura JSON devolvió 200, mientras que la ruta de lectura del SDK devolvió 404 con el host local y 200 con el host público predeterminado del emulador. El backend de archivos respondió 404 al consultar un directorio recién creado con nombre terminado en `/`.
+
+Se probó por separado la misma imagen 1.52.3 con `-backend memory` y `-public-host 127.0.0.1:14443`, ajustando el puerto de la sección 6.3 a 14443. **Pasaron las 28 pruebas y subpruebas de integración** con `-race`. Se retiró el contenedor temporal y se conservó el servidor original. Las pruebas del módulo comprueban la ausencia de la cabecera de autorización en el emulador, el rechazo de destinos externos sin credenciales y la inicialización habitual con credenciales de prueba.
