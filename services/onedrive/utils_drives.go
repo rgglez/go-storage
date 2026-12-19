@@ -92,36 +92,29 @@ func (o *onedriveClient) GetItem(ctx context.Context, absPath string) (*Item, er
 		return nil, err
 	}
 
+	if driveItem == nil {
+		return nil, errors.New("missing OneDrive item")
+	}
 	return driveItem, nil
 }
 
-// DownloadItem download onedrive item from download url.
-func (o *onedriveClient) DownloadItem(ctx context.Context, absPath string) (rc io.ReadCloser, n int64, err error) {
+// The download URL is already authorized. Keep the Graph token off this request.
+func (o *onedriveClient) DownloadItem(ctx context.Context, absPath, byteRange string) (*http.Response, error) {
 	i, err := o.GetItem(ctx, absPath)
 	if err != nil {
-		return
+		return nil, err
 	}
-
-	var body io.Reader
-
-	req, err := http.NewRequestWithContext(ctx, "GET", i.DownloadURL, body)
+	if i.DownloadURL == "" {
+		return nil, errors.New("missing OneDrive download URL")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, i.DownloadURL, nil)
 	if err != nil {
-		return
+		return nil, err
 	}
-
-	httpClient := &http.Client{}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return
+	if byteRange != "" {
+		req.Header.Set("Range", byteRange)
 	}
-
-	if resp.StatusCode != 200 && resp.StatusCode != 201 {
-		errContent, _ := io.ReadAll(resp.Body)
-		err = fmt.Errorf("upload resource failed, cause %s:%s", resp.Status, string(errContent))
-		return
-	}
-
-	return resp.Body, i.Size, nil
+	return (&http.Client{}).Do(req)
 }
 
 // DeleteItem delete an item from one drive.
@@ -183,6 +176,9 @@ func (o *onedriveClient) createUploadSession(ctx context.Context, absPath string
 		return
 	}
 
+	if response == nil || response.UploadURL == "" {
+		return "", errors.New("missing OneDrive upload URL")
+	}
 	uploadUrl = response.UploadURL
 
 	return
@@ -191,19 +187,30 @@ func (o *onedriveClient) createUploadSession(ctx context.Context, absPath string
 // cancelUploadSession cancel an upload session.
 // ref: https://docs.microsoft.com/en-us/graph/api/driveitem-createuploadsession#cancel-the-upload-session
 func (o *onedriveClient) cancelUploadSession(ctx context.Context, uploadUrl string) error {
-	req, err := http.NewRequest("DELETE", uploadUrl, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, uploadUrl, nil)
 	if err != nil {
 		return err
 	}
 
-	err = o.client.Do(ctx, req, false, nil)
+	return o.client.Do(ctx, req, true, nil)
+}
 
-	return err
+// An upload session with zero fragments would never commit a file.
+func (o *onedriveClient) uploadEmpty(ctx context.Context, absPath, contentType string) error {
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	req, err := o.client.NewFileUploadRequest("me/drive/root:"+url.PathEscape(absPath)+":/content", contentType, bytes.NewReader(nil))
+	if err != nil {
+		return err
+	}
+	var item Item
+	return o.client.Do(ctx, req, false, &item)
 }
 
 // Upload uploads file in multipart(each within 60MB).
 // ref: https://docs.microsoft.com/en-us/graph/api/driveitem-createuploadsession#upload-bytes-to-the-upload-session
-func (o *onedriveClient) Upload(ctx context.Context, absPath string, fileSize int64, r io.Reader, description string) (n int64, err error) {
+func (o *onedriveClient) Upload(ctx context.Context, absPath string, fileSize int64, r io.Reader, description, contentType string) (n int64, err error) {
 	if !path.IsAbs(absPath) {
 		return 0, errors.New("please provide the abspath")
 	}
@@ -216,8 +223,9 @@ func (o *onedriveClient) Upload(ctx context.Context, absPath string, fileSize in
 
 	defer func() {
 		if err != nil {
-			// cancel current upload session when error occurred
-			_ = o.cancelUploadSession(ctx, uploadUrl)
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_ = o.cancelUploadSession(cleanup, uploadUrl)
 		}
 	}()
 
@@ -232,8 +240,11 @@ func (o *onedriveClient) Upload(ctx context.Context, absPath string, fileSize in
 		// upload segment
 		// make minimum needed length, avoid memory waste
 		segment := make([]byte, minInt64(oneTimeUploadedSize, fileSize-n))
-		nowSize, err := r.Read(segment)
-		if err != nil && err != io.EOF {
+		if err := ctx.Err(); err != nil {
+			return n, err
+		}
+		nowSize, err := io.ReadFull(r, segment)
+		if err != nil {
 			return n, err
 		}
 		bn := bytes.NewReader(segment)
@@ -243,6 +254,9 @@ func (o *onedriveClient) Upload(ctx context.Context, absPath string, fileSize in
 			return n, err
 		}
 
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
 		req.Header.Add("Content-Length", strconv.Itoa(nowSize))
 		req.Header.Add("Content-Range", fmt.Sprintf("bytes %d-%d/%d", n, n+int64(nowSize)-1, fileSize))
 
@@ -253,13 +267,13 @@ func (o *onedriveClient) Upload(ctx context.Context, absPath string, fileSize in
 		if err != nil {
 			return n, err
 		}
+		closeErr := res.Body.Close()
 		if res.StatusCode != 202 && res.StatusCode != 201 && res.StatusCode != 200 {
-			errContent, _ := io.ReadAll(res.Body)
-			err = fmt.Errorf("upload resource failed, cause %s:%s", res.Status, string(errContent))
-			return n, err
+			return n, fmt.Errorf("upload failed with HTTP status %d", res.StatusCode)
 		}
-		// close body
-		res.Body.Close()
+		if closeErr != nil {
+			return n, closeErr
+		}
 
 		n += int64(nowSize)
 	}

@@ -871,20 +871,20 @@ uss,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 uss,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 uss,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
-uss,Storage,CompleteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+uss,Storage,CompleteMultipart,Multiparter No,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,Copy,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,Create,Storager Yes,true,delegate,body,,ok,true
 uss,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,CreateDir,,true,delegate,body,,ok,true
 uss,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
-uss,Storage,CreateMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+uss,Storage,CreateMultipart,Multiparter No,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,Delete,Storager Yes,true,delegate,body,,ok,true
 uss,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,List,Storager Yes,true,delegate,body,,ok,true
 uss,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
-uss,Storage,ListMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+uss,Storage,ListMultipart,Multiparter No,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
 uss,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -899,7 +899,7 @@ uss,Storage,Stat,Storager Yes,true,delegate,body,,ok,true
 uss,Storage,Write,Storager Yes,true,delegate,body,,ok,true
 uss,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
-uss,Storage,WriteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+uss,Storage,WriteMultipart,Multiparter No,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 webdav,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 webdav,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,

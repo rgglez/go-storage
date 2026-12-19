@@ -22,7 +22,7 @@ import (
 )
 
 sto, err := onedrive.NewStorager(
-    ps.WithCredential("token:<access_token>"),
+    ps.WithCredential("base64:<base64_encoded_access_token>"),
     ps.WithWorkDir("/optional/folder/"),
 )
 ```
@@ -36,7 +36,7 @@ import (
 )
 
 store, err := services.NewStoragerFromString(
-    "onedrive:///Documents/?credential=token:YOUR_ACCESS_TOKEN",
+    "onedrive:///Documents/?credential=file:/path/to/token",
 )
 ```
 
@@ -44,13 +44,13 @@ store, err := services.NewStoragerFromString(
 |-----------|---------|-------|
 | scheme | `onedrive` | |
 | work_dir | `/Documents/` | Optional folder path inside OneDrive |
-| `credential` | `token:ACCESS_TOKEN` | Microsoft Graph OAuth2 access token |
+| `credential` | `file:/path/to/token` | Microsoft Graph OAuth2 access token |
 
 ## Configuration
 
 | Pair | Type | Required | Description |
 |------|------|----------|-------------|
-| `credential` | string | Yes | OAuth2 access token. Format: `token:<access_token>` |
+| `credential` | string | Yes | OAuth2 access token from `file:/path/to/token` or `base64:<base64_encoded_access_token>` |
 | `work_dir` | string | No | Working directory path in OneDrive. Defaults to `/` |
 
 ## Supported Interfaces
@@ -58,6 +58,17 @@ store, err := services.NewStoragerFromString(
 | Interface | Supported |
 |-----------|-----------|
 | `Storager` | Partial |
+
+## Read and write options
+
+Use `ps.WithOffset` and `ps.WithSize` to select a byte range. The read callback
+receives only the bytes delivered to the destination. An explicit zero size
+returns zero bytes.
+
+Writes use an upload session for nonempty files. Each fragment carries the
+requested content type. Empty files use a direct upload. A whole-file
+`ps.WithContentMd5` or a description on an empty upload returns an error
+matching `services.ErrCapabilityInsufficient` before the upload starts.
 
 ## References
 

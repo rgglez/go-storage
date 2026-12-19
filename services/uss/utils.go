@@ -14,6 +14,7 @@
 package uss
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -66,7 +67,8 @@ func (f *Factory) newService() (srv *Service, err error) {
 type Storage struct {
 	f Factory
 
-	bucket *upyun.UpYun
+	bucket    *upyun.UpYun
+	transport http.RoundTripper
 
 	name    string
 	workDir string
@@ -122,8 +124,7 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 		Password: password,
 	}
 	store.bucket = upyun.NewUpYun(cfg)
-	// Set http client
-	store.bucket.SetHTTPClient(&http.Client{})
+	store.transport = http.DefaultTransport
 	store.name = f.Name
 	store.workDir = "/"
 
@@ -131,6 +132,26 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 		store.workDir = f.WorkDir
 	}
 	return
+}
+
+// The SDK creates requests without a context. Give each operation its own
+// client and reuse the underlying transport across concurrent operations.
+type contextTransport struct {
+	ctx  context.Context
+	base http.RoundTripper
+}
+
+func (t contextTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if err := t.ctx.Err(); err != nil {
+		return nil, err
+	}
+	return t.base.RoundTrip(r.WithContext(t.ctx))
+}
+
+func (s *Storage) withContext(ctx context.Context) *upyun.UpYun {
+	bucket := *s.bucket
+	bucket.SetHTTPClient(&http.Client{Transport: contextTransport{ctx, s.transport}})
+	return &bucket
 }
 
 // ref: https://help.upyun.com/knowledge-base/errno/
@@ -152,11 +173,11 @@ func formatError(err error) error {
 			// responseCodeHasNoPermissionToDelete: 40300011, has no permission to delete
 			return fmt.Errorf("%w: %v", services.ErrPermissionDenied, err)
 		default:
-			return fmt.Errorf("%w, %v", services.ErrUnexpected, err)
+			return fmt.Errorf("%w, %w", services.ErrUnexpected, err)
 		}
 	}
 
-	return fmt.Errorf("%w, %v", services.ErrUnexpected, err)
+	return fmt.Errorf("%w, %w", services.ErrUnexpected, err)
 }
 
 // getAbsPath will calculate object storage's abs path

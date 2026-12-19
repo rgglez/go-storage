@@ -22,7 +22,7 @@ import (
 )
 
 sto, err := uss.NewStorager(
-    ps.WithCredential("basic:<operator>:<password>"),
+    ps.WithCredential("hmac:<operator>:<password>"),
     ps.WithName("<service_name>"),
     ps.WithWorkDir("/optional/prefix/"),
 )
@@ -37,7 +37,7 @@ import (
 )
 
 store, err := services.NewStoragerFromString(
-    "uss://my-service/data/?credential=basic:operator:password",
+    "uss://my-service/data/?credential=hmac:operator:password",
 )
 ```
 
@@ -46,13 +46,13 @@ store, err := services.NewStoragerFromString(
 | scheme | `uss` | |
 | name | `my-service` | UPYUN service (bucket) name — placed right after `://` |
 | work_dir | `/data/` | Optional key prefix |
-| `credential` | `basic:operator:password` | UPYUN operator name and password |
+| `credential` | `hmac:operator:password` | UPYUN operator name and password |
 
 ## Configuration
 
 | Pair | Type | Required | Description |
 |------|------|----------|-------------|
-| `credential` | string | Yes | Authentication. Format: `basic:<operator>:<password>` |
+| `credential` | string | Yes | Use `hmac:<operator>:<password>` |
 | `name` | string | Yes | UPYUN service (bucket) name |
 | `work_dir` | string | No | Working directory (key prefix). Defaults to `/` |
 
@@ -61,7 +61,14 @@ store, err := services.NewStoragerFromString(
 | Interface | Supported |
 |-----------|-----------|
 | `Storager` | Yes |
-| `Multiparter` | Yes |
+| `Multiparter` | No |
+
+## Read and write options
+
+Use `ps.WithOffset` and `ps.WithSize` to select a byte range. An explicit zero
+size returns zero bytes. The read callback receives only bytes delivered to
+the destination. On writes, `ps.WithContentMd5` and `ps.WithContentType`
+supply the corresponding HTTP headers.
 
 ## References
 

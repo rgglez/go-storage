@@ -836,3 +836,18 @@ Se repitió la línea base con las correcciones y el detector de carreras. GCS u
 | **Total de integración** | **204** | **0** | **1** |
 
 Se omitió únicamente `TestStorage/TestList/TestListEmptyDir` en MinIO porque el adaptador no declara `CreateDir`. El recuento actual incluye dos pruebas nuevas de FTP. GCS pudo ejecutar las subpruebas que antes fallaban al crear el cliente.
+
+### 2026-12-18 · F3.5 · OneDrive y USS
+
+Sin instalaciones ni credenciales externas, se reprodujeron los dos defectos de lectura de la sección 7 de la auditoría. Tras las correcciones pasaron seis pruebas de OneDrive y seis de USS con detector de carreras. Se simularon los clientes y se usaron servidores HTTP de bucle local para las transferencias de OneDrive. Se comprobaron los ejemplos de inicialización mediante cadenas con credenciales ficticias. No se verificaron cuentas reales ni los límites de los servicios remotos.
+
+Las pruebas incluyen respuestas parciales, servidores que ignoran el rango, fin de archivo, cancelación, callbacks, errores de escritura y cierre, fragmentos leídos de un byte en un byte, entradas truncadas y objetos vacíos. La raíz contabilizó 218 pruebas y subpruebas aprobadas y las cinco omisiones de la sonda de constructores. Se compilaron los 28 módulos de servicio y se regeneró la matriz. Los únicos cambios del CSV frente a F2.6 fueron las cuatro declaraciones documentales de multipart en USS.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+go vet -mod=readonly ./pkg/headers ./pkg/iowrap
+(cd services/onedrive && go test -mod=readonly -race -count=1 -timeout=30s -json . && go vet -mod=readonly . ./tests)
+(cd services/uss && go test -mod=readonly -race -count=1 -json ./... && go vet -mod=readonly ./...)
+(cd services/qingstor && go test -mod=readonly -race -count=1 -run '^TestFactory' .)
+```

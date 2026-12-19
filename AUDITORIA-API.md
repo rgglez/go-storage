@@ -267,7 +267,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F3.2** Resolver la escritura con desplazamiento en `fs`. Si no se admite la opción, rechazarla antes de modificar el archivo. Revisar el listado en JavaScript si se mantiene esa plataforma.
 - [x] **F3.3** Completar `fswrap` y probar `Sub`, `Read`, `Seek`, `Readdir` y el comportamiento al final del archivo.
 - [x] **F3.4** Completar TAR en modo de solo lectura, incluyendo la apertura documentada, prefijos, rangos, callbacks y errores de acceso al archivo.
-- [ ] **F3.5** Corregir OneDrive y USS. Auditar las demás opciones aceptadas pero ignoradas, el cierre de recursos, la cancelación por contexto y la propagación de errores.
+- [x] **F3.5** Corregir OneDrive y USS. Auditar las demás opciones aceptadas pero ignoradas, el cierre de recursos, la cancelación por contexto y la propagación de errores.
 
 **Cierre.** Cada caso de la sección 7 dispone de una prueba de regresión. Las operaciones exitosas conservan el contenido y los metadatos prometidos. Una opción no soportada no ocasiona modificaciones destructivas.
 
@@ -562,3 +562,27 @@ La matriz refleja el nuevo despacho de `CreateDir`. La apertura de FTP sigue mar
 La [sonda de constructores](internal/cmd/audit/probe.go.tmpl) verifica el contrato con pares, mapas y cadenas. En la [matriz](docs/README/API-MATRIX.csv) hay 10 proveedores con operaciones de servicio y 17 sin ellas. Cambiaron 68 filas de servicio. En estas últimas, la bandera de la instancia queda sin medición porque el cliente no se crea. Se mantuvieron las operaciones de almacenamiento.
 
 Se comprobaron las características de Azure Blob, BOS y OneDrive frente a los metadatos y las de FTP con servidor simulado y vsftpd. CephFS, OCIOS, US3, WebDAV y ZIP siguen devolviendo un error controlado de almacenamiento sin instancia. Los resultados se detallan en la [bitácora](ENTORNO-PRUEBAS.md#2026-12-18--f26--constructores-e-integración).
+
+### 2026-12-18 · F3.5 · Rangos, recursos y opciones de las operaciones
+
+**Completada** sobre `b96da2d`. Antes de los cambios, al pedir dos bytes desde el desplazamiento 2 de `abcdef`, OneDrive devolvió `cdef` sin ejecutar el callback y USS devolvió `abcdef` al destino y al callback. Las [pruebas de OneDrive](services/onedrive/read_test.go) y [USS](services/uss/read_test.go) verifican ahora que ambos reciben `cd`.
+
+Los dos clientes envían `Range`. La [copia de la respuesta](pkg/iowrap/http.go) comprueba el inicio de una respuesta parcial y descarta el prefijo de forma incremental si el servidor entrega el objeto completo. Se limita la salida y se cierra el cuerpo sin ocultar un error previo. USS asocia el contexto de la operación a cada solicitud. En ambos clientes se comprueba el modo de directorio solicitado al consultar metadatos.
+
+OneDrive completa cada fragmento antes de subirlo y cancela la sesión si la entrada termina prematuramente. Las escrituras vacías usan una petición directa. Se rechazan el MD5 de archivo completo en OneDrive y la descripción en escrituras vacías antes de iniciar la solicitud. USS envía el MD5 y el tipo de contenido suministrados, limita la fuente y comprueba la cantidad de bytes leídos. Se corrigieron los ejemplos de credenciales y la ficha de USS, que anunciaba cuatro operaciones multipart deshabilitadas. Su implementación sigue en F4.9.
+
+#### Revisión de los demás adaptadores
+
+Se revisaron las 277 filas con despacho `delegate` de la [matriz](docs/README/API-MATRIX.csv). Se compararon los campos `HasX` de cada estructura generada de opciones con las referencias a `X` o `HasX` de las funciones que reciben ese tipo en el módulo, excluidos los archivos generados y las pruebas. También se buscaron referencias directas a `ctx` en las operaciones con ese argumento y se revisaron los cierres de los lectores.
+
+El análisis sintáctico señaló 42 operaciones con al menos una opción sin referencia directa y 93 sin uso directo de `ctx`. Estas cifras incluyen candidatos que requieren interpretación. Por ejemplo, [S3](services/s3/storage.go#L509) y [QingStor](services/qingstor/storage.go#L536) vuelven a analizar los pares al firmar. Algunas operaciones son locales y algunos constructores siguen sin implementar. Los resultados de inspección siguientes quedan pendientes de corrección y de pruebas específicas.
+
+| Área | Evidencia de código | Consecuencia y comprobación pendiente |
+|---|---|---|
+| Opciones de escritura | [FTP](services/ftp/storage.go#L167), [HDFS](services/hdfs/storage.go#L168) e [IPFS](services/ipfs/storage.go#L204) aceptan `ContentMd5` y `ContentType` sin usarlos en la escritura. [MinIO](services/minio/storage.go#L176) usa el tipo de contenido pero omite el MD5. | Verificar la solicitud, el almacenamiento de metadatos y el rechazo de opciones que el destino no admita. |
+| Opciones de servicio | [S3](services/s3/service.go#L46) acepta `Location` en `Delete` y `Get` pero utiliza el cliente o la fábrica original. | Verificar con regiones distintas y decidir si se aplica o se rechaza la opción. |
+| Recursos | Las lecturas de [BOS](services/bos/storage.go#L201), [Dropbox](services/dropbox/storage.go#L232), [Google Drive](services/gdrive/storage.go#L260) e [IPFS](services/ipfs/storage.go#L159) copian un lector sin cerrarlo explícitamente. | Medir el cierre cuando el escritor falla antes de llegar al final. La inspección por sí sola no cuantifica fugas. |
+| Cancelación | [BOS](services/bos/storage.go#L201), [Dropbox](services/dropbox/storage.go#L232) y [FTP](services/ftp/storage.go) no trasladan el contexto de lectura al cliente subyacente. | Probar la cancelación durante una transferencia bloqueada. |
+| Propagación de errores | [Azure Blob](services/azblob/storage.go#L253), [Azure Files](services/azfile/storage.go#L215), [GCS](services/gcs/storage.go#L198), [Kodo](services/kodo/storage.go#L238) y [MinIO](services/minio/storage.go#L126) pueden sustituir el error de lectura por el de cierre. [COS](services/cos/storage.go#L392), [OSS](services/oss/storage.go#L479), [QingStor](services/qingstor/storage.go), [S3](services/s3/storage.go#L587) y [Storj](services/storj/storage.go) descartan el resultado de `Close` en la lectura. | Inyectar por separado errores de copia, de cierre y simultáneos para verificar cuál recibe el llamador. |
+
+Véanse los [resultados y límites de F3.5](ENTORNO-PRUEBAS.md#2026-12-18--f35--onedrive-y-uss). La siguiente etapa del plan es F4.1 para S3, con MinIO como servidor de referencia local.

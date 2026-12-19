@@ -14,13 +14,15 @@
 package headers
 
 import (
+	"math"
 	"strconv"
 )
 
-// FormatRange will format a valid http Range header
+// FormatRange returns an HTTP byte range. Size zero and bounds beyond
+// the largest representable byte position use an open-ended range.
 func FormatRange(offset, size int64) string {
 	offs := strconv.FormatInt(offset, 10)
-	if size == 0 {
+	if size == 0 || (size > 0 && offset > math.MaxInt64-(size-1)) {
 		return "bytes=" + offs + "-"
 	}
 	end := offset + size - 1

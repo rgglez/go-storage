@@ -19,7 +19,7 @@ import (
 )
 
 func main() {
-	store, err := services.NewStoragerFromString("uss://bucket_name/path/to/workdir?credential=hmac:<operator>:<password>&endpoint=https:<domain>")
+	store, err := services.NewStoragerFromString("uss://bucket_name/path/to/workdir/?credential=hmac:<operator>:<password>")
 	if err != nil {
 		log.Fatal(err)
 	}

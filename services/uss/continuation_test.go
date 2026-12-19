@@ -24,7 +24,7 @@ func ussFixture(t *testing.T, fn listTransport) *Storage {
 		t.Fatal(err)
 	}
 	s := store.(*Storage)
-	s.bucket.SetHTTPClient(&http.Client{Transport: fn})
+	s.transport = fn
 	return s
 }
 

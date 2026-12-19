@@ -15,7 +15,9 @@ package uss
 
 import (
 	"context"
+	"errors"
 	"io"
+	"net/http"
 	"path"
 	"strconv"
 
@@ -44,7 +46,7 @@ func (s *Storage) create(path string, opt pairStorageCreate) (o *types.Object) {
 func (s *Storage) createDir(ctx context.Context, path string, opt pairStorageCreateDir) (o *types.Object, err error) {
 	rp := s.getAbsPath(path)
 
-	err = s.bucket.Mkdir(rp)
+	err = s.withContext(ctx).Mkdir(rp)
 	if err != nil && checkErrorCode(err, responseCodeFolderAlreadyExist) {
 		// Omit `folder already exists` error here.
 		err = nil
@@ -77,7 +79,7 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 		config.Folder = true
 	}
 
-	err = s.bucket.Delete(config)
+	err = s.withContext(ctx).Delete(config)
 	if err != nil && checkErrorCode(err, responseCodeFileOrDirectoryNotFound) {
 		// Omit `file or directory not found` error here.
 		// ref: [GSP-46](https://github.com/rgglez/specs/blob/master/rfcs/46-idempotent-delete.md)
@@ -121,8 +123,8 @@ func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 
 // ListObjects fetches exactly one page. The SDK translates its end marker
 // into an empty string, even when the last page still contains entries.
-func (s *Storage) fetchDirectory(d *directoryPage) ([]*upyun.FileInfo, error) {
-	files, next, err := s.bucket.ListObjects(&upyun.ListObjectsConfig{Path: d.dir, Iter: d.iter, Limit: 50})
+func (s *Storage) fetchDirectory(ctx context.Context, d *directoryPage) ([]*upyun.FileInfo, error) {
+	files, next, err := s.withContext(ctx).ListObjects(&upyun.ListObjectsConfig{Path: d.dir, Iter: d.iter, Limit: 50})
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +140,7 @@ func (s *Storage) fetchDirectory(d *directoryPage) ([]*upyun.FileInfo, error) {
 
 func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPage) error {
 	d := page.Status.(*directoryPage)
-	entries, err := s.fetchDirectory(d)
+	entries, err := s.fetchDirectory(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -171,7 +173,7 @@ func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.Object
 			if len(page.Data) > 0 {
 				return nil
 			}
-			files, err := s.fetchDirectory(&d.directoryPage)
+			files, err := s.fetchDirectory(ctx, &d.directoryPage)
 			if err != nil {
 				return err
 			}
@@ -198,58 +200,69 @@ func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.Object
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {
-	rp := s.getAbsPath(path)
-
-	config := &upyun.GetObjectConfig{
-		Path:   rp,
-		Writer: w,
+	if err := ctx.Err(); err != nil {
+		return 0, err
 	}
-
-	if opt.HasIoCallback {
-		config.Writer = iowrap.CallbackWriter(w, opt.IoCallback)
+	if opt.Offset < 0 || opt.Size < 0 {
+		return 0, services.ErrRestrictionDissatisfied
 	}
-
-	f, err := s.bucket.Get(config)
-
+	if opt.HasSize && opt.Size == 0 {
+		return 0, nil
+	}
+	cfg := &upyun.GetRequestConfig{Path: s.getAbsPath(path)}
+	if opt.Offset > 0 || opt.HasSize {
+		cfg.Headers = map[string]string{"Range": headers.FormatRange(opt.Offset, opt.Size)}
+	}
+	resp, err := s.withContext(ctx).GetRequest(cfg)
+	var apiErr *upyun.Error
+	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		return 0, nil
+	}
 	if err != nil {
 		return 0, err
 	}
-
-	return f.Size, nil
+	if opt.HasIoCallback {
+		w = iowrap.CallbackWriter(w, opt.IoCallback)
+	}
+	return iowrap.CopyHTTPRange(w, resp, opt.Offset, opt.Size)
 }
 
 func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o *types.Object, err error) {
 	rp := s.getAbsPath(path)
 
-	output, err := s.bucket.GetInfo(rp)
+	output, err := s.withContext(ctx).GetInfo(rp)
 	if err != nil {
 		return nil, err
 	}
 
+	if opt.HasObjectMode && opt.ObjectMode.IsDir() != output.IsDir {
+		return nil, services.ErrObjectModeInvalid
+	}
 	return s.formatFileObject(output)
 }
 
 func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int64, opt pairStorageWrite) (n int64, err error) {
-	if opt.HasIoCallback {
+	if size < 0 || (size > 0 && r == nil) {
+		return 0, services.ErrRestrictionDissatisfied
+	}
+	if opt.HasIoCallback && r != nil {
 		r = iowrap.CallbackReader(r, opt.IoCallback)
 	}
-
-	rp := s.getAbsPath(path)
-
+	reader := &io.LimitedReader{R: r, N: size}
 	cfg := &upyun.PutObjectConfig{
-		Path:   rp,
-		Reader: r,
-		Headers: map[string]string{
-			headers.ContentLength: strconv.FormatInt(size, 10),
-		},
+		Path:    s.getAbsPath(path),
+		Reader:  reader,
+		Headers: map[string]string{headers.ContentLength: strconv.FormatInt(size, 10)},
 	}
-
 	if opt.HasContentType {
 		cfg.Headers[headers.ContentType] = opt.ContentType
 	}
-	err = s.bucket.Put(cfg)
-	if err != nil {
-		return
+	if opt.HasContentMd5 {
+		cfg.Headers["Content-MD5"] = opt.ContentMd5
 	}
-	return size, nil
+	err = s.withContext(ctx).Put(cfg)
+	if err == nil && reader.N != 0 {
+		err = io.ErrUnexpectedEOF
+	}
+	return size - reader.N, err
 }
