@@ -258,8 +258,11 @@ func (f *Factory) serviceFeatures() (s types.ServiceFeatures) {
 	return
 }
 func (f *Factory) storageFeatures() (s types.StorageFeatures) {
+	s.CommitAppend = true
 	s.CompleteMultipart = true
+	s.Copy = true
 	s.Create = true
+	s.CreateAppend = true
 	s.CreateDir = true
 	s.CreateMultipart = true
 	s.Delete = true
@@ -269,6 +272,7 @@ func (f *Factory) storageFeatures() (s types.StorageFeatures) {
 	s.Read = true
 	s.Stat = true
 	s.Write = true
+	s.WriteAppend = true
 	s.WriteMultipart = true
 	s.WriteEmptyObject = true
 	if f.EnableVirtualDir {
@@ -285,6 +289,9 @@ func (f *Factory) serviceDefaults() (d types.DefaultServicePairs) {
 func (f *Factory) storageDefaults() (d types.DefaultStoragePairs) {
 	if f.defaultStoragePairs != nil {
 		d = *f.defaultStoragePairs
+	}
+	if f.DefaultContentType != "" {
+		d.CreateAppend = append(d.CreateAppend[:len(d.CreateAppend):len(d.CreateAppend)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
 	}
 	if f.DefaultStorageClass != "" {
 		d.CreateDir = append(d.CreateDir[:len(d.CreateDir):len(d.CreateDir)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
@@ -306,6 +313,9 @@ func (f *Factory) storageDefaults() (d types.DefaultStoragePairs) {
 	}
 	if f.DefaultStorageClass != "" {
 		d.Write = append(d.Write[:len(d.Write):len(d.Write)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
+	}
+	if f.defaultIoCallback != nil {
+		d.WriteAppend = append(d.WriteAppend[:len(d.WriteAppend):len(d.WriteAppend)], *f.defaultIoCallback)
 	}
 	return
 }
@@ -546,12 +556,22 @@ func (s *Storage) parsePairStorageCommitAppend(opts []types.Pair) (pairStorageCo
 	return result, nil
 }
 func (s *Storage) CommitAppend(o *types.Object, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("commit_append")
-	return
+	ctx := context.Background()
+	return s.CommitAppendWithContext(ctx, o, pairs...)
 }
 func (s *Storage) CommitAppendWithContext(ctx context.Context, o *types.Object, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("commit_append")
-	return
+	defer func() {
+		err =
+			s.formatError("commit_append", err)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CommitAppend...)
+	var opt pairStorageCommitAppend
+
+	opt, err = s.parsePairStorageCommitAppend(pairs)
+	if err != nil {
+		return
+	}
+	return s.commitAppend(ctx, o, opt)
 }
 
 type pairStorageCompleteMultipart struct {
@@ -606,12 +626,22 @@ func (s *Storage) parsePairStorageCopy(opts []types.Pair) (pairStorageCopy, erro
 	return result, nil
 }
 func (s *Storage) Copy(src string, dst string, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("copy")
-	return
+	ctx := context.Background()
+	return s.CopyWithContext(ctx, src, dst, pairs...)
 }
 func (s *Storage) CopyWithContext(ctx context.Context, src string, dst string, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("copy")
-	return
+	defer func() {
+		err =
+			s.formatError("copy", err, src, dst)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Copy...)
+	var opt pairStorageCopy
+
+	opt, err = s.parsePairStorageCopy(pairs)
+	if err != nil {
+		return
+	}
+	return s.copy(ctx, strings.ReplaceAll(src, "\\", "/"), strings.ReplaceAll(dst, "\\", "/"), opt)
 }
 
 type pairStorageCreate struct {
@@ -660,7 +690,9 @@ func (s *Storage) Create(path string, pairs ...types.Pair) (o *types.Object) {
 }
 
 type pairStorageCreateAppend struct {
-	pairs []types.Pair
+	pairs          []types.Pair
+	HasContentType bool
+	ContentType    string
 }
 
 func (s *Storage) parsePairStorageCreateAppend(opts []types.Pair) (pairStorageCreateAppend, error) {
@@ -669,6 +701,14 @@ func (s *Storage) parsePairStorageCreateAppend(opts []types.Pair) (pairStorageCr
 
 	for _, v := range opts {
 		switch v.Key {
+		case "content_type":
+			if result.HasContentType {
+				continue
+			}
+			result.ContentType, result.HasContentType = v.Value.(string)
+			if !result.HasContentType {
+				return pairStorageCreateAppend{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageCreateAppend{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -676,12 +716,22 @@ func (s *Storage) parsePairStorageCreateAppend(opts []types.Pair) (pairStorageCr
 	return result, nil
 }
 func (s *Storage) CreateAppend(path string, pairs ...types.Pair) (o *types.Object, err error) {
-	err = types.NewOperationNotImplementedError("create_append")
-	return
+	ctx := context.Background()
+	return s.CreateAppendWithContext(ctx, path, pairs...)
 }
 func (s *Storage) CreateAppendWithContext(ctx context.Context, path string, pairs ...types.Pair) (o *types.Object, err error) {
-	err = types.NewOperationNotImplementedError("create_append")
-	return
+	defer func() {
+		err =
+			s.formatError("create_append", err, path)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CreateAppend...)
+	var opt pairStorageCreateAppend
+
+	opt, err = s.parsePairStorageCreateAppend(pairs)
+	if err != nil {
+		return
+	}
+	return s.createAppend(ctx, strings.ReplaceAll(path, "\\", "/"), opt)
 }
 
 type pairStorageCreateBlock struct {
@@ -1615,7 +1665,11 @@ func (s *Storage) WriteWithContext(ctx context.Context, path string, r io.Reader
 }
 
 type pairStorageWriteAppend struct {
-	pairs []types.Pair
+	pairs         []types.Pair
+	HasContentMd5 bool
+	ContentMd5    string
+	HasIoCallback bool
+	IoCallback    func([]byte)
 }
 
 func (s *Storage) parsePairStorageWriteAppend(opts []types.Pair) (pairStorageWriteAppend, error) {
@@ -1624,6 +1678,22 @@ func (s *Storage) parsePairStorageWriteAppend(opts []types.Pair) (pairStorageWri
 
 	for _, v := range opts {
 		switch v.Key {
+		case "content_md5":
+			if result.HasContentMd5 {
+				continue
+			}
+			result.ContentMd5, result.HasContentMd5 = v.Value.(string)
+			if !result.HasContentMd5 {
+				return pairStorageWriteAppend{}, services.ErrRestrictionDissatisfied
+			}
+		case "io_callback":
+			if result.HasIoCallback {
+				continue
+			}
+			result.IoCallback, result.HasIoCallback = v.Value.(func([]byte))
+			if !result.HasIoCallback || result.IoCallback == nil {
+				return pairStorageWriteAppend{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageWriteAppend{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1631,12 +1701,22 @@ func (s *Storage) parsePairStorageWriteAppend(opts []types.Pair) (pairStorageWri
 	return result, nil
 }
 func (s *Storage) WriteAppend(o *types.Object, r io.Reader, size int64, pairs ...types.Pair) (n int64, err error) {
-	err = types.NewOperationNotImplementedError("write_append")
-	return
+	ctx := context.Background()
+	return s.WriteAppendWithContext(ctx, o, r, size, pairs...)
 }
 func (s *Storage) WriteAppendWithContext(ctx context.Context, o *types.Object, r io.Reader, size int64, pairs ...types.Pair) (n int64, err error) {
-	err = types.NewOperationNotImplementedError("write_append")
-	return
+	defer func() {
+		err =
+			s.formatError("write_append", err)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.WriteAppend...)
+	var opt pairStorageWriteAppend
+
+	opt, err = s.parsePairStorageWriteAppend(pairs)
+	if err != nil {
+		return
+	}
+	return s.writeAppend(ctx, o, r, size, opt)
 }
 
 type pairStorageWriteBlock struct {

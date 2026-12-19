@@ -64,8 +64,11 @@ var Metadata = def.Metadata{
 			VirtualDir:       true,
 			WriteEmptyObject: true,
 
+			CommitAppend:      true,
 			CompleteMultipart: true,
+			Copy:              true,
 			Create:            true,
+			CreateAppend:      true,
 			CreateDir:         true,
 			CreateMultipart:   true,
 			Delete:            true,
@@ -75,6 +78,7 @@ var Metadata = def.Metadata{
 			Read:              true,
 			Stat:              true,
 			Write:             true,
+			WriteAppend:       true,
 			WriteMultipart:    true,
 		},
 
@@ -113,6 +117,13 @@ var Metadata = def.Metadata{
 			pairServerSideEncryptionCustomerAlgorithm,
 			pairServerSideEncryptionCosKmsKeyId,
 			pairServerSideEncryptionCustomerKey,
+		},
+		CreateAppend: []def.Pair{
+			def.PairContentType,
+		},
+		WriteAppend: []def.Pair{
+			def.PairContentMD5,
+			def.PairIoCallback,
 		},
 		CreateMultipart: []def.Pair{
 			def.PairContentType,

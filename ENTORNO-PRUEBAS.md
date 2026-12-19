@@ -1002,3 +1002,27 @@ STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
 almacen_lab run --rm aws --endpoint-url http://minio:9000 \
   s3api list-multipart-uploads --bucket gostorage-test --query 'Uploads[].[Key,Initiated]' --output text
 ```
+
+### 2026-12-19 · F4.6 · COS
+
+COS no tiene emulador en el laboratorio y no se instaló nada. Antes de los cambios, el módulo no tenía pruebas del paquete y sus tres pruebas de integración se omitían sin credenciales. Las [pruebas del paquete](services/cos/transfer_test.go) levantan un servidor `httptest` en memoria que responde a `PUT`, `PUT Object - Copy`, `APPEND Object`, `GET`, `HEAD`, `DELETE` y al listado de objetos. Devuelve las sumas `x-cos-hash-crc64ecma` y `x-cos-content-sha1` que verifica el SDK. Con Go 1.27.5 y el detector de carreras pasaron seis pruebas del paquete en tres repeticiones. Las cinco de integración, dos de ellas nuevas, siguen omitidas sin cuenta. En la raíz pasaron 218, con las cinco omisiones de la sonda de constructores. La regeneración produjo código idéntico y `go vet` terminó sin errores.
+
+- Las suites compartidas `Appender`, `Copier` y `Copier` con directorio virtual.
+- Copia con espacios, `+` y `%` en la clave, rutas absolutas, origen ausente y rechazo sin solicitud de un origen con `?`.
+- `CreateAppend` sobre un objeto normal, escrituras vacías, un lector corto y una posición obsoleta, en ambos casos sin mover el desplazamiento. También el tipo de contenido de la primera adición, el rechazo sin solicitud de tamaños inválidos y `CommitAppend` sin datos.
+- El prefijo de un listado de directorio con ruta vacía, en la raíz y con directorio de trabajo.
+
+Tres mutaciones confirmaron que las pruebas fallan si se quita el borrado de `CreateAppend`, el objeto vacío de `CommitAppend` o la corrección del prefijo.
+
+Antes de esta etapa se cancelaron las ocho cargas multipart antiguas que quedaban en el bucket de MinIO de F4.5. Con `--prefix`, MinIO no las listó. Sin el parámetro sí las listó todas, aunque el adaptador siempre envía `prefix`, incluso vacío. El bucket quedó sin cargas pendientes.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+(cd services/cos && go generate -mod=readonly ./... && gofmt -w generated.go && go vet -mod=readonly ./...)
+(cd services/cos && go test -mod=readonly -race -count=3 ./...)
+go run -mod=readonly ./internal/cmd/audit > /tmp/go-storage-matrix.csv
+diff -u docs/README/API-MATRIX.csv /tmp/go-storage-matrix.csv
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+```
+
+Pendiente con una cuenta real de COS, según la [guía de contribución](docs/README/CONTRIBUTING.md#checks-that-need-provider-access): las suites de `tests/`, la creación con la primera adición, la posición obsoleta, el reemplazo de un objeto normal y la copia de un objeto adjuntable.

@@ -75,6 +75,50 @@ store, err := services.NewStoragerFromString(
 | `Appender` | Yes |
 | `Copier` | Yes |
 
+Paths that start with `/` are taken from the bucket root; other paths are relative to `work_dir`.
+
+## Server-side copy
+
+`Copy` sends a single `PUT Object - Copy` request inside the same bucket and overwrites the destination. COS limits this request to objects of up to 5 GB and does not copy appendable objects. The SDK reads anything after `?` in the source key as a version ID, so `Copy` rejects such source keys with `services.ErrRestrictionDissatisfied` before sending a request.
+
+```go
+err := sto.Copy("reports/2024.csv", "archive/2024.csv")
+```
+
+## Appending
+
+```go
+o, err := sto.CreateAppend("logs/app.log", ps.WithContentType("text/plain"))
+n, err := sto.WriteAppend(o, strings.NewReader("line 1\n"), 7)
+n, err = sto.WriteAppend(o, strings.NewReader("line 2\n"), 7)
+err = sto.CommitAppend(o)
+```
+
+- `CreateAppend` deletes any existing object at the path, because COS cannot append to a normal object. It does not create the new object yet.
+- The first non-empty `WriteAppend` creates the appendable object and applies the content type. Each call sends the current offset as the `position`, and COS rejects it if another writer changed the object. `WithContentMd5` and `WithIoCallback` apply to each append.
+- A zero-byte `WriteAppend` sends nothing. If nothing was appended, `CommitAppend` stores an empty normal object; otherwise it sends nothing.
+- A reader that ends before `size` fails the request and leaves the offset unchanged.
+
+Appendable objects cannot be copied and do not take part in versioning or lifecycle rules. Buckets with multi-AZ storage do not support appends. A later `Write` turns the object back into a normal one.
+
+## Limits
+
+| Operation | Limit |
+|---|---|
+| `Write`, `Copy` | 5 GB per request |
+| `WriteAppend` | 5 GB for the whole appendable object |
+| `WriteMultipart` | 10,000 parts, 1 MB to 5 GB each |
+
+## Testing
+
+The package tests run the shared `Appender` and `Copier` suites against an in-memory HTTP server that mimics the COS object API:
+
+```bash
+cd services/cos && go test -race .
+```
+
+The `tests/` suite needs a real bucket. Set `STORAGE_COS_INTEGRATION_TEST=on`, `STORAGE_COS_CREDENTIAL`, `STORAGE_COS_NAME` and `STORAGE_COS_LOCATION`.
+
 ## References
 
 - [Tencent COS documentation](https://intl.cloud.tencent.com/document/product/436)

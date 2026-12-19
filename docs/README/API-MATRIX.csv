@@ -148,11 +148,11 @@ cos,Service,Delete,Servicer Yes,true,delegate,body,,ok,true
 cos,Service,Get,Servicer Yes,true,delegate,body,,ok,true
 cos,Service,List,Servicer Yes,true,delegate,body,,ok,true
 cos,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
-cos,Storage,CommitAppend,Appender Yes,false,ErrNotImplemented,absent,,ok,false
+cos,Storage,CommitAppend,Appender Yes,true,delegate,body,,ok,true
 cos,Storage,CompleteMultipart,Multiparter Yes,true,delegate,body,,ok,true
-cos,Storage,Copy,Copier Yes,false,ErrNotImplemented,absent,,ok,false
+cos,Storage,Copy,Copier Yes,true,delegate,body,,ok,true
 cos,Storage,Create,Storager Yes,true,delegate,body,VirtualDir,ok,true
-cos,Storage,CreateAppend,Appender Yes,false,ErrNotImplemented,absent,,ok,false
+cos,Storage,CreateAppend,Appender Yes,true,delegate,body,,ok,true
 cos,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
 cos,Storage,CreateDir,,true,delegate,body,VirtualDir,ok,true
 cos,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
@@ -175,7 +175,7 @@ cos,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ok,fals
 cos,Storage,Read,Storager Yes,true,delegate,body,,ok,true
 cos,Storage,Stat,Storager Yes,true,delegate,body,VirtualDir,ok,true
 cos,Storage,Write,Storager Yes,true,delegate,body,,ok,true
-cos,Storage,WriteAppend,Appender Yes,false,ErrNotImplemented,absent,,ok,false
+cos,Storage,WriteAppend,Appender Yes,true,delegate,body,,ok,true
 cos,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 cos,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 cos,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false

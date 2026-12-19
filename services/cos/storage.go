@@ -31,6 +31,19 @@ import (
 	"github.com/rgglez/go-storage/v5/types"
 )
 
+func (s *Storage) commitAppend(ctx context.Context, o *types.Object, opt pairStorageCommitAppend) (err error) {
+	if o.MustGetAppendOffset() != 0 {
+		return nil
+	}
+	// Nothing was appended, so no appendable object exists yet. Store an empty one.
+	input := &cos.ObjectPutOptions{ObjectPutHeaderOptions: &cos.ObjectPutHeaderOptions{}}
+	if v, ok := o.GetContentType(); ok {
+		input.ContentType = v
+	}
+	_, err = s.object.Put(ctx, o.ID, bytes.NewReader(nil), input)
+	return err
+}
+
 func (s *Storage) completeMultipart(ctx context.Context, o *types.Object, parts []*types.Part, opt pairStorageCompleteMultipart) (err error) {
 	// Users should make sure the numbers of the uploaded parts are continuous and sorted in ascending order.
 	// ref: https://intl.cloud.tencent.com/document/product/436/7742
@@ -52,6 +65,17 @@ func (s *Storage) completeMultipart(ctx context.Context, o *types.Object, parts 
 	o.Mode.Del(types.ModePart)
 	o.Mode.Add(types.ModeRead)
 	return
+}
+
+func (s *Storage) copy(ctx context.Context, src string, dst string, opt pairStorageCopy) (err error) {
+	rs := s.getAbsPath(src)
+	// The SDK reads anything after "?" in the source as a version ID.
+	if strings.Contains(rs, "?") {
+		return fmt.Errorf("copy source %q contains '?': %w", src, services.ErrRestrictionDissatisfied)
+	}
+	source := fmt.Sprintf("%s.cos.%s.myqcloud.com/%s", s.name, s.location, rs)
+	_, _, err = s.object.Copy(ctx, s.getAbsPath(dst), source, nil)
+	return err
 }
 
 func (s *Storage) create(path string, opt pairStorageCreate) (o *types.Object) {
@@ -80,6 +104,28 @@ func (s *Storage) create(path string, opt pairStorageCreate) (o *types.Object) {
 	o.ID = rp
 	o.Path = path
 	return o
+}
+
+func (s *Storage) createAppend(ctx context.Context, path string, opt pairStorageCreateAppend) (o *types.Object, err error) {
+	rp := s.getAbsPath(path)
+
+	// COS refuses to append to a normal object, so replace any existing one.
+	// The first non-empty WriteAppend creates the appendable object; CommitAppend
+	// stores an empty object when nothing was written.
+	_, err = s.object.Delete(ctx, rp)
+	if err != nil && !checkError(err, responseCodeNoSuchKey) {
+		return nil, err
+	}
+
+	o = s.newObject(true)
+	o.ID = rp
+	o.Path = path
+	o.Mode = types.ModeRead | types.ModeAppend
+	o.SetAppendOffset(0)
+	if opt.HasContentType {
+		o.SetContentType(opt.ContentType)
+	}
+	return o, nil
 }
 
 func (s *Storage) createDir(ctx context.Context, path string, opt pairStorageCreateDir) (o *types.Object, err error) {
@@ -205,15 +251,14 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 		opt.ListMode = types.ListModePrefix
 	}
 
-	if opt.ListMode.IsDir() {
-		if !strings.HasSuffix(path, "/") {
-			path += "/"
-		}
+	rp := s.getAbsPath(path)
+	if opt.ListMode.IsDir() && rp != "" && !strings.HasSuffix(rp, "/") {
+		rp += "/"
 	}
 
 	input := &objectPageStatus{
 		maxKeys: 200,
-		prefix:  s.getAbsPath(path),
+		prefix:  rp,
 	}
 
 	var nextFn types.NextObjectFunc
@@ -253,6 +298,9 @@ func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 	meta.SetMultipartNumberMaximum(multipartNumberMaximum)
 	meta.SetMultipartSizeMaximum(multipartSizeMaximum)
 	meta.SetMultipartSizeMinimum(multipartSizeMinimum)
+	// set append restrictions
+	meta.SetAppendSizeMaximum(appendSizeMaximum)
+	meta.SetAppendTotalSizeMaximum(appendSizeMaximum)
 	return
 }
 
@@ -420,7 +468,12 @@ func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairSt
 	if err != nil {
 		return 0, err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		// Keep the read error; report Close only when the copy succeeded.
+		if cerr := resp.Body.Close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}()
 
 	rc := resp.Body
 	if opt.HasIoCallback {
@@ -584,6 +637,40 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 		return 0, err
 	}
 
+	return size, nil
+}
+
+func (s *Storage) writeAppend(ctx context.Context, o *types.Object, r io.Reader, size int64, opt pairStorageWriteAppend) (n int64, err error) {
+	offset := o.MustGetAppendOffset()
+	if size < 0 || (r == nil && size != 0) || offset+size > appendSizeMaximum {
+		return 0, fmt.Errorf("append of %d bytes at offset %d: %w", size, offset, services.ErrRestrictionDissatisfied)
+	}
+	if size == 0 {
+		// COS has nothing to append; CommitAppend creates the object if needed.
+		return 0, nil
+	}
+
+	r = io.LimitReader(r, size)
+	if opt.HasIoCallback {
+		r = iowrap.CallbackReader(r, opt.IoCallback)
+	}
+
+	input := &cos.ObjectPutOptions{
+		ObjectPutHeaderOptions: &cos.ObjectPutHeaderOptions{ContentLength: size},
+	}
+	if opt.HasContentMd5 {
+		input.ContentMD5 = opt.ContentMd5
+	}
+	if v, ok := o.GetContentType(); ok && offset == 0 {
+		input.ContentType = v
+	}
+
+	next, _, err := s.object.Append(ctx, o.ID, int(offset), r, input)
+	if err != nil {
+		return 0, err
+	}
+
+	o.SetAppendOffset(int64(next))
 	return size, nil
 }
 

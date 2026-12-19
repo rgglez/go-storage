@@ -280,7 +280,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F4.3** Azure Blob. Completar Copy y multipart. Coordinar Block y Page con F6.1.
 - [x] **F4.4** GCS. Completar Copy y evaluar cómo ofrecer el ciclo multipart con la semántica de la API.
 - [x] **F4.5** MinIO. Implementar multipart y verificar las operaciones compatibles con S3.
-- [ ] **F4.6** COS. Completar Copy y Append.
+- [x] **F4.6** COS. Completar Copy y Append.
 - [x] **F4.7** FTP. Adaptar la firma de `createDir`, habilitarla y verificar las características de la instancia.
 - [ ] **F4.8** Dropbox y Google Drive. Completar Copy y Move en Dropbox y Move en Google Drive.
 - [ ] **F4.9** BOS, Kodo y USS. Completar multipart y evaluar Append en BOS.
@@ -664,3 +664,20 @@ Véanse los [resultados y límites de F4.4](ENTORNO-PRUEBAS.md#2026-12-18--f44--
 **Pendiente.** `CreateDir` sigue sin implementarse en MinIO. Las clases de almacenamiento requieren un despliegue con codificación de borrado. La comprobación en otros servidores se solicita en la [guía de contribución](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
 
 Véanse los [resultados y límites de F4.5](ENTORNO-PRUEBAS.md#2026-12-19--f45--minio). La etapa siguiente es F4.6 para COS.
+
+### 2026-12-19 · F4.6 · COS
+
+**Completada** en `maintenance/api-audit` sobre `61ce32e`. La [matriz](docs/README/API-MATRIX.csv) registra cuatro operaciones habilitadas en [los metadatos de COS](services/cos/internal/cmd/meta.go) y en el adaptador regenerado: `Copy`, `CreateAppend`, `WriteAppend` y `CommitAppend`.
+
+- [Copy](services/cos/storage.go) usa `PUT Object - Copy` del SDK v0.7.50 dentro del mismo bucket y sobrescribe el destino. El SDK detecta los errores incrustados en una respuesta 200. Una clave de origen con `?` se rechaza con `ErrRestrictionDissatisfied` antes de enviar la solicitud, porque el SDK interpreta lo que sigue como identificador de versión.
+- **Append.** COS no puede añadir datos a un objeto normal. `CreateAppend` elimina el objeto existente, como OSS, pero no crea el nuevo. La primera escritura no vacía crea el objeto adjuntable con el tipo de contenido indicado. Cada escritura envía el desplazamiento como `position`, de modo que COS rechaza una posición obsoleta, y adopta la posición siguiente que devuelve el servidor. Una escritura de cero bytes no envía nada. Si no se añadió nada, `CommitAppend` guarda un objeto vacío. Este diseño no depende de que COS acepte un cuerpo vacío en `APPEND Object`, comportamiento que no se pudo confirmar en la documentación. Los metadatos informan 5 GB por adición y en total.
+- **Defectos corregidos durante la tarea.**
+  - `formatError` solo reconocía los errores de go-storage sin envolver. Un error de límite con contexto, como los de `Write` y `WriteMultipart`, llegaba como `ErrUnexpected`. Ahora se usa `errors.As`.
+  - La lectura descartaba el resultado de `Close`. Ahora lo informa si la copia terminó bien.
+  - `getAbsPath` adopta la convención de los demás adaptadores: una barra inicial selecciona la raíz del bucket. El listado de directorio con ruta vacía ya no envía el prefijo `/` en la raíz ni duplica la barra con un directorio de trabajo.
+
+**Límites conocidos.** `Copy` usa una sola solicitud, limitada a 5 GB, y COS no copia objetos adjuntables. Los objetos adjuntables no participan en el versionado ni en las reglas de ciclo de vida, y los buckets con varias zonas de disponibilidad no admiten `APPEND Object`. El objeto adjuntable no existe hasta la primera escritura no vacía o hasta `CommitAppend`.
+
+**Pendiente.** No hay emulador local de COS. Las pruebas usaron un servidor HTTP en memoria que reproduce el flujo de solicitudes, no el comportamiento del proveedor. La comprobación con una cuenta real se solicita en la [guía de contribución](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
+
+Véanse los [resultados y límites de F4.6](ENTORNO-PRUEBAS.md#2026-12-19--f46--cos). La etapa siguiente es F4.8 para Dropbox y Google Drive.

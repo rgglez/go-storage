@@ -40,3 +40,19 @@ func TestDir(t *testing.T) {
 	}
 	tests.TestDirer(t, setupTest(t))
 }
+
+func TestAppender(t *testing.T) {
+	if os.Getenv("STORAGE_COS_INTEGRATION_TEST") != "on" {
+		t.Skipf("STORAGE_COS_INTEGRATION_TEST is not 'on', skipped")
+	}
+	tests.TestAppender(t, setupTest(t))
+}
+
+func TestCopier(t *testing.T) {
+	if os.Getenv("STORAGE_COS_INTEGRATION_TEST") != "on" {
+		t.Skipf("STORAGE_COS_INTEGRATION_TEST is not 'on', skipped")
+	}
+	store := setupTest(t)
+	tests.TestCopier(t, store)
+	tests.TestCopierWithVirtualDir(t, store)
+}

@@ -23,7 +23,7 @@ Use a disposable bucket, share or folder with synthetic data. The suites create,
 | Alibaba Cloud OSS (`oss`) | Check metadata lookup with `HEAD ?objectMeta`, symbolic links, append offsets, multipart completion and repeated abort. The local emulator does not cover the full workflow. |
 | Azure Files (`azfile`) | Use a file share to check directory creation, nested listings, range reads and deletion. Azurite covers Blob storage separately. |
 | Baidu Cloud BOS (`bos`) | Verify regional endpoint authentication, zero-byte writes, range reads and metadata after overwriting an object. |
-| Tencent Cloud COS (`cos`) | Verify bucket and region selection, virtual directories, part listing, completion and abort. |
+| Tencent Cloud COS (`cos`) | Run the `tests/` suite, including `TestAppender` and `TestCopier`, against a bucket. Verify bucket and region selection, virtual directories, part listing, completion and abort. Check that the first append sets the content type, that a stale append position is rejected, that `CreateAppend` replaces a normal object, and that `Copy` keeps the source content type and fails for an appendable source. An in-memory HTTP server covered the request flow only. |
 | Qiniu Kodo (`kodo`) | Verify upload and download endpoints, storage class, byte ranges and directory listing. |
 | QingCloud QingStor (`qingstor`) | Check append, links, multipart uploads and signed GET and PUT requests. Report whether expired requests are rejected. |
 | Dropbox (`dropbox`) | Check access to an isolated app folder, directory listing, append offsets and the final file contents after commit. |
