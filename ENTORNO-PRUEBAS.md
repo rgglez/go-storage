@@ -776,3 +776,24 @@ done
 go vet -mod=readonly ./types ./definitions ./tests
 git diff --check
 ```
+
+### 2026-12-18 · Línea base de integración de las secciones 6.1 a 6.7
+
+Se ejecutaron los módulos de `576fff4` con Go 1.27.5 en Linux amd64 y los siete servidores del proyecto Compose `gostorage-lab`. Se usaron las imágenes de la sección 5.2, incluida la compilación local de MinIO (`d05a230ea768`). Se reutilizaron los servidores en ejecución y los recursos `gostorage-test`. Para repetir las pruebas, definir las variables de cada bloque de la sección 6 y ejecutar `GOPROXY=off go test -mod=readonly -race -count=1 -timeout=180s -json ./tests` en el módulo correspondiente. El recuento incluye las pruebas principales y las subpruebas, por lo que un único defecto puede producir varios fallos.
+
+| Módulo y servidor | Pasaron | Fallaron | Omitidas |
+|---|---:|---:|---:|
+| S3 con MinIO | 26 | 6 | 0 |
+| MinIO | 27 | 0 | 1 |
+| Azure Blob con Azurite 3.35.0 | 29 | 0 | 0 |
+| GCS con fake-gcs-server 1.52.3 | 0 | 10 | 0 |
+| FTP con vsftpd | 18 | 9 | 0 |
+| IPFS con Kubo 0.43.1 | 30 | 0 | 0 |
+| HDFS con Hadoop 3.4.1 | 23 | 6 | 0 |
+| **Total inicial** | **153** | **31** | **1** |
+
+- S3 sufrió una desreferencia de puntero nulo en `Stat`, `CreateDir`, `CreateLink` y `CreateMultipart` al faltar `BucketKeyEnabled` en la respuesta. El cliente MinIO omitió el listado de un directorio vacío porque carece de `CreateDir`.
+- Azurite aceptó el nombre `devstoreaccount1.blob.localhost`. En GCS se verificó por HTTP que existía el bucket, pero la construcción del cliente falló al interpretar la credencial vacía antes de enviar solicitudes. Los errores posteriores de la suite derivan de esa inicialización fallida.
+- FTP devolvió cero bytes después de escrituras exitosas. Al escribir sucesivamente en el mismo directorio, el cliente intentó crearlo de nuevo y vsftpd respondió 550.
+- HDFS tenía un DataNode activo y accesible, con el NameNode fuera del modo seguro. Se observaron rutas de listado sin el directorio solicitado y un cierre de escritura con `replication in progress`.
+- En IPFS se cargó la muestra de la sección 6.5 y se recuperó desde el gateway. En WebDAV, rclone 1.70.3 respondió 207 a `PROPFIND`, 201 al crear un archivo temporal, 200 al leerlo, 204 al borrarlo y 404 al volver a consultarlo. Se verificó el contenido. WebDAV queda fuera del recuento de Go porque su constructor devuelve `types.ErrNotImplemented`.
