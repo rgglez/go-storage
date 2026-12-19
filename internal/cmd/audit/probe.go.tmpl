@@ -14,6 +14,12 @@ import (
 	"github.com/rgglez/go-storage/v5/types"
 )
 
+func unavailable(value interface{}, err error, op string) bool {
+	var initErr services.InitError
+	return value == nil && errors.Is(err, types.ErrNotImplemented) &&
+		errors.As(err, &initErr) && initErr.Type == backend.Type && initErr.Op == op
+}
+
 // Keep failures separate: a broken storage constructor must not hide service features.
 func inspect(kind string, opts []types.Pair) (result interface{}) {
 	defer func() {
@@ -23,6 +29,14 @@ func inspect(kind string, opts []types.Pair) (result interface{}) {
 	}()
 	if kind == "Service" {
 		s, err := services.NewServicer(backend.Type, opts...)
+		if unavailable(s, err, "new_servicer") {
+			fromMap, mapErr := services.NewServicerFromMap(backend.Type, nil, opts...)
+			fromString, stringErr := services.NewServicerFromString(backend.Type+":///tmp/example.tar/data/", opts...)
+			if !unavailable(fromMap, mapErr, "new_servicer") || !unavailable(fromString, stringErr, "new_servicer") {
+				return "inconsistent service constructors"
+			}
+			return "ErrNotImplemented"
+		}
 		if err != nil {
 			return "error"
 		}
@@ -36,7 +50,7 @@ func inspect(kind string, opts []types.Pair) (result interface{}) {
 		return "pending"
 	}
 	s, err := services.NewStorager(backend.Type, opts...)
-	if errors.Is(err, types.ErrNotImplemented) && s == nil {
+	if unavailable(s, err, "new_storager") {
 		return "ErrNotImplemented"
 	}
 	if err != nil {

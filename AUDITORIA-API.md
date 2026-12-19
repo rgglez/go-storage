@@ -254,7 +254,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F2.3** Corregir `parseConn` y la interpretación de las cadenas en el generador. Probar cadenas documentadas, heredadas, ambiguas e incompletas.
 - [x] **F2.4** Conectar las opciones predeterminadas de servicio y almacenamiento con las operaciones. Verificar la precedencia y las solicitudes resultantes.
 - [x] **F2.5** Corregir iteradores con estado nulo, páginas vacías y reanudación. Especificar qué devuelve el token cuando el proveedor no admite reanudación.
-- [ ] **F2.6** Corregir `Features()` en los cuatro constructores de la sección 7.1. Normalizar los errores de capacidades ausentes y reemplazar los cinco fallos de inicialización de la sección 5.1 por errores controlados.
+- [x] **F2.6** Corregir `Features()` en los cuatro constructores de la sección 7.1. Normalizar los errores de capacidades ausentes y reemplazar los cinco fallos de inicialización de la sección 5.1 por errores controlados.
 - [x] **F2.7** Regenerar los artefactos afectados desde [definitions/](definitions/) y los metadatos de cada servicio. Revisar las diferencias y comprobar que una segunda generación no introduce cambios adicionales.
 
 **Cierre.** Las fábricas no comparten configuración, los ejemplos de conexión y mapas producen los campos esperados, las operaciones reciben las opciones correctas y la matriz de F1.1 refleja las capacidades reales. Los paquetes afectados pasan las pruebas con el detector de carreras.
@@ -554,3 +554,11 @@ Conviene reiniciar los listados que guardaron tokens de la implementación anter
 Se adelantó esta etapa tras reproducir los fallos de la sección 6.4 del entorno de pruebas. Se alinearon la firma de `createDir`, los metadatos y el despacho generado. `Features().CreateDir` está habilitado. Se comprobó la creación repetida, la consulta de directorios vacíos, el borrado mediante `RMD` y la conservación de un directorio con archivos. Las escrituras crean los padres necesarios y devuelven el número de bytes leídos de la fuente dentro del límite solicitado.
 
 La matriz refleja el nuevo despacho de `CreateDir`. La apertura de FTP sigue marcada como pendiente en la sonda sin servidores. Se probó por separado con vsftpd en la [integración de FTP](ENTORNO-PRUEBAS.md#2026-12-18--f47--directorios-y-escrituras-de-ftp).
+
+### 2026-12-18 · F2.6 · Capacidades de los constructores
+
+**Completada** en `maintenance/api-audit`. La sonda reprodujo el éxito aparente de `services.NewServicer("fs")`. El [generador](definitions/gen_service.go) devuelve ahora una interfaz nula y un `services.InitError` compatible con `types.ErrNotImplemented` cuando los metadatos no habilitan ninguna operación de servicio. El error identifica el proveedor y la operación. Quienes solo necesiten acceder a objetos pueden llamar directamente a `NewStorager`.
+
+La [sonda de constructores](internal/cmd/audit/probe.go.tmpl) verifica el contrato con pares, mapas y cadenas. En la [matriz](docs/README/API-MATRIX.csv) hay 10 proveedores con operaciones de servicio y 17 sin ellas. Cambiaron 68 filas de servicio. En estas últimas, la bandera de la instancia queda sin medición porque el cliente no se crea. Se mantuvieron las operaciones de almacenamiento.
+
+Se comprobaron las características de Azure Blob, BOS y OneDrive frente a los metadatos y las de FTP con servidor simulado y vsftpd. CephFS, OCIOS, US3, WebDAV y ZIP siguen devolviendo un error controlado de almacenamiento sin instancia. Los resultados se detallan en la [bitácora](ENTORNO-PRUEBAS.md#2026-12-18--f26--constructores-e-integración).

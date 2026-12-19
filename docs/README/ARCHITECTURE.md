@@ -187,6 +187,12 @@ type Factory interface {
 }
 ```
 
+If a provider declares no service operations, `NewServicer()` returns a nil
+interface and a `services.InitError` that matches `types.ErrNotImplemented`
+through `errors.Is`. This applies to pairs, maps and connection strings.
+Applications that only access objects can call `NewStorager()` directly.
+For example, FS supports storage operations without a service client.
+
 ### 3.4 `StorageFeatures` and `ServiceFeatures`
 
 Bitfield structs that describe which operations a backend supports. Callers can query capabilities before attempting an operation:

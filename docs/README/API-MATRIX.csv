@@ -35,10 +35,10 @@ azblob,Storage,WriteAppend,Appender Yes,true,delegate,body,,ok,true
 azblob,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 azblob,Storage,WriteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
 azblob,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-azfile,Service,Create,Servicer Yes,false,ErrNotImplemented,absent,,ok,false
-azfile,Service,Delete,Servicer Yes,false,ErrNotImplemented,absent,,ok,false
-azfile,Service,Get,Servicer Yes,false,ErrNotImplemented,absent,,ok,false
-azfile,Service,List,Servicer Yes,false,ErrNotImplemented,absent,,ok,false
+azfile,Service,Create,Servicer Yes,false,ErrNotImplemented,absent,,ErrNotImplemented,
+azfile,Service,Delete,Servicer Yes,false,ErrNotImplemented,absent,,ErrNotImplemented,
+azfile,Service,Get,Servicer Yes,false,ErrNotImplemented,absent,,ErrNotImplemented,
+azfile,Service,List,Servicer Yes,false,ErrNotImplemented,absent,,ErrNotImplemented,
 azfile,Storage,CombineBlock,,false,ErrNotImplemented,absent,,pending,
 azfile,Storage,CommitAppend,Appender Yes,false,ErrNotImplemented,absent,,pending,
 azfile,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,pending,
@@ -107,10 +107,10 @@ bos,Storage,WriteAppend,Appender Yes,false,ErrNotImplemented,absent,,ok,false
 bos,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 bos,Storage,WriteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
 bos,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-cephfs,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-cephfs,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-cephfs,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-cephfs,Service,List,,false,ErrNotImplemented,absent,,ok,false
+cephfs,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+cephfs,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+cephfs,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+cephfs,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 cephfs,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 cephfs,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 cephfs,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
@@ -179,10 +179,10 @@ cos,Storage,WriteAppend,Appender Yes,false,ErrNotImplemented,absent,,ok,false
 cos,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 cos,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 cos,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-dropbox,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-dropbox,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-dropbox,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-dropbox,Service,List,,false,ErrNotImplemented,absent,,ok,false
+dropbox,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+dropbox,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+dropbox,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+dropbox,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 dropbox,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 dropbox,Storage,CommitAppend,,true,delegate,body,,ok,true
 dropbox,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -215,10 +215,10 @@ dropbox,Storage,WriteAppend,,true,delegate,body,,ok,true
 dropbox,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 dropbox,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,ok,false
 dropbox,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-fs,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-fs,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-fs,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-fs,Service,List,,false,ErrNotImplemented,absent,,ok,false
+fs,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+fs,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+fs,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+fs,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 fs,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 fs,Storage,CommitAppend,Appender Yes,true,delegate,empty,,ok,true
 fs,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -251,10 +251,10 @@ fs,Storage,WriteAppend,Appender Yes,true,delegate,body,,ok,true
 fs,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 fs,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,ok,false
 fs,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-ftp,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-ftp,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-ftp,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-ftp,Service,List,,false,ErrNotImplemented,absent,,ok,false
+ftp,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+ftp,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+ftp,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+ftp,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 ftp,Storage,CombineBlock,,false,ErrNotImplemented,absent,,pending,
 ftp,Storage,CommitAppend,,false,ErrNotImplemented,absent,,pending,
 ftp,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,pending,
@@ -323,10 +323,10 @@ gcs,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 gcs,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 gcs,Storage,WriteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
 gcs,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-gdrive,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-gdrive,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-gdrive,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-gdrive,Service,List,,false,ErrNotImplemented,absent,,ok,false
+gdrive,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+gdrive,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+gdrive,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+gdrive,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 gdrive,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 gdrive,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
 gdrive,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -359,10 +359,10 @@ gdrive,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 gdrive,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 gdrive,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,ok,false
 gdrive,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-hdfs,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-hdfs,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-hdfs,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-hdfs,Service,List,,false,ErrNotImplemented,absent,,ok,false
+hdfs,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+hdfs,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+hdfs,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+hdfs,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 hdfs,Storage,CombineBlock,,false,ErrNotImplemented,absent,,pending,
 hdfs,Storage,CommitAppend,,false,ErrNotImplemented,absent,,pending,
 hdfs,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,pending,
@@ -395,10 +395,10 @@ hdfs,Storage,WriteAppend,,false,ErrNotImplemented,absent,,pending,
 hdfs,Storage,WriteBlock,,false,ErrNotImplemented,absent,,pending,
 hdfs,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,pending,
 hdfs,Storage,WritePage,,false,ErrNotImplemented,absent,,pending,
-ipfs,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-ipfs,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-ipfs,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-ipfs,Service,List,,false,ErrNotImplemented,absent,,ok,false
+ipfs,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+ipfs,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+ipfs,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+ipfs,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 ipfs,Storage,CombineBlock,,false,ErrNotImplemented,absent,,pending,
 ipfs,Storage,CommitAppend,,false,ErrNotImplemented,absent,,pending,
 ipfs,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,pending,
@@ -467,10 +467,10 @@ kodo,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 kodo,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 kodo,Storage,WriteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
 kodo,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-memory,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-memory,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-memory,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-memory,Service,List,,false,ErrNotImplemented,absent,,ok,false
+memory,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+memory,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+memory,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+memory,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 memory,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 memory,Storage,CommitAppend,,true,delegate,empty,,ok,true
 memory,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -575,10 +575,10 @@ obs,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,WriteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-ocios,Service,Create,Servicer No,false,ErrNotImplemented,absent,,ok,false
-ocios,Service,Delete,Servicer No,false,ErrNotImplemented,absent,,ok,false
-ocios,Service,Get,Servicer No,false,ErrNotImplemented,absent,,ok,false
-ocios,Service,List,Servicer No,false,ErrNotImplemented,absent,,ok,false
+ocios,Service,Create,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
+ocios,Service,Delete,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
+ocios,Service,Get,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
+ocios,Service,List,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
 ocios,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 ocios,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 ocios,Storage,CompleteMultipart,Multiparter No,false,ErrNotImplemented,absent,,ErrNotImplemented,
@@ -611,10 +611,10 @@ ocios,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 ocios,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 ocios,Storage,WriteMultipart,Multiparter No,false,ErrNotImplemented,absent,,ErrNotImplemented,
 ocios,Storage,WritePage,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-onedrive,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-onedrive,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-onedrive,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-onedrive,Service,List,,false,ErrNotImplemented,absent,,ok,false
+onedrive,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+onedrive,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+onedrive,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+onedrive,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 onedrive,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 onedrive,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
 onedrive,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -757,10 +757,10 @@ s3,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 s3,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 s3,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 s3,Storage,Reach,Reacher Yes,false,absent,absent,,ok,
-storj,Service,Create,Servicer Partial,false,ErrNotImplemented,absent,,ok,false
-storj,Service,Delete,Servicer Partial,false,ErrNotImplemented,absent,,ok,false
-storj,Service,Get,Servicer Partial,false,ErrNotImplemented,absent,,ok,false
-storj,Service,List,Servicer Partial,false,ErrNotImplemented,absent,,ok,false
+storj,Service,Create,Servicer Partial,false,ErrNotImplemented,absent,,ErrNotImplemented,
+storj,Service,Delete,Servicer Partial,false,ErrNotImplemented,absent,,ErrNotImplemented,
+storj,Service,Get,Servicer Partial,false,ErrNotImplemented,absent,,ErrNotImplemented,
+storj,Service,List,Servicer Partial,false,ErrNotImplemented,absent,,ErrNotImplemented,
 storj,Storage,CombineBlock,,false,ErrNotImplemented,absent,,pending,
 storj,Storage,CommitAppend,,false,ErrNotImplemented,absent,,pending,
 storj,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,pending,
@@ -793,10 +793,10 @@ storj,Storage,WriteAppend,,false,ErrNotImplemented,absent,,pending,
 storj,Storage,WriteBlock,,false,ErrNotImplemented,absent,,pending,
 storj,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,pending,
 storj,Storage,WritePage,,false,ErrNotImplemented,absent,,pending,
-tar,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-tar,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-tar,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-tar,Service,List,,false,ErrNotImplemented,absent,,ok,false
+tar,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+tar,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+tar,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+tar,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 tar,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 tar,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
 tar,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -829,10 +829,10 @@ tar,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 tar,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 tar,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,ok,false
 tar,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-us3,Service,Create,Servicer No,false,ErrNotImplemented,absent,,ok,false
-us3,Service,Delete,Servicer No,false,ErrNotImplemented,absent,,ok,false
-us3,Service,Get,Servicer No,false,ErrNotImplemented,absent,,ok,false
-us3,Service,List,Servicer No,false,ErrNotImplemented,absent,,ok,false
+us3,Service,Create,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
+us3,Service,Delete,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
+us3,Service,Get,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
+us3,Service,List,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
 us3,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 us3,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 us3,Storage,CompleteMultipart,Multiparter No,false,ErrNotImplemented,absent,,ErrNotImplemented,
@@ -865,10 +865,10 @@ us3,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 us3,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 us3,Storage,WriteMultipart,Multiparter No,false,ErrNotImplemented,absent,,ErrNotImplemented,
 us3,Storage,WritePage,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-uss,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-uss,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-uss,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-uss,Service,List,,false,ErrNotImplemented,absent,,ok,false
+uss,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+uss,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+uss,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+uss,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 uss,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,CompleteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
@@ -901,10 +901,10 @@ uss,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,WriteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-webdav,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-webdav,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-webdav,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-webdav,Service,List,,false,ErrNotImplemented,absent,,ok,false
+webdav,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+webdav,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+webdav,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+webdav,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 webdav,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 webdav,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 webdav,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
@@ -937,10 +937,10 @@ webdav,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 webdav,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 webdav,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 webdav,Storage,WritePage,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Service,Create,,false,ErrNotImplemented,absent,,ok,false
-zip,Service,Delete,,false,ErrNotImplemented,absent,,ok,false
-zip,Service,Get,,false,ErrNotImplemented,absent,,ok,false
-zip,Service,List,,false,ErrNotImplemented,absent,,ok,false
+zip,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+zip,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+zip,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+zip,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 zip,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 zip,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 zip,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,

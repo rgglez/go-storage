@@ -44,8 +44,20 @@ func TestConstructors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			hasService := false
+			for op, enabled := range src.meta {
+				if op.kind == "Service" && enabled {
+					hasService = true
+				}
+			}
 			for _, kind := range []string{"Service", "Storage"} {
 				o := got[kind]
+				if kind == "Service" && !hasService {
+					if o.status != "ErrNotImplemented" {
+						t.Errorf("service without operations: got %s, want ErrNotImplemented", o.status)
+					}
+					continue
+				}
 				switch o.status {
 				case "ok":
 					for _, op := range operations() {

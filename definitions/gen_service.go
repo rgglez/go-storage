@@ -458,8 +458,8 @@ return nil`)
 		WithReceiver("f", "*Factory").
 		AddResult("srv", "types.Servicer").
 		AddResult("err", "error")
-	if gs.data.Service == nil {
-		newServicer.AddBody(`return nil, fmt.Errorf("servicer not implemented")`)
+	if gs.data.Service == nil || len(gs.data.Service.ListFeatures(FeatureTypeOperation)) == 0 {
+		newServicer.AddBody(`return nil, services.InitError{Op: "new_servicer", Type: Type, Err: types.ErrNotImplemented}`)
 	} else if !gs.implemented[NamespaceFactory]["new_service"] {
 		log.Error("We should implement operation [newService], but not")
 		log.Infof("Please implement them like the following:")

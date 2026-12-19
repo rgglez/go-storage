@@ -46,13 +46,9 @@ type Factory interface {
 	// WithPairs fill factory with data parsed from key-value pairs.
 	WithPairs(ps ...types.Pair) (err error)
 
-	// NewServicer will create a new service via already initialized factory.
-	//
-	// Service should implement `newService() (*Service, error)`
-	//
-	// It's possible that the factory only support init Storager, but not init Servicer.
-	// For example, services like `fs` only have Storager but no Servicer support.
-	// We will generate an error for it.
+	// NewServicer creates a service from the initialized factory. Providers
+	// without service operations return nil and an InitError matching
+	// types.ErrNotImplemented. NewStorager is independent of this capability.
 	NewServicer() (srv types.Servicer, err error)
 	// NewStorager will create a new storage via already initialized factory.
 	//

@@ -815,3 +815,24 @@ Se repitió la sección 6.6 contra Hadoop 3.4.1. **Pasaron las 29 pruebas y subp
 ### 2026-12-18 · F4.7 · Directorios y escrituras de FTP
 
 Tras corregir la creación de directorios y la cuenta de bytes escritos, **pasaron las 29 pruebas y subpruebas** de la sección 6.4 con vsftpd y `-race`. Se incluyeron la suite común de directorios y una prueba de subdirectorios con dos archivos que comprueba conflictos de nombre, el borrado rechazado y la reanudación del listado. También pasaron las dos pruebas del módulo con el servidor simulado. La segunda generación produjo el mismo archivo y la única operación que cambió en la matriz fue `ftp,Storage,CreateDir`.
+
+### 2026-12-18 · F2.6 · Constructores e integración
+
+Sobre `45a9f65` se ejecutaron dos generaciones de los 28 módulos de servicio y de la fábrica de referencia de `definitions/tests`. Coincidieron los 29 archivos por SHA-256 y compilaron los 27 proveedores y el ejemplo. La matriz registra 68 cambios en los resultados de `NewServicer`, cuatro por cada proveedor sin operaciones de servicio. Pasaron `go vet -mod=readonly ./services ./definitions ./internal/cmd/audit ./definitions/tests ./types ./tests` y las comprobaciones de diferencias.
+
+En la raíz, `STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...` contabilizó 207 pruebas y subpruebas aprobadas y cinco aperturas de almacenamiento omitidas por la sonda sin servidores. FTP, HDFS e IPFS se probaron aparte en el laboratorio. Azure Files y Storj siguen fuera de este entorno. En FS, Memory y TAR pasaron 158, 50 y 7 pruebas y subpruebas locales, respectivamente.
+
+Se repitió la línea base con las correcciones y el detector de carreras. GCS usó la instancia temporal en memoria de la sección 6.3 con el puerto 14443. Los otros seis módulos usaron los contenedores originales.
+
+| Módulo | Pasaron | Fallaron | Omitidas |
+|---|---:|---:|---:|
+| S3 | 32 | 0 | 0 |
+| MinIO | 27 | 0 | 1 |
+| Azure Blob | 29 | 0 | 0 |
+| GCS | 28 | 0 | 0 |
+| FTP | 29 | 0 | 0 |
+| IPFS | 30 | 0 | 0 |
+| HDFS | 29 | 0 | 0 |
+| **Total de integración** | **204** | **0** | **1** |
+
+Se omitió únicamente `TestStorage/TestList/TestListEmptyDir` en MinIO porque el adaptador no declara `CreateDir`. El recuento actual incluye dos pruebas nuevas de FTP. GCS pudo ejecutar las subpruebas que antes fallaban al crear el cliente.

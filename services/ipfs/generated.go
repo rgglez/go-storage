@@ -188,7 +188,7 @@ func (f *Factory) FromMap(m map[string]interface{}) (err error) {
 	return nil
 }
 func (f *Factory) NewServicer() (srv types.Servicer, err error) {
-	return f.newService()
+	return nil, services.InitError{Op: "new_servicer", Type: Type, Err: types.ErrNotImplemented}
 }
 func (f *Factory) NewStorager() (sto types.Storager, err error) {
 	return f.newStorage()
