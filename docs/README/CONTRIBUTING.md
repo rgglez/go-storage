@@ -4,7 +4,48 @@ First off, thanks for taking the time to contribute!
 
 > **Important**: The original author ([Xuanwo](https://github.com/Xuanwo)) abandoned this project. All new contributions should be directed to the active fork at **[rgglez/go-storage](https://github.com/rgglez/go-storage)**. Please do not open issues or pull requests against the original repository.
 
-Before contributing, please read the [Architecture Overview](docs/README/README_ARCHITECTURE.md) to understand how the system is structured, particularly the code generation pipeline and the manual vs. generated split in service implementations.
+Before contributing, please read the [Architecture Overview](ARCHITECTURE.md) to understand how the system is structured, particularly the code generation pipeline and the manual vs. generated split in service implementations.
+
+## Help wanted
+
+If you already have authorized access to a service below, we would welcome test results from your environment. You do not need to buy a subscription or share access. A reproducible Debian setup or a local emulator that covers one of these gaps is equally useful. See the [local test environment](../../ENTORNO-PRUEBAS.md) for existing coverage.
+
+### Checks that need provider access
+
+Use a disposable bucket, share or folder with synthetic data. The suites create, overwrite and delete objects and may incur charges. Check your limits first and remove leftover test data and unfinished uploads afterwards.
+
+| Service and module | What to verify |
+|---|---|
+| Huawei Cloud OBS (`obs`) | Run `TestStorage`, `TestMultiparter` and `TestMultipartRoundTrip` against a regional endpoint. Check range reads across parts, aborting an upload without deleting an existing object, and the provider's responses to a disallowed storage class or a small non-final part. MinIO covered the basic workflow. |
+| Alibaba Cloud OSS (`oss`) | Check metadata lookup with `HEAD ?objectMeta`, symbolic links, append offsets, multipart completion and repeated abort. The local emulator does not cover the full workflow. |
+| Azure Files (`azfile`) | Use a file share to check directory creation, nested listings, range reads and deletion. Azurite covers Blob storage separately. |
+| Baidu Cloud BOS (`bos`) | Verify regional endpoint authentication, zero-byte writes, range reads and metadata after overwriting an object. |
+| Tencent Cloud COS (`cos`) | Verify bucket and region selection, virtual directories, part listing, completion and abort. |
+| Qiniu Kodo (`kodo`) | Verify upload and download endpoints, storage class, byte ranges and directory listing. |
+| QingCloud QingStor (`qingstor`) | Check append, links, multipart uploads and signed GET and PUT requests. Report whether expired requests are rejected. |
+| Dropbox (`dropbox`) | Check access to an isolated app folder, directory listing, append offsets and the final file contents after commit. |
+| Google Drive (`gdrive`) | Check folder selection, copying over an existing file, range reads and listing more than one page. |
+| Microsoft OneDrive (`onedrive`) | Check empty files, single-byte reads, resuming a listing and cancellation during a multi-chunk upload. |
+| UPYUN USS (`uss`) | Use the [USS adapter](services/uss.md) to check range reads, upload length, MD5 validation and pagination. Please contribute a small opt-in integration test or a sanitized reproduction. The current package tests use simulated responses. |
+
+For services already covered by emulators, reports are most useful for differences in provider behavior. Examples include Amazon S3 (`s3`) regional signing and KMS permissions, Google Cloud Storage (`gcs`) OAuth and access policies, and Azure Blob Storage (`azblob`) private source copies and encryption scopes. Use only resources you already control.
+
+Oracle Cloud Infrastructure Object Storage (`ocios`) and UCloud US3 (`us3`) are still [stubs](API-MATRIX.csv). Until the adapters are ready, contributors can help with sanitized request and response fixtures for bucket listing, object metadata, range reads and multipart completion or abort. There is no live suite to run for these two modules yet.
+
+### Running and reporting a check
+
+For modules with a `tests/` directory, inspect the setup and test files there for the exact environment variables and supported cases. Run from the provider module. For example, after setting `STORAGE_OBS_ENDPOINT`, `STORAGE_OBS_NAME` and `STORAGE_OBS_CREDENTIAL` privately, run the following from the repository root.
+
+```bash
+(
+  cd services/obs || exit 1
+  STORAGE_OBS_INTEGRATION_TEST=on go test -mod=readonly -race -count=1 -v ./tests
+)
+```
+
+For another module, change the directory and use its own `STORAGE_<MODULE>_INTEGRATION_TEST` flag. Confirm that the relevant tests ran. A skipped test does not establish support. Some checks in the table require a small additional test.
+
+[Open an issue](https://github.com/rgglez/go-storage/issues/new) or submit a pull request with the commit ID, Go version, operating system, provider, region, test names, expected behavior and actual results. Include any skipped cases. Remove credentials, tokens, signed URLs, account identifiers and private data from all examples and logs.
 
 ## Did you find a bug?
 

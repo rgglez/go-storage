@@ -57,6 +57,8 @@ Write once, run on every storage service.
 
 ## 📖 Documentation
 
+> **Want to contribute?** See [Help wanted](docs/README/CONTRIBUTING.md#help-wanted) for specific tests you can run with existing service access or help reproduce locally.
+
 ### 🗂️ `docs/README/` — Project documents
 
 | File | Description |
