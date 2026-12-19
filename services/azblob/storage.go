@@ -14,20 +14,64 @@
 package azblob
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Azure/azure-storage-blob-go/azblob"
+	"github.com/google/uuid"
 
 	ps "github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
+
+func (s *Storage) copy(ctx context.Context, src, dst string, opt pairStorageCopy) error {
+	_, err := s.copyBlob(ctx, s.getAbsPath(src), s.getAbsPath(dst), azblob.ETagNone, azblob.AccessTierType(opt.AccessTier))
+	return err
+}
+
+// StartCopyFromURL can return before the data is available. Only the copy
+// started by this call can satisfy the synchronous Storager.Copy contract.
+func (s *Storage) copyBlob(ctx context.Context, src, dst string, match azblob.ETag, tier azblob.AccessTierType) (azblob.ETag, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	target := s.bucket.NewBlobURL(dst)
+	source := s.bucket.NewBlobURL(src).URL()
+	copy, err := target.StartCopyFromURL(ctx, source, nil, azblob.ModifiedAccessConditions{IfMatch: match}, azblob.BlobAccessConditions{}, tier, nil)
+	if err != nil {
+		return "", err
+	}
+	status, etag := copy.CopyStatus(), copy.ETag()
+	for delay := 100 * time.Millisecond; status == azblob.CopyStatusPending; {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(delay):
+		}
+		props, err := target.GetProperties(ctx, azblob.BlobAccessConditions{}, azblob.ClientProvidedKeyOptions{})
+		if err != nil {
+			return "", err
+		}
+		if copy.CopyID() == "" || props.CopyID() != copy.CopyID() {
+			return "", fmt.Errorf("Azure copy was superseded")
+		}
+		status, etag = props.CopyStatus(), props.ETag()
+		delay = min(2*delay, 2*time.Second)
+	}
+	if status != azblob.CopyStatusSuccess {
+		return "", fmt.Errorf("Azure copy ended with status %q", status)
+	}
+	return etag, nil
+}
 
 func (s *Storage) commitAppend(ctx context.Context, o *types.Object, opt pairStorageCommitAppend) (err error) {
 	return
@@ -36,6 +80,9 @@ func (s *Storage) commitAppend(ctx context.Context, o *types.Object, opt pairSto
 func (s *Storage) create(path string, opt pairStorageCreate) (o *types.Object) {
 	rp := s.getAbsPath(path)
 
+	if opt.HasMultipartID {
+		return s.multipartObject(path, rp, opt.MultipartID)
+	}
 	if opt.HasObjectMode && opt.ObjectMode.IsDir() {
 		if !s.features.VirtualDir {
 			return
@@ -119,6 +166,14 @@ func (s *Storage) createDir(ctx context.Context, path string, opt pairStorageCre
 func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete) (err error) {
 	rp := s.getAbsPath(path)
 
+	if opt.HasMultipartID {
+		stage, err := stagingKey(rp, opt.MultipartID)
+		if err != nil {
+			return err
+		}
+		return s.removeStage(ctx, stage, azblob.ETagNone)
+	}
+
 	if opt.HasObjectMode && opt.ObjectMode.IsDir() {
 		if !s.features.VirtualDir {
 			err = services.PairUnsupportedError{Pair: ps.WithObjectMode(opt.ObjectMode)}
@@ -143,12 +198,6 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 }
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
-	if opt.ListMode.IsDir() {
-		if !strings.HasSuffix(path, "/") {
-			path += "/"
-		}
-	}
-
 	input := &objectPageStatus{
 		maxResults: 200,
 		prefix:     s.getAbsPath(path),
@@ -162,7 +211,12 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 	var nextFn types.NextObjectFunc
 
 	switch {
+	case opt.ListMode.IsPart():
+		nextFn = s.nextUploadPage
 	case opt.ListMode.IsDir():
+		if input.prefix != "" && !strings.HasSuffix(input.prefix, "/") {
+			input.prefix += "/"
+		}
 		input.delimiter = "/"
 		nextFn = s.nextObjectPageByDir
 	case opt.ListMode.IsPrefix():
@@ -179,6 +233,9 @@ func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 	meta.Name = s.name
 	meta.WorkDir = s.workDir
 	meta.SetWriteSizeMaximum(WriteSizeMaximum)
+	meta.SetMultipartNumberMaximum(azblob.BlockBlobMaxBlocks)
+	meta.SetMultipartSizeMaximum(maxPartSize)
+	meta.SetMultipartSizeMinimum(0)
 	meta.SetAppendSizeMaximum(AppendSizeMaximum)
 	meta.SetAppendNumberMaximum(AppendNumberMaximum)
 	meta.SetAppendTotalSizeMaximum(AppendBlobIfMaxSizeLessThanOrEqual)
@@ -197,6 +254,9 @@ func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPag
 	}
 
 	for _, v := range output.Segment.BlobPrefixes {
+		if strings.HasPrefix(v.Name, stagingPrefix) {
+			continue
+		}
 		o := s.newObject(true)
 		o.ID = v.Name
 		o.Path = s.getRelPath(v.Name)
@@ -206,6 +266,9 @@ func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPag
 	}
 
 	for _, v := range output.Segment.BlobItems {
+		if strings.HasPrefix(v.Name, stagingPrefix) {
+			continue
+		}
 		o, err := s.formatFileObject(v)
 		if err != nil {
 			return err
@@ -234,6 +297,9 @@ func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.Object
 	}
 
 	for _, v := range output.Segment.BlobItems {
+		if strings.HasPrefix(v.Name, stagingPrefix) {
+			continue
+		}
 		o, err := s.formatFileObject(v)
 		if err != nil {
 			return err
@@ -293,6 +359,18 @@ func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairSt
 
 func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o *types.Object, err error) {
 	rp := s.getAbsPath(path)
+
+	if opt.HasMultipartID {
+		stage, err := stagingKey(rp, opt.MultipartID)
+		if err != nil {
+			return nil, err
+		}
+		_, err = s.bucket.NewBlobURL(stage).GetProperties(ctx, azblob.BlobAccessConditions{}, azblob.ClientProvidedKeyOptions{})
+		if err != nil {
+			return nil, err
+		}
+		return s.multipartObject(path, rp, opt.MultipartID), nil
+	}
 
 	if opt.HasObjectMode && opt.ObjectMode.IsDir() {
 		if !s.features.VirtualDir {
@@ -452,4 +530,127 @@ func (s *Storage) writeAppend(ctx context.Context, o *types.Object, r io.Reader,
 	o.SetAppendOffset(offset)
 
 	return size, nil
+}
+
+func (s *Storage) createMultipart(ctx context.Context, path string, opt pairStorageCreateMultipart) (*types.Object, error) {
+	id := uuid.NewString()
+	key := s.getAbsPath(path)
+	stage, err := stagingKey(key, id)
+	if err != nil {
+		return nil, err
+	}
+	ac := azblob.BlobAccessConditions{ModifiedAccessConditions: azblob.ModifiedAccessConditions{IfNoneMatch: azblob.ETagAny}}
+	_, err = s.bucket.NewBlockBlobURL(stage).Upload(ctx, bytes.NewReader(nil),
+		azblob.BlobHTTPHeaders{ContentType: opt.ContentType}, nil, ac, azblob.AccessTierNone, nil, azblob.ClientProvidedKeyOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return s.multipartObject(path, key, id), nil
+}
+
+func (s *Storage) writeMultipart(ctx context.Context, o *types.Object, r io.Reader, size int64, index int, opt pairStorageWriteMultipart) (int64, *types.Part, error) {
+	stage, id, err := s.upload(o)
+	if err != nil {
+		return 0, nil, err
+	}
+	if index < 0 || index >= azblob.BlockBlobMaxBlocks || size < 0 || size > maxPartSize || (r == nil && size != 0) {
+		return 0, nil, services.ErrRestrictionDissatisfied
+	}
+	var md5 []byte
+	if opt.HasContentMd5 {
+		md5, err = base64.StdEncoding.DecodeString(opt.ContentMd5)
+		if err != nil || len(md5) != 16 {
+			return 0, nil, services.ErrRestrictionDissatisfied
+		}
+	}
+	blob := s.bucket.NewBlockBlobURL(stage)
+	// StageBlock alone would also accept a nonexistent or aborted upload.
+	if _, err = blob.GetProperties(ctx, azblob.BlobAccessConditions{}, azblob.ClientProvidedKeyOptions{}); err != nil {
+		return 0, nil, err
+	}
+	r = io.LimitReader(r, size)
+	if opt.HasIoCallback {
+		r = iowrap.CallbackReader(r, opt.IoCallback)
+	}
+	tag := blockID(id, index)
+	_, err = blob.StageBlock(ctx, tag, iowrap.SizedReadSeekCloser(r, size), azblob.LeaseAccessConditions{}, md5, azblob.ClientProvidedKeyOptions{})
+	if err != nil {
+		return 0, nil, err
+	}
+	return size, &types.Part{Index: index, Size: size, ETag: tag}, nil
+}
+
+func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairStorageListMultipart) (*types.PartIterator, error) {
+	stage, id, err := s.upload(o)
+	if err != nil {
+		return nil, err
+	}
+	return types.NewPartIterator(ctx, func(ctx context.Context, page *types.PartPage) error {
+		result, err := s.bucket.NewBlockBlobURL(stage).GetBlockList(ctx, azblob.BlockListAll, azblob.LeaseAccessConditions{})
+		if err != nil {
+			return formatError(err)
+		}
+		// A failed publish may leave committed blocks on the temporary blob.
+		// CommitBlockList selects the latest version of each block.
+		latest := make(map[int]*types.Part)
+		for _, blocks := range [][]azblob.Block{result.CommittedBlocks, result.UncommittedBlocks} {
+			for _, b := range blocks {
+				i, err := blockIndex(id, b.Name)
+				if err != nil {
+					return err
+				}
+				latest[i] = &types.Part{Index: i, Size: int64(b.Size), ETag: b.Name}
+			}
+		}
+		for _, part := range latest {
+			page.Data = append(page.Data, part)
+		}
+		sort.Slice(page.Data, func(i, j int) bool { return page.Data[i].Index < page.Data[j].Index })
+		return types.IterateDone
+	}, nil), nil
+}
+
+func (s *Storage) completeMultipart(ctx context.Context, o *types.Object, parts []*types.Part, opt pairStorageCompleteMultipart) error {
+	stage, id, err := s.upload(o)
+	if err != nil {
+		return err
+	}
+	if len(parts) == 0 || len(parts) > azblob.BlockBlobMaxBlocks {
+		return services.ErrRestrictionDissatisfied
+	}
+	ordered := append([]*types.Part(nil), parts...)
+	for _, p := range ordered {
+		if p == nil || p.Index < 0 || p.Index >= azblob.BlockBlobMaxBlocks || p.ETag != blockID(id, p.Index) {
+			return services.ErrRestrictionDissatisfied
+		}
+	}
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Index < ordered[j].Index })
+	ids := make([]string, len(parts))
+	for i, p := range ordered {
+		if i > 0 && p.Index == ordered[i-1].Index {
+			return services.ErrRestrictionDissatisfied
+		}
+		ids[i] = p.ETag
+	}
+	blob := s.bucket.NewBlockBlobURL(stage)
+	props, err := blob.GetProperties(ctx, azblob.BlobAccessConditions{}, azblob.ClientProvidedKeyOptions{})
+	if err != nil {
+		return err
+	}
+	ac := azblob.BlobAccessConditions{ModifiedAccessConditions: azblob.ModifiedAccessConditions{IfMatch: props.ETag()}}
+	committed, err := blob.CommitBlockList(ctx, ids, azblob.BlobHTTPHeaders{ContentType: props.ContentType()}, nil, ac, azblob.AccessTierNone, nil, azblob.ClientProvidedKeyOptions{})
+	if err != nil {
+		return err
+	}
+	etag, err := s.copyBlob(ctx, stage, o.ID, committed.ETag(), azblob.AccessTierType(opt.AccessTier))
+	if err != nil {
+		return err
+	}
+	o.Mode.Del(types.ModePart)
+	o.Mode.Add(types.ModeRead)
+	o.SetEtag(string(etag))
+	if err := s.removeStage(ctx, stage, committed.ETag()); err != nil {
+		return fmt.Errorf("blob published but temporary upload cleanup failed: %w", err)
+	}
+	return nil
 }

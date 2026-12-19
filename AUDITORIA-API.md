@@ -277,7 +277,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 
 - [x] **F4.1** S3. Implementar Copy, comprobar los valores predeterminados y la reanudación, y evaluar las firmas pendientes junto con F6.2.
 - [x] **F4.2** OBS. Completar y habilitar Read, probar rangos y cierre de recursos e implementar multipart.
-- [ ] **F4.3** Azure Blob. Completar Copy y multipart. Coordinar Block y Page con F6.1.
+- [x] **F4.3** Azure Blob. Completar Copy y multipart. Coordinar Block y Page con F6.1.
 - [ ] **F4.4** GCS. Completar Copy y evaluar cómo ofrecer el ciclo multipart con la semántica de la API.
 - [ ] **F4.5** MinIO. Implementar multipart y verificar las operaciones compatibles con S3.
 - [ ] **F4.6** COS. Completar Copy y Append.
@@ -608,3 +608,19 @@ Véanse los [resultados y límites de F4.1](ENTORNO-PRUEBAS.md#2026-12-18--f41--
 - La suite compartida detectó además que las rutas absolutas duplicaban el directorio de trabajo y que las escrituras vacías omitían la longitud. Se corrigieron ambos problemas y se repitieron las pruebas en MinIO.
 
 Véanse los [resultados y límites de F4.2](ENTORNO-PRUEBAS.md#2026-12-18--f42--obs). La etapa siguiente es F4.3 para Azure Blob.
+
+### 2026-12-18 · F4.3 · Azure Blob
+
+**Completada** en `maintenance/api-audit` sobre `48982e5`. La [matriz](docs/README/API-MATRIX.csv) registra cinco operaciones habilitadas en [los metadatos de Azure Blob](services/azblob/internal/cmd/meta.go) y en el adaptador regenerado: `Copy`, `CreateMultipart`, `WriteMultipart`, `ListMultipart` y `CompleteMultipart`.
+
+- [Copy](services/azblob/storage.go) inicia la copia con `StartCopyFromURL` dentro del mismo contenedor. Después consulta el estado con esperas de 100 ms a 2 s hasta obtener `success`. El contrato de `Storager.Copy` es síncrono y Azure puede devolver la copia en estado `pending`. Si otra copia sustituye a la iniciada, se devuelve un error. La cancelación del contexto interrumpe la espera, pero no aborta la copia en el servidor. Se admite `WithAccessTier`.
+- Azure asocia los bloques a un blob y no a un identificador de carga. Por eso [cada sesión multipart](services/azblob/multipart.go) usa un blob de bloques temporal en la raíz del contenedor: `.go-storage-multipart-v1/<clave en base64url>.<UUID>`. Así, dos cargas sobre la misma clave quedan aisladas y la cancelación conserva el objeto publicado. `CompleteMultipart` confirma la lista de bloques en el blob temporal con `If-Match`. Después lo copia al destino con la misma espera de `Copy` y lo elimina. Si la confirmación o la copia fallan, la sesión sigue disponible para reintentarla. Si la limpieza falla después de publicar, la operación devuelve un error con el objeto ya en `ModeRead`.
+- `Part.ETag` contiene el identificador del bloque. Ese identificador incluye el UUID de la sesión y el índice. Volver a escribir un índice reemplaza la parte. Se rechazan las partes duplicadas o ajenas a la carga. `ListMultipart` toma la versión más reciente de cada bloque, confirmado o no. `ListModePart` enumera las sesiones pendientes. Los listados normales ocultan el prefijo temporal.
+- `Create`, `Stat` y `Delete` aceptan `WithMultipartID`. Repetir una cancelación se considera éxito. Los metadatos informan 50 000 partes, de cero bytes a 2 147 483 647 bytes cada una. El SDK v0.14.0 decodifica los tamaños de los bloques como enteros de 32 bits con signo, aunque Azure admite bloques de 4000 MiB.
+- Se corrigieron también tres problemas comunes. Las rutas absolutas ya no duplican el directorio de trabajo, como en S3 y OBS. El listado de directorio con ruta vacía ya no añade una barra al prefijo. `formatError` envuelve el error original con `%w`.
+
+**Límites conocidos.** La credencial necesita permisos de escritura y borrado en la raíz del contenedor, aunque se configure un directorio de trabajo. Las sesiones abandonadas permanecen hasta su cancelación. Azure elimina los bloques sin confirmar a los siete días, pero el blob temporal vacío permanece. La ficha propone una regla de ciclo de vida para el prefijo. Mientras se completa una carga, los datos ocupan el doble de espacio. Con el prefijo temporal, el UUID y la codificación base64url, una clave multipart admite hasta 721 bytes en UTF-8 dentro del límite de 1024 caracteres de Azure. `Copy` y multipart no aceptan claves de cifrado del cliente ni ámbitos de cifrado.
+
+**Block y Page siguen en F6.1.** El blob temporal usa internamente el ciclo de bloques, pero las operaciones públicas `CreateBlock`, `WriteBlock`, `CombineBlock`, `ListBlock`, `CreatePage` y `WritePage` siguen deshabilitadas. La [ficha de Azure Blob](docs/README/services/azblob.md) corrige además los ejemplos de clase de acceso y cifrado, que citaban funciones inexistentes.
+
+Véanse los [resultados y límites de F4.3](ENTORNO-PRUEBAS.md#2026-12-18--f43--azure-blob). La etapa siguiente es F4.4 para GCS.

@@ -24,17 +24,21 @@ import (
 )
 
 func setupTest(t *testing.T) types.Storager {
-	t.Log("Setup test for azblob")
+	return storeAt(t, "/"+uuid.New().String()+"/")
+}
+
+func storeAt(t *testing.T, dir string) types.Storager {
+	t.Helper()
 
 	store, err := azblob.NewStorager(
 		ps.WithCredential(os.Getenv("STORAGE_AZBLOB_CREDENTIAL")),
 		ps.WithName(os.Getenv("STORAGE_AZBLOB_NAME")),
 		ps.WithEndpoint(os.Getenv("STORAGE_AZBLOB_ENDPOINT")),
-		ps.WithWorkDir("/"+uuid.New().String()+"/"),
+		ps.WithWorkDir(dir),
 		ps.WithEnableVirtualDir(),
 	)
 	if err != nil {
-		t.Errorf("new storager: %v", err)
+		t.Fatalf("new storager: %v", err)
 	}
 	return store
 }

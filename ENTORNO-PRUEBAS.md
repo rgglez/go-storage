@@ -899,3 +899,36 @@ go run -mod=readonly ./internal/cmd/audit > /tmp/go-storage-matrix.csv
 diff -u docs/README/API-MATRIX.csv /tmp/go-storage-matrix.csv
 STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
 ```
+
+### 2026-12-18 · F4.3 · Azure Blob
+
+Se reutilizaron Azurite 3.35.0 en `127.0.0.1:10000` y el contenedor `gostorage-test`, sin instalaciones ni cambios en Compose. Con Go 1.27.5, el detector de carreras y las variables de la sección 6.2 pasaron 11 pruebas y subpruebas del paquete y 34 de integración, sin omisiones. Las pruebas del paquete se repitieron tres veces, sin red. En la raíz pasaron 218, con las cinco omisiones de la sonda de constructores. La regeneración produjo código idéntico, la matriz coincidió y `go vet` terminó sin errores.
+
+Las [pruebas del paquete](services/azblob/transfer_test.go) simulan el pipeline del SDK. Cubren estos casos:
+
+- Una copia en `pending` que termina en `success`, `failed` o `aborted`, la sustitución por otra copia y la cancelación durante la espera.
+- Formato y validación de los nombres temporales y de los identificadores de bloque.
+- Límites de índice, tamaño y MD5.
+- Una publicación fallida que conserva la sesión.
+- La ocultación del prefijo temporal en los listados.
+
+Las [pruebas de integración](services/azblob/tests/transfer_test.go) añaden las suites compartidas `Copier` y `Multiparter` y tres casos específicos:
+
+- Copia con caracteres especiales, origen ausente y conservación del tipo de contenido.
+- Dos cargas simultáneas sobre la misma clave. Se cancela dos veces una de ellas y se conserva la versión publicada. La otra se recupera con un cliente nuevo a partir de la clave y el ID, y se confirma con las partes en orden inverso.
+- Una carga de una sola parte vacía.
+
+Al terminar se consultó el contenedor con Azure CLI y quedaron cero blobs bajo `.go-storage-multipart-v1/`.
+
+Azurite ejercitó las solicitudes reales del adaptador. Queda pendiente comprobar con una cuenta de Azure la aceptación de bloques vacíos, las claves de cifrado del cliente, las clases de acceso, las reglas de ciclo de vida y el tiempo de las copias de blobs grandes.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+(cd services/azblob && go generate -mod=readonly ./... && gofmt -w generated.go && go vet -mod=readonly ./...)
+(cd services/azblob && go test -mod=readonly -race -count=3 .)
+go run -mod=readonly ./internal/cmd/audit > /tmp/go-storage-matrix.csv
+diff -u docs/README/API-MATRIX.csv /tmp/go-storage-matrix.csv
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+almacen_lab run --rm azcli storage blob list --container-name gostorage-test \
+  --prefix .go-storage-multipart-v1/ --connection-string "$conexion" --query "length(@)" -o tsv
+```

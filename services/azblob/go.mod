@@ -3,6 +3,7 @@ module github.com/rgglez/go-storage/services/azblob/v3
 go 1.25
 
 require (
+	github.com/Azure/azure-pipeline-go v0.2.3
 	github.com/Azure/azure-storage-blob-go v0.14.0
 	github.com/google/uuid v1.6.0
 	github.com/rgglez/go-storage/credential v1.0.0
@@ -11,7 +12,6 @@ require (
 )
 
 require (
-	github.com/Azure/azure-pipeline-go v0.2.3 // indirect
 	github.com/Xuanwo/gg v0.3.0 // indirect
 	github.com/Xuanwo/go-bufferpool v0.2.0 // indirect
 	github.com/Xuanwo/templateutils v0.2.0 // indirect
