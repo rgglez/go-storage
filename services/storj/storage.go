@@ -15,6 +15,7 @@ package storj
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 
@@ -132,31 +133,28 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 }
 
 func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int64, opt pairStorageWrite) (n int64, err error) {
-	rp := s.getAbsPath(path)
-
-	if opt.HasIoCallback {
+	if size < 0 || (size > 0 && r == nil) {
+		return 0, services.ErrRestrictionDissatisfied
+	}
+	if opt.HasIoCallback && r != nil {
 		r = iowrap.CallbackReader(r, opt.IoCallback)
 	}
 
-	upload, err := s.project.UploadObject(ctx, s.name, rp, nil)
+	upload, err := s.project.UploadObject(ctx, s.name, s.getAbsPath(path), nil)
 	if err != nil {
 		return 0, err
 	}
-	if r == nil {
-		if size == 0 {
-			r = strings.NewReader("")
-		} else {
-			return 0, services.ServiceError{}
+	if size > 0 {
+		n, err = io.CopyN(upload, r, size)
+		if err != nil {
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			return 0, errors.Join(err, upload.Abort())
 		}
 	}
-
-	n, err = io.CopyN(upload, r, size)
-	if err != nil {
+	if err = upload.Commit(); err != nil {
 		return 0, err
 	}
-	err = upload.Commit()
-	if err != nil {
-		return 0, err
-	}
-	return n, err
+	return n, nil
 }

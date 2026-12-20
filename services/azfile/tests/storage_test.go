@@ -17,6 +17,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/rgglez/go-storage/services/azfile"
+	"github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/tests"
 )
 
@@ -32,4 +34,23 @@ func TestDir(t *testing.T) {
 		t.Skipf("STORAGE_AZFILE_INTEGRATION_TEST is not 'on', skipped")
 	}
 	tests.TestDirer(t, setupTest(t))
+}
+
+// Share and bucket administration requires separate opt-in from object tests.
+func TestServicer(t *testing.T) {
+	if os.Getenv("STORAGE_AZFILE_SERVICE_TEST") != "on" {
+		t.Skip("STORAGE_AZFILE_SERVICE_TEST is not on")
+	}
+	srv, err := azfile.NewServicer(pairs.WithCredential(os.Getenv("STORAGE_AZFILE_CREDENTIAL")), pairs.WithEndpoint(os.Getenv("STORAGE_AZFILE_ENDPOINT")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests.TestServicer(t, srv)
+}
+
+func TestAppender(t *testing.T) {
+	if os.Getenv("STORAGE_AZFILE_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_AZFILE_INTEGRATION_TEST is not on")
+	}
+	tests.TestAppender(t, setupTest(t))
 }

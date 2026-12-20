@@ -61,7 +61,7 @@ store, err := services.NewStoragerFromString(
 | Interface | Supported |
 |-----------|-----------|
 | `Storager` | Yes |
-| `Multiparter` | No |
+| `Multiparter` | Yes |
 
 ## Read and write options
 
@@ -69,6 +69,29 @@ Use `ps.WithOffset` and `ps.WithSize` to select a byte range. An explicit zero
 size returns zero bytes. The read callback receives only bytes delivered to
 the destination. On writes, `ps.WithContentMd5` and `ps.WithContentType`
 supply the corresponding HTTP headers.
+
+## Multipart uploads
+
+Use a private working directory and reserve `.go-storage-multipart-v1/`
+under it. The adapter stores a manifest and individual parts there.
+Ordinary listings hide this directory. The files inherit the service's
+access settings, so hiding them does not prevent direct access.
+
+Use zero-based indexes and up to 10,000 parts of 8 MiB each. The last
+part can be smaller. Save the key and ID to resume with
+`Stat(path, ps.WithMultipartID(id))` and `ListMultipart` from the same
+working directory. `ListModePart` discovers sessions from their manifests.
+
+The [UPYUN REST API](https://help.upyun.com/knowledge-base/rest_api/)
+needs the total length to initiate a parallel upload. At completion the
+adapter downloads each selected part, verifies its size and MD5 and
+uploads it again in index order. A single part uses a regular PUT.
+Allow for extra storage, requests and transfer charges.
+
+Use `Delete(path, ps.WithMultipartID(id))` to abort. Staged files
+remain until completion or cleanup. If cleanup fails after publication,
+check the destination and retry cleanup by ID. An interrupted native
+upload can remain on UPYUN until it expires.
 
 ## References
 

@@ -76,6 +76,25 @@ store, err := services.NewStoragerFromString(
 | `Multiparter` | Yes |
 | `Appender` | Yes |
 
+## Multipart uploads and appends
+
+Use zero-based part indexes and keep the upload ID. To resume, call
+`Stat(path, ps.WithMultipartID(id))` and then `ListMultipart`. Use the same
+option with `Delete` to abort without deleting the published object.
+The adapter accepts up to 10,000 parts of up to 5 GiB each. Allow at least
+100 KiB for each [non-final part](https://intl.cloud.baidu.com/en/doc/BOS/s/6l8n0sdvy-intl-en).
+
+**`CreateAppend` replaces any existing object at the key.** It starts with
+an empty [AppendObject](https://cloud.baidu.com/doc/BOS/s/pkcafu76j).
+Each successful `WriteAppend` is immediately visible. The adapter sends
+the expected offset even on the first write and advances it only after
+BOS confirms the new offset. `CommitAppend` marks the handle as readable.
+
+The adapter prepares parts and append bodies larger than 8 MiB in local
+temporary files. It serializes SDK requests across BOS clients because
+v0.9.183 changes a shared HTTP timeout. A context can cancel the wait for
+a slot, but cannot interrupt an SDK request already in flight.
+
 ## References
 
 - [Baidu Object Storage documentation](https://cloud.baidu.com/doc/BOS/index.html)

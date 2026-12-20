@@ -27,6 +27,10 @@ func (s *Service) create(ctx context.Context, name string, opt pairServiceCreate
 		return nil, err
 	}
 
+	if err := acquireSDK(ctx); err != nil {
+		return nil, err
+	}
+	defer releaseSDK()
 	_, err = s.service.PutBucket(name)
 	if err != nil {
 		return nil, err
@@ -36,6 +40,10 @@ func (s *Service) create(ctx context.Context, name string, opt pairServiceCreate
 }
 
 func (s *Service) delete(ctx context.Context, name string, opt pairServiceDelete) (err error) {
+	if err := acquireSDK(ctx); err != nil {
+		return err
+	}
+	defer releaseSDK()
 	err = s.service.DeleteBucket(name)
 	if err != nil {
 		return err
@@ -62,6 +70,10 @@ func (s *Service) list(ctx context.Context, opt pairServiceList) (sti *types.Sto
 }
 
 func (s *Service) nextStoragePage(ctx context.Context, page *types.StoragerPage) error {
+	if err := acquireSDK(ctx); err != nil {
+		return err
+	}
+	defer releaseSDK()
 	output, err := s.service.ListBuckets()
 	if err != nil {
 		return err

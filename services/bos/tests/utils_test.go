@@ -35,7 +35,7 @@ func setupTest(t *testing.T) types.Storager {
 		ps.WithEnableVirtualDir(),
 	)
 	if err != nil {
-		t.Errorf("new storager: %v", err)
+		t.Fatalf("new storager: %v", err)
 	}
 
 	return store

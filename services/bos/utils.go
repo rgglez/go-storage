@@ -14,6 +14,8 @@
 package bos
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -182,9 +184,9 @@ func (s *Service) formatError(op string, err error, name string) error {
 }
 
 // formatError converts errors returned by SDK into errors defined in go-storage and go-service-*.
-// The original error SHOULD NOT be wrapped.
 func formatError(err error) error {
-	if _, ok := err.(services.InternalError); ok {
+	var internal services.InternalError
+	if errors.As(err, &internal) {
 		return err
 	}
 
@@ -192,15 +194,15 @@ func formatError(err error) error {
 	if ok {
 		switch e.Code {
 		case "AccessDenied":
-			return fmt.Errorf("%w, %v", services.ErrPermissionDenied, err)
-		case "NoSuchKey":
-			return fmt.Errorf("%w, %v", services.ErrObjectNotExist, err)
+			return fmt.Errorf("%w, %w", services.ErrPermissionDenied, err)
+		case "NoSuchKey", "NoSuchUpload", "Http404":
+			return fmt.Errorf("%w, %w", services.ErrObjectNotExist, err)
 		default:
-			return fmt.Errorf("%w, %v", services.ErrUnexpected, err)
+			return fmt.Errorf("%w, %w", services.ErrUnexpected, err)
 		}
 	}
 
-	return fmt.Errorf("%w, %v", services.ErrUnexpected, err)
+	return fmt.Errorf("%w, %w", services.ErrUnexpected, err)
 }
 
 func (f *Factory) newStorage(pairs ...types.Pair) (store *Storage, err error) {
@@ -227,14 +229,22 @@ func (f *Factory) newStorage(pairs ...types.Pair) (store *Storage, err error) {
 
 // getAbsPath will calculate object storage's abs path
 func (s *Storage) getAbsPath(path string) string {
-	prefix := strings.TrimPrefix(s.workDir, "/")
-	return prefix + path
+	if strings.HasPrefix(path, "/") {
+		return strings.TrimPrefix(path, "/")
+	}
+	return s.prefix() + path
 }
 
-// getRelPath will get object storage's rel path.
+func (s *Storage) prefix() string {
+	dir := strings.Trim(s.workDir, "/")
+	if dir == "" {
+		return ""
+	}
+	return dir + "/"
+}
+
 func (s *Storage) getRelPath(path string) string {
-	prefix := strings.TrimPrefix(s.workDir, "/")
-	return strings.TrimPrefix(path, prefix)
+	return strings.TrimPrefix(path, s.prefix())
 }
 
 func (s *Storage) formatFileObject(v api.ObjectSummaryType) (o *types.Object, err error) {
@@ -268,4 +278,35 @@ func (s *Storage) formatFileObject(v api.ObjectSummaryType) (o *types.Object, er
 
 func (s *Storage) newObject(done bool) *types.Object {
 	return types.NewObject(s, done)
+}
+
+// bce-sdk-go v0.9.183 writes to a process-wide http.Client.Timeout in
+// http.Execute. Protect all calls from this adapter, even across buckets.
+// Release before invoking any callback that could re-enter the adapter.
+var sdkSlot = make(chan struct{}, 1)
+
+func acquireSDK(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case sdkSlot <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func releaseSDK() { <-sdkSlot }
+
+// The SDK buffers the entire body in memory when retries are enabled.
+// Replaying an initiation or an append can also change the remote state twice.
+func (s *Storage) uploadOperation() *bos.Client {
+	c := *s.client
+	client := *c.BceClient
+	cfg := *client.Config
+	cfg.Retry = bce.NewNoRetryPolicy()
+	client.Config = &cfg
+	c.BceClient = &client
+	return &c
 }

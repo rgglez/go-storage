@@ -73,6 +73,20 @@ store, err := services.NewStoragerFromString(
 | `Servicer` | Yes |
 | `Multiparter` | Yes |
 
+## Multipart uploads
+
+The SDK discovers the regional [v2 upload endpoint](https://developer.qiniu.com/products/kodo/development-guidelines/upload-types/8-multipartupload).
+Configure `endpoint` for downloads. Use zero-based indexes, up to 10,000
+parts, and sizes from 1 MiB to 1 GiB. The final part can be smaller.
+Parts larger than 8 MiB use a temporary file on the client. Pass
+`ps.WithContentType` to `CompleteMultipart` to set the final MIME type.
+
+Save the key and upload ID. Kodo [lists parts by ID](https://developer.qiniu.com/products/kodo/rs/multipartupload-interface/4-listparts).
+`ListModePart` checks only uploads created or resumed by this client.
+After a restart, use `Stat(path, ps.WithMultipartID(id))` followed by
+`ListMultipart` to recover the parts before the ID expires. Use
+`Delete(path, ps.WithMultipartID(id))` to abort the upload.
+
 ## References
 
 - [Qiniu Kodo documentation](https://developer.qiniu.com/kodo)

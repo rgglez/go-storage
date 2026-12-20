@@ -26,3 +26,24 @@ func TestStorage(t *testing.T) {
 	}
 	tests.TestStorager(t, setupTest(t))
 }
+
+func TestMultiparter(t *testing.T) {
+	if os.Getenv("STORAGE_BOS_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_BOS_INTEGRATION_TEST is not on")
+	}
+	tests.TestMultiparter(t, setupTest(t))
+}
+
+func TestAppender(t *testing.T) {
+	if os.Getenv("STORAGE_BOS_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_BOS_INTEGRATION_TEST is not on")
+	}
+	tests.TestAppender(t, setupTest(t))
+}
+
+func TestMultipartRoundTrip(t *testing.T) {
+	if os.Getenv("STORAGE_BOS_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_BOS_INTEGRATION_TEST is not on")
+	}
+	tests.TestMultipartRoundTrip(t, setupTest(t))
+}

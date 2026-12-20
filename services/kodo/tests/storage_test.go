@@ -33,3 +33,17 @@ func TestDirer(t *testing.T) {
 	}
 	tests.TestDirer(t, setupTest(t))
 }
+
+func TestMultiparter(t *testing.T) {
+	if os.Getenv("STORAGE_KODO_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_KODO_INTEGRATION_TEST is not on")
+	}
+	tests.TestMultiparter(t, setupTest(t))
+}
+
+func TestMultipartRoundTrip(t *testing.T) {
+	if os.Getenv("STORAGE_KODO_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_KODO_INTEGRATION_TEST is not on")
+	}
+	tests.TestMultipartRoundTrip(t, setupTest(t))
+}

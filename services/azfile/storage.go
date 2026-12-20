@@ -14,13 +14,17 @@
 package azfile
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Azure/azure-storage-file-go/azfile"
 
@@ -55,7 +59,10 @@ func (s *Storage) createDir(ctx context.Context, path string, opt pairStorageCre
 		FileAttributes: &attribute,
 	}
 
-	fi, err := s.client.NewDirectoryURL(path).GetProperties(ctx)
+	if err := s.mkDirs(ctx, "."); err != nil {
+		return nil, err
+	}
+	fi, err := s.client.NewDirectoryURL(s.getRelativePath(path)).GetProperties(ctx)
 	if err == nil {
 		// The directory exist, we should set the metadata.
 		o = s.newObject(true)
@@ -138,6 +145,8 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 	meta = types.NewStorageMeta()
 	meta.WorkDir = s.workDir
+	meta.Name = s.f.Name
+	meta.SetAppendSizeMaximum(azfile.FileMaxUploadRangeBytes)
 	return meta
 }
 
@@ -229,7 +238,7 @@ func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairSt
 	}
 	defer func() {
 		cErr := output.Response().Body.Close()
-		if cErr != nil {
+		if cErr != nil && err == nil {
 			err = cErr
 		}
 	}()
@@ -355,4 +364,112 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 	}
 
 	return size, nil
+}
+
+// Azure Files has no atomic append. A handle requires a single writer.
+func (s *Storage) createAppend(ctx context.Context, name string, opt pairStorageCreateAppend) (*types.Object, error) {
+	relative := s.getRelativePath(name)
+	if relative == "" || relative == "." || relative == ".." || strings.HasPrefix(relative, "../") || path.IsAbs(relative) || path.Clean(relative) != relative {
+		return nil, services.ErrRestrictionDissatisfied
+	}
+	if err := s.mkDirs(ctx, path.Dir(relative)); err != nil {
+		return nil, err
+	}
+	result, err := s.client.NewFileURL(relative).Create(ctx, 0, azfile.FileHTTPHeaders{ContentType: opt.ContentType}, nil)
+	if err != nil {
+		return nil, err
+	}
+	o := s.newObject(true)
+	o.Mode, o.Path, o.ID = types.ModeAppend, name, s.getAbsPath(name)
+	o.SetAppendOffset(0).SetContentLength(0).SetEtag(string(result.ETag()))
+	return o, nil
+}
+
+// Check both the length and version to detect replacement at the same offset.
+func (s *Storage) appendFile(ctx context.Context, o *types.Object) (azfile.FileURL, int64, error) {
+	if o == nil || !o.Mode.IsAppend() {
+		return azfile.FileURL{}, 0, services.ErrObjectModeInvalid
+	}
+	offset, ok := o.GetAppendOffset()
+	tag, hasTag := o.GetEtag()
+	if !ok || offset < 0 || !hasTag || tag == "" || o.ID == "" || o.ID != s.getAbsPath(o.Path) {
+		return azfile.FileURL{}, 0, services.ErrRestrictionDissatisfied
+	}
+	file := s.client.NewFileURL(s.getRelativePath(o.Path))
+	current, err := file.GetProperties(ctx)
+	if err != nil {
+		return file, 0, err
+	}
+	if current.ContentLength() != offset || string(current.ETag()) != tag {
+		return file, 0, fmt.Errorf("stale append handle: %w", services.ErrRestrictionDissatisfied)
+	}
+	return file, offset, nil
+}
+
+func (s *Storage) writeAppend(ctx context.Context, o *types.Object, r io.Reader, size int64, opt pairStorageWriteAppend) (int64, error) {
+	if o == nil || !o.Mode.IsAppend() {
+		return 0, services.ErrObjectModeInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if size < 0 || size > azfile.FileMaxUploadRangeBytes || size > 0 && r == nil {
+		return 0, services.ErrRestrictionDissatisfied
+	}
+	var digest []byte
+	if opt.HasContentMd5 {
+		var err error
+		digest, err = base64.StdEncoding.DecodeString(opt.ContentMd5)
+		if err != nil || len(digest) != 16 {
+			return 0, services.ErrRestrictionDissatisfied
+		}
+	}
+	// Read before extending the file so short input cannot leave a zero-filled tail.
+	data := make([]byte, size)
+	if opt.HasIoCallback && r != nil {
+		r = iowrap.CallbackReader(r, opt.IoCallback)
+	}
+	if _, err := io.ReadFull(r, data); err != nil {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		return 0, err
+	}
+	file, offset, err := s.appendFile(ctx, o)
+	if err != nil || size == 0 {
+		return 0, err
+	}
+	if offset > azfile.FileMaxSizeInBytes-size {
+		return 0, services.ErrRestrictionDissatisfied
+	}
+	resized, err := file.Resize(ctx, offset+size)
+	if err != nil {
+		return 0, err
+	}
+	result, err := file.UploadRange(ctx, offset, bytes.NewReader(data), digest)
+	if err != nil {
+		recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		// A lost response may mean the write succeeded. Never shrink another version.
+		check, checkErr := file.GetProperties(recovery)
+		if checkErr != nil || resized.ETag() == "" || check.ETag() != resized.ETag() || check.ContentLength() != offset+size {
+			return 0, fmt.Errorf("append outcome uncertain, inspect file: %w", errors.Join(err, checkErr))
+		}
+		restored, restoreErr := file.Resize(recovery, offset)
+		if restoreErr != nil {
+			return 0, fmt.Errorf("append rollback failed: %w", errors.Join(err, restoreErr))
+		}
+		o.SetEtag(string(restored.ETag()))
+		return 0, err
+	}
+	o.SetAppendOffset(offset + size).SetContentLength(offset + size).SetEtag(string(result.ETag()))
+	return size, nil
+}
+
+func (s *Storage) commitAppend(ctx context.Context, o *types.Object, opt pairStorageCommitAppend) error {
+	if _, _, err := s.appendFile(ctx, o); err != nil {
+		return err
+	}
+	o.Mode = types.ModeRead
+	return nil
 }

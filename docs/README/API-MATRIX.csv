@@ -35,62 +35,62 @@ azblob,Storage,WriteAppend,Appender Yes,true,delegate,body,,ok,true
 azblob,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 azblob,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 azblob,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-azfile,Service,Create,Servicer Yes,false,ErrNotImplemented,absent,,ErrNotImplemented,
-azfile,Service,Delete,Servicer Yes,false,ErrNotImplemented,absent,,ErrNotImplemented,
-azfile,Service,Get,Servicer Yes,false,ErrNotImplemented,absent,,ErrNotImplemented,
-azfile,Service,List,Servicer Yes,false,ErrNotImplemented,absent,,ErrNotImplemented,
-azfile,Storage,CombineBlock,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,CommitAppend,Appender Yes,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,Copy,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,Create,Storager Yes,true,delegate,body,,pending,
-azfile,Storage,CreateAppend,Appender Yes,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,CreateBlock,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,CreateDir,Direr Yes,true,delegate,body,,pending,
-azfile,Storage,CreateLink,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,CreateMultipart,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,CreatePage,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,Delete,Storager Yes,true,delegate,body,,pending,
-azfile,Storage,Fetch,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,List,Storager Yes,true,delegate,body,,pending,
-azfile,Storage,ListBlock,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,ListMultipart,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,Metadata,Storager Yes,true,delegate,body,,pending,
-azfile,Storage,Move,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,Read,Storager Yes,true,delegate,body,,pending,
-azfile,Storage,Stat,Storager Yes,true,delegate,body,,pending,
-azfile,Storage,Write,Storager Yes,true,delegate,body,,pending,
-azfile,Storage,WriteAppend,Appender Yes,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,WriteBlock,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,pending,
-azfile,Storage,WritePage,,false,ErrNotImplemented,absent,,pending,
+azfile,Service,Create,Servicer Yes,true,delegate,body,,ok,true
+azfile,Service,Delete,Servicer Yes,true,delegate,body,,ok,true
+azfile,Service,Get,Servicer Yes,true,delegate,body,,ok,true
+azfile,Service,List,Servicer Yes,true,delegate,body,,ok,true
+azfile,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,CommitAppend,Appender Yes,true,delegate,body,,ok,true
+azfile,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,Copy,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,Create,Storager Yes,true,delegate,body,,ok,true
+azfile,Storage,CreateAppend,Appender Yes,true,delegate,body,,ok,true
+azfile,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,CreateDir,Direr Yes,true,delegate,body,,ok,true
+azfile,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,CreateMultipart,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,Delete,Storager Yes,true,delegate,body,,ok,true
+azfile,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,List,Storager Yes,true,delegate,body,,ok,true
+azfile,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,ListMultipart,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
+azfile,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,Read,Storager Yes,true,delegate,body,,ok,true
+azfile,Storage,Stat,Storager Yes,true,delegate,body,,ok,true
+azfile,Storage,Write,Storager Yes,true,delegate,body,,ok,true
+azfile,Storage,WriteAppend,Appender Yes,true,delegate,body,,ok,true
+azfile,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,ok,false
+azfile,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 bos,Service,Create,Servicer Yes,true,delegate,body,,ok,true
 bos,Service,Delete,Servicer Yes,true,delegate,body,,ok,true
 bos,Service,Get,Servicer Yes,true,delegate,body,,ok,true
 bos,Service,List,Servicer Yes,true,delegate,body,,ok,true
 bos,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
-bos,Storage,CommitAppend,Appender Yes,false,ErrNotImplemented,absent,,ok,false
-bos,Storage,CompleteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+bos,Storage,CommitAppend,Appender Yes,true,delegate,body,,ok,true
+bos,Storage,CompleteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 bos,Storage,Copy,,false,ErrNotImplemented,absent,,ok,false
 bos,Storage,Create,Storager Yes,true,delegate,body,VirtualDir,ok,true
-bos,Storage,CreateAppend,Appender Yes,false,ErrNotImplemented,absent,,ok,false
+bos,Storage,CreateAppend,Appender Yes,true,delegate,body,,ok,true
 bos,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
 bos,Storage,CreateDir,,false,ErrNotImplemented,absent,,ok,false
 bos,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
-bos,Storage,CreateMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+bos,Storage,CreateMultipart,Multiparter Yes,true,delegate,body,,ok,true
 bos,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
 bos,Storage,Delete,Storager Yes,true,delegate,body,VirtualDir,ok,true
 bos,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
 bos,Storage,List,Storager Yes,true,delegate,body,,ok,true
 bos,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
-bos,Storage,ListMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+bos,Storage,ListMultipart,Multiparter Yes,true,delegate,body,,ok,true
 bos,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
 bos,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
 bos,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -103,9 +103,9 @@ bos,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ok,fals
 bos,Storage,Read,Storager Yes,true,delegate,body,,ok,true
 bos,Storage,Stat,Storager Yes,true,delegate,body,VirtualDir,ok,true
 bos,Storage,Write,Storager Yes,true,delegate,body,,ok,true
-bos,Storage,WriteAppend,Appender Yes,false,ErrNotImplemented,absent,,ok,false
+bos,Storage,WriteAppend,Appender Yes,true,delegate,body,,ok,true
 bos,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
-bos,Storage,WriteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+bos,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 bos,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 cephfs,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 cephfs,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
@@ -437,20 +437,20 @@ kodo,Service,Get,Servicer Yes,true,delegate,body,,ok,true
 kodo,Service,List,Servicer Yes,true,delegate,body,,ok,true
 kodo,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 kodo,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
-kodo,Storage,CompleteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+kodo,Storage,CompleteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 kodo,Storage,Copy,,false,ErrNotImplemented,absent,,ok,false
 kodo,Storage,Create,Storager Yes,true,delegate,body,VirtualDir,ok,true
 kodo,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ok,false
 kodo,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
 kodo,Storage,CreateDir,,true,delegate,body,VirtualDir,ok,true
 kodo,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
-kodo,Storage,CreateMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+kodo,Storage,CreateMultipart,Multiparter Yes,true,delegate,body,,ok,true
 kodo,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
 kodo,Storage,Delete,Storager Yes,true,delegate,body,VirtualDir,ok,true
 kodo,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
 kodo,Storage,List,Storager Yes,true,delegate,body,,ok,true
 kodo,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
-kodo,Storage,ListMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+kodo,Storage,ListMultipart,Multiparter Yes,true,delegate,body,,ok,true
 kodo,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
 kodo,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
 kodo,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -465,7 +465,7 @@ kodo,Storage,Stat,Storager Yes,true,delegate,body,VirtualDir,ok,true
 kodo,Storage,Write,Storager Yes,true,delegate,body,,ok,true
 kodo,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 kodo,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
-kodo,Storage,WriteMultipart,Multiparter Yes,false,ErrNotImplemented,absent,,ok,false
+kodo,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 kodo,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 memory,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 memory,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
@@ -757,42 +757,42 @@ s3,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 s3,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 s3,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 s3,Storage,Reach,Reacher Yes,false,absent,absent,,ok,
-storj,Service,Create,Servicer Partial,false,ErrNotImplemented,absent,,ErrNotImplemented,
-storj,Service,Delete,Servicer Partial,false,ErrNotImplemented,absent,,ErrNotImplemented,
-storj,Service,Get,Servicer Partial,false,ErrNotImplemented,absent,,ErrNotImplemented,
-storj,Service,List,Servicer Partial,false,ErrNotImplemented,absent,,ErrNotImplemented,
-storj,Storage,CombineBlock,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,CommitAppend,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,Copy,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,Create,Storager Partial,true,delegate,body,,pending,
-storj,Storage,CreateAppend,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,CreateBlock,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,CreateDir,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,CreateLink,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,CreateMultipart,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,CreatePage,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,Delete,Storager Partial,true,delegate,body,,pending,
-storj,Storage,Fetch,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,List,Storager Partial,true,delegate,body,,pending,
-storj,Storage,ListBlock,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,ListMultipart,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,Metadata,Storager Partial,true,delegate,body,,pending,
-storj,Storage,Move,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,Read,Storager Partial,true,delegate,body,,pending,
-storj,Storage,Stat,Storager Partial,true,delegate,body,,pending,
-storj,Storage,Write,Storager Partial,true,delegate,body,,pending,
-storj,Storage,WriteAppend,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,WriteBlock,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,pending,
-storj,Storage,WritePage,,false,ErrNotImplemented,absent,,pending,
+storj,Service,Create,Servicer Yes,true,delegate,body,,ok,true
+storj,Service,Delete,Servicer Yes,true,delegate,body,,ok,true
+storj,Service,Get,Servicer Yes,true,delegate,body,,ok,true
+storj,Service,List,Servicer Yes,true,delegate,body,,ok,true
+storj,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,Copy,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,Create,Storager Partial,true,delegate,body,,ok,true
+storj,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,CreateDir,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,CreateMultipart,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,Delete,Storager Partial,true,delegate,body,,ok,true
+storj,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,List,Storager Partial,true,delegate,body,,ok,true
+storj,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,ListMultipart,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,Metadata,Storager Partial,true,delegate,body,,ok,true
+storj,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,Read,Storager Partial,true,delegate,body,,ok,true
+storj,Storage,Stat,Storager Partial,true,delegate,body,,ok,true
+storj,Storage,Write,Storager Partial,true,delegate,body,,ok,true
+storj,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,ok,false
+storj,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 tar,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 tar,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 tar,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
@@ -871,20 +871,20 @@ uss,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 uss,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 uss,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
-uss,Storage,CompleteMultipart,Multiparter No,false,ErrNotImplemented,absent,,ok,false
+uss,Storage,CompleteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 uss,Storage,Copy,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,Create,Storager Yes,true,delegate,body,,ok,true
 uss,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,CreateDir,,true,delegate,body,,ok,true
 uss,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
-uss,Storage,CreateMultipart,Multiparter No,false,ErrNotImplemented,absent,,ok,false
+uss,Storage,CreateMultipart,Multiparter Yes,true,delegate,body,,ok,true
 uss,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,Delete,Storager Yes,true,delegate,body,,ok,true
 uss,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,List,Storager Yes,true,delegate,body,,ok,true
 uss,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
-uss,Storage,ListMultipart,Multiparter No,false,ErrNotImplemented,absent,,ok,false
+uss,Storage,ListMultipart,Multiparter Yes,true,delegate,body,,ok,true
 uss,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
 uss,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
@@ -899,7 +899,7 @@ uss,Storage,Stat,Storager Yes,true,delegate,body,,ok,true
 uss,Storage,Write,Storager Yes,true,delegate,body,,ok,true
 uss,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 uss,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
-uss,Storage,WriteMultipart,Multiparter No,false,ErrNotImplemented,absent,,ok,false
+uss,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 uss,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 webdav,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 webdav,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,

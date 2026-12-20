@@ -31,11 +31,19 @@ var Metadata = def.Metadata{
 		def.PairWorkDir,
 	},
 	Service: def.Service{
-		Features: types.ServiceFeatures{},
+		Features: types.ServiceFeatures{
+			Create: true,
+			Delete: true,
+			Get:    true,
+			List:   true,
+		},
 	},
 	Storage: def.Storage{
 		Features: types.StorageFeatures{
 			WriteEmptyObject: true,
+			CreateAppend:     true,
+			WriteAppend:      true,
+			CommitAppend:     true,
 
 			Create:    true,
 			CreateDir: true,
@@ -69,7 +77,9 @@ var Metadata = def.Metadata{
 		Stat: []def.Pair{
 			def.PairObjectMode,
 		},
-		CreateDir: []def.Pair{},
+		CreateDir:    []def.Pair{},
+		CreateAppend: []def.Pair{def.PairContentType},
+		WriteAppend:  []def.Pair{def.PairIoCallback, def.PairContentMD5},
 	},
 }
 

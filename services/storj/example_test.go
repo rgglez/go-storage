@@ -51,6 +51,7 @@ func ExampleNewStorager() {
 		fmt.Printf("ERROR: %v\n", err)
 		return
 	}
+	defer store.(*storj.Storage).Close()
 	fmt.Printf("storager: %s\n", store)
 }
 
@@ -65,6 +66,7 @@ func ExampleStorage_Write() {
 		return
 	}
 
+	defer store.(*storj.Storage).Close()
 	const path = "go-storage-example/hello.txt"
 	const content = "Hello from go-storage storj example!"
 

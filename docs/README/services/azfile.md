@@ -19,20 +19,15 @@ import (
     ps "github.com/rgglez/go-storage/v5/pairs"
 )
 
-// Create both Servicer and Storager
-srv, sto, err := azfile.New(
+srv, err := azfile.NewServicer(
     ps.WithCredential("hmac:<account_name>:<account_key>"),
     ps.WithEndpoint("https://<account_name>.file.core.windows.net"),
-    ps.WithName("<share_name>"),
     ps.WithWorkDir("/optional/dir/"),
 )
-
-// Create Storager only
-sto, err := azfile.NewStorager(
-    ps.WithCredential("hmac:<account_name>:<account_key>"),
-    ps.WithEndpoint("https://<account_name>.file.core.windows.net"),
-    ps.WithName("<share_name>"),
-)
+if err != nil {
+    return err
+}
+store, err := srv.Get("my-share")
 ```
 
 ## Connection String
@@ -62,7 +57,7 @@ store, err := services.NewStoragerFromString(
 |------|------|----------|-------------|
 | `credential` | string | Yes | Authentication. Format: `hmac:<account_name>:<account_key>` |
 | `endpoint` | string | Yes | Azure File service URL. Format: `https://<account>.file.core.windows.net` |
-| `name` | string | Yes | File share name |
+| `name` | string | Storage only | File share name |
 | `work_dir` | string | No | Working directory path. Defaults to `/` |
 
 ## Supported Interfaces
@@ -73,6 +68,33 @@ store, err := services.NewStoragerFromString(
 | `Servicer` | Yes |
 | `Direr` | Yes |
 | `Appender` | Yes |
+
+## Share management
+
+`NewServicer` operates on shares in one storage account. `Create` creates
+a share, `Get` checks that it exists, and `List` follows the service's
+[continuation markers](https://learn.microsoft.com/en-us/rest/api/storageservices/list-shares).
+Listing and opening shares through the service leave directories unchanged.
+Writes create missing directories. You can also open a share directly
+with `NewStorager`, which prepares a configured working directory.
+
+**`srv.Delete(name)` deletes the entire share and its contents**, even
+when a working directory was configured. The adapter omits the option to
+[delete snapshots](https://learn.microsoft.com/en-us/rest/api/storageservices/delete-share).
+
+## Appending to files
+
+Use one writer per file. `CreateAppend` creates a zero-length file,
+replacing any previous contents. Each `WriteAppend` verifies the length
+and ETag, [resizes the file](https://learn.microsoft.com/en-us/rest/api/storageservices/set-file-properties)
+and [writes one range](https://learn.microsoft.com/en-us/rest/api/storageservices/put-range)
+of up to 4 MiB. The adapter limits the total size to 1 TiB.
+`CommitAppend` checks the final length and ETag and marks the handle readable.
+
+These requests are separate. Readers can see a zero-filled tail between them,
+and the version check cannot exclude a concurrent writer. If the range fails,
+the adapter attempts to restore the previous length only when the resized
+version still matches. Inspect the file before retrying an uncertain write.
 
 ## References
 

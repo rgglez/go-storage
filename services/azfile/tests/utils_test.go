@@ -34,7 +34,7 @@ func setupTest(t *testing.T) types.Storager {
 		ps.WithName(os.Getenv("STORAGE_AZFILE_NAME")),
 	)
 	if err != nil {
-		t.Errorf("new storager: %v", err)
+		t.Fatalf("new storager: %v", err)
 	}
 	return store
 }

@@ -21,11 +21,15 @@ import (
     ps "github.com/rgglez/go-storage/v5/pairs"
 )
 
-srv, sto, err := storj.New(
-    ps.WithCredential("token:<access_grant>"),
-    ps.WithName("<bucket_name>"),
+srv, err := storj.NewServicer(
+    ps.WithCredential("apikey:<access_grant>"),
     ps.WithWorkDir("/optional/prefix/"),
 )
+if err != nil {
+    return err
+}
+defer srv.(*storj.Service).Close()
+store, err := srv.Get("my-bucket")
 ```
 
 ## Connection String
@@ -37,7 +41,7 @@ import (
 )
 
 store, err := services.NewStoragerFromString(
-    "storj://my-bucket/data/?credential=token:YOUR_ACCESS_GRANT",
+    "storj://my-bucket/data/?credential=apikey:YOUR_ACCESS_GRANT",
 )
 ```
 
@@ -46,14 +50,14 @@ store, err := services.NewStoragerFromString(
 | scheme | `storj` | |
 | name | `my-bucket` | Bucket name — placed right after `://` |
 | work_dir | `/data/` | Optional key prefix |
-| `credential` | `token:ACCESS_GRANT` | Storj access grant (serialized macaroon) |
+| `credential` | `apikey:ACCESS_GRANT` | Serialized Storj access grant |
 
 ## Configuration
 
 | Pair | Type | Required | Description |
 |------|------|----------|-------------|
-| `credential` | string | Yes | Storj access grant (serialized macaroon). Format: `token:<access_grant>` |
-| `name` | string | Yes | Bucket name |
+| `credential` | string | Yes | Serialized Storj access grant. Format: `apikey:<access_grant>` |
+| `name` | string | Storage only | Bucket name |
 | `work_dir` | string | No | Working directory (key prefix). Defaults to `/` |
 
 ## Supported Interfaces
@@ -61,12 +65,36 @@ store, err := services.NewStoragerFromString(
 | Interface | Supported |
 |-----------|-----------|
 | `Storager` | Partial |
-| `Servicer` | Partial |
+| `Servicer` | Yes |
+
+## Bucket management
+
+Use a serialized [access grant](https://storj.dev/learn/concepts/access/access-grants)
+for the target project. The `apikey:` prefix selects the credential format
+in go-storage. A bare API key or S3 gateway credentials cannot replace the grant.
+
+`Create`, `Get`, `List` and `Delete` operate on buckets that the grant
+allows you to manage. `Get` checks for an existing bucket. `Delete` uses
+Uplink's empty-bucket operation and preserves the error for a non-empty bucket.
+A working directory applies only to object operations.
+
+Keep the service open until all handles returned by `Create`, `Get` and
+`List` are finished. They share the service's Uplink project. A standalone
+handle from `NewStorager` owns its project and should be closed with
+`store.(*storj.Storage).Close()` when finished.
+
+## Writing objects
+
+`Write` rejects negative sizes and requires a reader for a positive size.
+If the reader ends early, the adapter aborts the upload and returns an error
+that matches `io.ErrUnexpectedEOF` with `errors.Is`. The previously published
+object remains readable. The [local integration test](../../../services/storj/tests/storage_test.go)
+checks this behavior on [TestPlanet over TCP](../../../ENTORNO-PRUEBAS.md#alternativa-local-con-testplanet-y-postgresql).
 
 ## References
 
 - [Storj documentation](https://docs.storj.io/)
-- [Storj access grants](https://docs.storj.io/dcs/getting-started/quickstart-uplink-cli/uploading-your-first-object/create-first-access-grant)
+- [Storj access grants](https://storj.dev/learn/tutorials/quickstart-uplink-cli/uploading-your-first-object/create-first-access-grant)
 - [Go package reference](https://pkg.go.dev/github.com/rgglez/go-storage/services/storj)
 
 

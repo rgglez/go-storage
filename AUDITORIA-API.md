@@ -33,9 +33,42 @@ Este archivo reúne los hallazgos de la revisión de referencia y un plan que pu
 3. Convertir el caso observado en una prueba de regresión. Registrar qué falla antes del cambio y qué resultado se espera después.
 4. Aplicar la corrección en la fuente correspondiente. Si cambia un generador, comprobar sus efectos en todos los módulos afectados.
 5. Ejecutar las pruebas pertinentes, distinguir las omitidas de las ejecutadas y registrar las limitaciones del entorno.
-6. Actualizar la casilla de la tarea y la bitácora. Si queda trabajo, indicar el siguiente paso concreto y los archivos relevantes. Una tarea parcialmente resuelta conserva la casilla abierta.
+6. Revisar si corresponde [actualizar la matriz](#21-actualizar-la-matriz-de-la-api) o [pedir pruebas con cuentas reales](#22-actualizar-help-wanted-en-contributingmd). Ambas revisiones son independientes.
+7. Actualizar la casilla de la tarea y la bitácora. Si queda trabajo, indicar el siguiente paso concreto y los archivos relevantes. Una tarea parcialmente resuelta conserva la casilla abierta.
 
 Los identificadores y los nombres de los símbolos permiten localizar cada tarea aunque cambien los números de línea. Las referencias a líneas corresponden a la revisión auditada.
+
+### 2.1. Actualizar la matriz de la API
+
+Regenerar [API-MATRIX.csv](docs/README/API-MATRIX.csv) cuando cambien las interfaces públicas, los proveedores, sus capacidades, el despacho generado, las implementaciones, los constructores o las tablas de interfaces de las [fichas de servicio](docs/README/services/). Hacerlo también si cambia el [comando de auditoría](internal/cmd/audit/). Si se modificaron los metadatos o el generador, regenerar primero cada adaptador afectado con `go generate -mod=readonly ./...` y `gofmt -w generated.go` desde su módulo.
+
+Desde la raíz, con las dependencias en caché, generar el CSV en un archivo temporal para conservar la matriz actual si falla alguna sonda.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+matriz=$(mktemp) &&
+  go run -mod=readonly ./internal/cmd/audit > "$matriz" &&
+  diff -u docs/README/API-MATRIX.csv "$matriz"
+```
+
+Si no hay diferencias, conservar el CSV actual. Si `diff` devuelve 1, revisar las filas modificadas con la tabla de columnas de **F1.1 y F1.2** en la sección 11. Investigar los cambios inesperados en las fuentes o en el entorno. Si falla la generación, descartar la salida parcial. Solo cuando las diferencias estén justificadas, ejecutar en la misma sesión de shell lo siguiente.
+
+```bash
+cp "$matriz" docs/README/API-MATRIX.csv &&
+  go run -mod=readonly ./internal/cmd/audit > "$matriz" &&
+  diff -u docs/README/API-MATRIX.csv "$matriz"
+```
+
+La segunda comparación debe quedar limpia. Incluir el CSV generado con los cambios que lo motivaron. La columna `feature` indica qué declara la instancia. La comprobación funcional se registra por separado en [ENTORNO-PRUEBAS.md](ENTORNO-PRUEBAS.md).
+
+### 2.2. Actualizar Help wanted en CONTRIBUTING.md
+
+Al cambiar la cobertura de un proveedor, revisar la tabla [Checks that need provider access](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) de `## Help wanted`. Si quedan casos que requieren una cuenta real, añadir o actualizar en inglés la fila del proveedor, aunque la matriz siga igual.
+
+- Dirigir el llamado a voluntarios que ya tengan acceso autorizado. Indicar qué se comprobó localmente, con qué emulador o simulación, y qué resultado concreto falta verificar en el servicio real.
+- Enlazar los archivos de prueba desde `docs/README/` y comprobar los nombres de las pruebas, las variables de entorno y la opción de activación del módulo. Si falta una prueba ejecutable, pedir una reproducción con datos ficticios o una prueba de integración opcional.
+- Advertir de costes, sobrescrituras o tareas de limpieza específicas. Seguir las [instrucciones para comunicar resultados](docs/README/CONTRIBUTING.md#running-and-reporting-a-check) sin solicitar credenciales ni contratar cuentas.
+- Al recibir resultados, registrar la evidencia en [ENTORNO-PRUEBAS.md](ENTORNO-PRUEBAS.md) y retirar solo los casos ya verificados. Conservar los demás pedidos de la misma fila y comprobar los enlaces modificados.
 
 ## 3. Arquitectura y método de análisis
 
@@ -283,8 +316,8 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F4.6** COS. Completar Copy y Append.
 - [x] **F4.7** FTP. Adaptar la firma de `createDir`, habilitarla y verificar las características de la instancia.
 - [x] **F4.8** Dropbox y Google Drive. Completar Copy y Move en Dropbox y Move en Google Drive.
-- [ ] **F4.9** BOS, Kodo y USS. Completar multipart y evaluar Append en BOS.
-- [ ] **F4.10** Azure Files y Storj. Resolver el alcance de Servicer y la disponibilidad de Append en Azure Files.
+- [x] **F4.9** BOS, Kodo y USS. Completar multipart y evaluar Append en BOS.
+- [x] **F4.10** Azure Files y Storj. Resolver el alcance de Servicer y la disponibilidad de Append en Azure Files.
 
 **Cierre.** Cada capacidad anunciada queda respaldada por una prueba o se documenta la limitación comprobada y se corrige su clasificación. Registrar por separado cualquier decisión de retirar una promesa de la documentación.
 
@@ -693,3 +726,31 @@ Véanse los [resultados y límites de F4.6](ENTORNO-PRUEBAS.md#2026-12-19--f46--
 **Límites.** Ninguno de los dos reemplazos es atómico. Si falla la recuperación o la limpieza en [Dropbox](docs/README/services/dropbox.md#copying-and-moving-files), el error indica la ruta temporal que conviene revisar. En [Drive](docs/README/services/gdrive.md#copying-and-moving-files), si falla el envío a la papelera, pueden quedar dos archivos con el mismo nombre. El error identifica el archivo anterior. La [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-19--f48--dropbox-y-google-drive) distingue la simulación HTTP de las integraciones pendientes con cuentas reales.
 
 **Siguiente paso.** F4.9. Empezar por [los metadatos de BOS](services/bos/internal/cmd/meta.go) y [su adaptador](services/bos/storage.go). Contrastar el SDK con las suites [Multiparter](tests/multiparter.go) y [Appender](tests/appender.go). Continuar con Kodo y USS. La [ficha de USS](docs/README/services/uss.md) ya indica que `Multiparter` no está disponible.
+
+### 2026-12-19 · F4.9 · BOS, Kodo y USS
+
+**Completada con pruebas HTTP locales** en `maintenance/api-audit` sobre `ba1aa2e`. Se habilitaron `CreateMultipart`, `WriteMultipart`, `ListMultipart` y `CompleteMultipart` en los tres servicios, además de `CreateAppend`, `WriteAppend` y `CommitAppend` en BOS. Las 15 filas correspondientes de la [matriz](docs/README/API-MATRIX.csv) concuerdan con los metadatos, los métodos generados y las capacidades de las instancias.
+
+Los tres adaptadores usan índices desde cero. Permiten recuperar una sesión con `Stat` y `WithMultipartID`, enumerar sus partes y cancelarla con `Delete` y el mismo identificador. La [prueba de dos partes](tests/multipart_roundtrip.go) reanuda la carga, confirma las partes entregadas en orden inverso, cancela otra sesión sobre la misma clave y compara cada byte del objeto publicado.
+
+- [BOS](services/bos/storage.go) usa multipart nativo. `CreateAppend` reemplaza el objeto existente. Cada escritura posterior envía el desplazamiento esperado, incluido el cero, y se publica de inmediato. `CommitAppend` cambia el modo del objeto local. El detector de carreras reveló que el SDK v0.9.183 modifica el tiempo de espera de un cliente HTTP global. El adaptador [serializa las solicitudes](services/bos/utils.go) entre instancias. El contexto permite cancelar la espera, pero el SDK carece de cancelación durante el envío.
+- [Kodo](services/kodo/storage.go) usa la API v2. El adaptador fija la longitud de la parte y corrige el nombre del parámetro de paginación que envía el SDK v7.21.1. La [consulta de partes](https://developer.qiniu.com/products/kodo/rs/multipartupload-interface/4-listparts) requiere el ID. Por ello, `ListModePart` solo devuelve sesiones creadas o reanudadas en esa instancia y verificadas con el proveedor. Para reanudar tras un reinicio hay que conservar la clave y el ID.
+- [USS](services/uss/storage.go) guarda el manifiesto y las partes en `.go-storage-multipart-v1/` bajo el directorio de trabajo. Se reservan 8 MiB por parte salvo la última, que puede ser menor. Al confirmar se conoce la longitud total que requiere la [API de UPYUN](https://help.upyun.com/knowledge-base/rest_api/). El adaptador descarga y verifica cada parte y vuelve a enviarla. Una sola parte se publica con un PUT normal. Conviene usar un directorio privado y prever [costes de transferencia y almacenamiento temporal](docs/README/services/uss.md#multipart-uploads). Si falla la limpieza después de publicar, el error identifica la sesión.
+
+La [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-19--f49--bos-kodo-y-uss) separa las pruebas locales de las integraciones pendientes. Se actualizaron los [llamados a voluntarios](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) para los tres proveedores.
+
+**Siguiente paso.** F4.10. Contrastar las operaciones de `Servicer` en [Azure Files](services/azfile/internal/cmd/meta.go) y [Storj](services/storj/internal/cmd/meta.go) con sus implementaciones y revisar la viabilidad de `Appender` en Azure Files.
+
+### 2026-12-19 · F4.10 · Azure Files y Storj
+
+**Completada con pruebas locales** en `maintenance/api-audit`, sobre `ba1aa2e` y los cambios locales de F4.9. Al inicio, los dos constructores de `Servicer` devolvían `ErrNotImplemented`. Las fichas mostraban ejemplos con una función `New` inexistente y Azure Files anunciaba `Appender` con sus tres operaciones deshabilitadas.
+
+- [Azure Files](services/azfile/service.go) administra recursos compartidos con `Create`, `Get`, `List` y `Delete`. Las consultas respetan la paginación y no crean directorios. Abrir directamente la raíz con `NewStorager` ya no intenta crearla. La eliminación afecta a todo el recurso compartido y no solicita borrar sus instantáneas.
+- [Appender en Azure Files](services/azfile/storage.go) admite un escritor por archivo. `CreateAppend` reemplaza el contenido anterior. Cada escritura comprueba longitud y ETag, amplía el archivo y escribe un rango de hasta 4 MiB. Son solicitudes separadas y un lector puede observar ceros entre ambas. Ante un fallo de escritura se intenta restaurar la longitud solo si aún coinciden la versión y la longitud posteriores a la ampliación. `CommitAppend` vuelve a verificar el estado remoto. La [ficha](docs/README/services/azfile.md#appending-to-files) describe las limitaciones.
+- [Storj](services/storj/service.go) administra buckets con las cuatro operaciones de `Servicer`. El servicio comparte el proyecto Uplink con las instancias que devuelve. `Delete` conserva los errores de bucket no vacío. Se corrigieron la [sintaxis del permiso de acceso](docs/README/services/storj.md#bucket-management) y el cierre del proyecto.
+- La [integración con TestPlanet](services/storj/tests/testdata/planet_test.go) por TCP reveló cargas sin cerrar en [Write](services/storj/storage.go). El adaptador ahora valida el tamaño y el lector antes de iniciar la carga y la cancela si falla la copia. [TestInterruptedWrite](services/storj/tests/storage_test.go) confirmó que el objeto anterior sigue intacto cuando la fuente termina antes de tiempo.
+- La [sonda](internal/cmd/audit/probe.go.tmpl) ya puede abrir ambos adaptadores sin consultar un servidor. Usa una credencial ficticia de Azure y un permiso sintético de Storj para un satélite inexistente en la interfaz local. Frente al estado de F4.9 cambiaron 72 filas de la [matriz](docs/README/API-MATRIX.csv). Se habilitaron 11 operaciones y se midieron también las capacidades que antes quedaban pendientes.
+
+La [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-19--f410--azure-files-y-storj) distingue los resultados de las simulaciones y las pruebas de integración. Se actualizaron los [llamados a voluntarios](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
+
+**Siguiente paso.** F5.1. Contrastar la clasificación de OCI Object Storage con [sus metadatos](services/ocios/internal/cmd/meta.go) y los constructores antes de implementar las operaciones de la sección 5.1.

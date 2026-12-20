@@ -30,11 +30,15 @@ func setupTest(t *testing.T) types.Storager {
 	store, err := storj.NewStorager(
 		ps.WithCredential(os.Getenv("STORAGE_STORJ_CREDENTIAL")),
 		ps.WithName(os.Getenv("STORAGE_STORJ_NAME")),
-		ps.WithLocation(os.Getenv("STORAGE_STORJ_LOCATION")),
 		ps.WithWorkDir("/"+uuid.New().String()+"/"),
 	)
 	if err != nil {
-		t.Errorf("new storager: %v", err)
+		t.Fatalf("new storager: %v", err)
 	}
+	t.Cleanup(func() {
+		if err := store.(*storj.Storage).Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	return store
 }

@@ -17,7 +17,7 @@ La máquina permite comenzar las primeras tres fases de la auditoría con las he
 | Media     | Apache Hadoop          | `hdfs`                   | Ejecutar NameNode y DataNode de prueba con la JVM de la imagen.                                                      |
 | Media     | rclone                 | `webdav`                 | Preparar un servidor de referencia para cuando se implemente el backend.                                             |
 | Baja      | MicroCeph              | `cephfs`                 | Usar una máquina virtual desechable para el clúster.                                                               |
-| Baja      | Storj Up               | `storj`                  | Preparar una red local de varios contenedores bajo demanda.                                                          |
+| Baja      | TestPlanet y PostgreSQL | `storj`                  | Reproducir la [red local por TCP](#alternativa-local-con-testplanet-y-postgresql) verificada en F4.10. |
 
 **Alcance de la verificación.** Se inspeccionaron programas, servicios, imágenes locales, puertos, dependencias Go y workflows. Se ejecutaron las pruebas de las secciones 3 y 4. Para las instalaciones propuestas se consultaron fuentes oficiales y manifiestos de imágenes. La configuración de Compose se validó sintácticamente. Queda pendiente descargar las capas, construir MinIO, arrancar los contenedores y comprobar las integraciones. No se instaló software ni se cambió la configuración del sistema durante el diagnóstico.
 
@@ -536,6 +536,10 @@ Confirmar que los tres OSD estén activos y que haya un MDS activo para el siste
 
 ### 6.9. Red local de Storj con Docker Compose
 
+Para reproducir la prueba de F4.10, usar [TestPlanet y PostgreSQL](#alternativa-local-con-testplanet-y-postgresql).
+
+**Incidencia del 19 de diciembre de 2026.** Storj Up v1.2.11 generó referencias a `img.dev.storj.io/storjup/` para `storj:1.125.2`, `edge:1.97.0` y `spanner-emulator:1.5.31`. El DNS del laboratorio y Google Public DNS devolvieron `NXDOMAIN` para ese registro. Con esas imágenes ausentes, el satélite no arrancó y `credentials` siguió reintentando en el puerto 7777. El aviso sobre el campo obsoleto `version` es independiente. Antes de repetir la instalación, comprobar que se puede resolver el registro de las imágenes de la versión elegida.
+
 [Storj Up](https://github.com/storj/up) genera un proyecto Compose con satélite, nodos y servicios auxiliares. El generador se instala con Go en un directorio temporal dedicado. Los servidores se ejecutan en Docker. Comprobar los puertos que publique la configuración generada, ya que este proyecto es independiente del anterior y puede tener otros valores predeterminados.
 
 ```bash
@@ -557,9 +561,9 @@ Registrar la versión resuelta del generador para repetir la instalación. Revis
 ```bash
 (
   cd "$STORJ_LAB/cluster" || exit 1
-  docker compose -p gostorage-storj up -d
-  docker compose -p gostorage-storj ps
-  "$STORJ_LAB/bin/storj-up" credentials
+  docker compose -p gostorage-storj up -d || exit 1
+  docker compose -p gostorage-storj ps || exit 1
+  timeout 60s "$STORJ_LAB/bin/storj-up" credentials
 )
 ```
 
@@ -574,7 +578,6 @@ El último comando muestra datos de acceso. Conservarlos fuera de Git y de las b
   printf '\n'
   export STORAGE_STORJ_CREDENTIAL="apikey:${grant:?Falta el access grant}"
   export STORAGE_STORJ_NAME=gostorage-test STORAGE_STORJ_INTEGRATION_TEST=on
-  export STORAGE_STORJ_LOCATION=local
   go test -count=1 -race -v ./tests
 )
 ```
@@ -585,6 +588,33 @@ Para detener esta red de manera independiente, ejecutar lo siguiente.
 (cd "$STORJ_LAB/cluster" && docker compose -p gostorage-storj down)
 ```
 
+#### Alternativa local con TestPlanet y PostgreSQL
+
+El [ensayo de integración](services/storj/tests/testdata/planet_test.go) usa [TestPlanet](https://pkg.go.dev/storj.io/storj/private/testplanet) del servidor Storj v1.143.2. Se compila desde el módulo del servidor para mantener separadas sus dependencias de las de Uplink v1.13.0 en el adaptador. El ensayo prepara PostgreSQL en un directorio temporal con un socket Unix privado, usa un satélite y cuatro nodos en `127.0.0.1` y pasa un permiso temporal a las pruebas del adaptador. No necesita el registro de imágenes de Storj Up.
+
+Se requieren Go, las herramientas de PostgreSQL y las dependencias del servidor en la caché de módulos de Go. En el laboratorio se encontró el código del servidor al instalar Storj Up. Si el módulo ya está disponible y faltan dependencias, solicitar al usuario que prepare la caché. En este laboratorio se usó el siguiente comando desde el módulo del servidor.
+
+```bash
+(
+  cd "$(go env GOMODCACHE)/storj.io/storj@v1.143.2" || exit 1
+  GOPROXY=https://proxy.golang.org,direct go build -mod=readonly ./private/testplanet
+)
+```
+
+Una vez preparada la caché, ejecutar desde la raíz de go-storage con las descargas desactivadas. El ensayo crea el bucket y el permiso de acceso, compila las pruebas del adaptador con `-race` y detiene PostgreSQL al finalizar. Con Go 1.27.5, el servidor falló en `quic-go` v0.53.0 al procesar un ticket de sesión TLS. El ensayo desactiva QUIC mediante `testplanet.DisableQUIC` y usa TCP.
+
+```bash
+(
+  umask 077
+  export GO_STORAGE_STORJ_DIR="$PWD/services/storj"
+  export PATH="/usr/local/go/bin:/usr/lib/postgresql/18/bin:$PATH" GOPROXY=off
+  cd "$(go env GOMODCACHE)/storj.io/storj@v1.143.2" || exit 1
+  go test -mod=readonly -count=1 -v -timeout=5m "$GO_STORAGE_STORJ_DIR/tests/testdata/planet_test.go"
+)
+```
+
+El resultado de la prueba completa se registra en [F4.10](#2026-12-19--f410--azure-files-y-storj).
+
 ## 7. Cobertura prevista y servicios externos
 
 Los 27 servicios quedan repartidos en los siguientes grupos. La disponibilidad de un servidor de referencia es independiente de la madurez del cliente Go.
@@ -594,7 +624,7 @@ Los 27 servicios quedan repartidos en los siguientes grupos. La disponibilidad d
 | Local comprobada                     | `memory`, `fs`, `tar`                                                                                              | Pasaron las suites locales actuales. Persisten los defectos documentados en la auditoría.                                                              |
 | Local parcial comprobada             | `oss`, `obs`                                                                                                         | OSS Emulator cubre operaciones básicas de OSS. MinIO permite probar el SDK de OBS según la sección 6.1.                                              |
 | Local probada con contenedores       | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs`                                                      | Véanse las ejecuciones por módulo y los ajustes necesarios de GCS en la bitácora.                                                                    |
-| Local con red de desarrollo          | `storj`                                                                                                                | Requiere una red de nodos, un bucket y un permiso de acceso local.                                                                                      |
+| Local con red de desarrollo          | `storj`                                                                                                                | TestPlanet por TCP con PostgreSQL temporal, un satélite y cuatro nodos. Verificado en F4.10. |
 | Pendiente de implementación         | `zip`, `webdav`, `cephfs`                                                                                          | ZIP puede probarse con archivos de prueba creados mediante `archive/zip` de Go. WebDAV y CephFS tienen instrucciones de preparación en este informe. |
 | Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI y US3 tienen además constructores sin implementar.       |
 
@@ -1033,10 +1063,10 @@ Los siete contenedores del proyecto `gostorage-lab` estaban detenidos. El archiv
 
 Antes del cambio, ninguno de los dos paquetes tenía pruebas ejecutables sin activar la integración. Las tres pruebas de Dropbox y las dos de Drive se omitían. Con Go 1.27.5, después del cambio, se obtuvieron los siguientes resultados en cada una de tres repeticiones con el detector de carreras.
 
-| Módulo | Pruebas locales aprobadas | Pruebas de integración omitidas |
-|---|---:|---:|
-| [Dropbox](services/dropbox/transfer_test.go) | 4 | 5 |
-| [Google Drive](services/gdrive/transfer_test.go) | 5 | 3 |
+| Módulo                                         | Pruebas locales aprobadas | Pruebas de integración omitidas |
+| ----------------------------------------------- | ------------------------: | -------------------------------: |
+| [Dropbox](services/dropbox/transfer_test.go)     |                         4 |                                5 |
+| [Google Drive](services/gdrive/transfer_test.go) |                         5 |                                3 |
 
 En ambos módulos se ejecutaron las suites compartidas `TestCopier`, `TestCopierWithDir`, `TestMover` y `TestMoverWithDir`. Comprueban el contenido del destino nuevo y del reemplazado, la desaparición del origen al mover y el rechazo de un directorio como destino. Las pruebas específicas cubren el origen ausente, los alias del mismo archivo, las rutas absolutas y relativas, la cancelación y los errores durante el reemplazo.
 
@@ -1062,3 +1092,90 @@ STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
 ```
 
 **Pendiente con cuentas reales.** Las pruebas de integración siguen condicionadas a `STORAGE_DROPBOX_INTEGRATION_TEST=on` y `STORAGE_GDRIVE_INTEGRATION_TEST=on` con las credenciales correspondientes. La [guía de contribución](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) detalla las comprobaciones de permisos, revisiones y recuperación que requieren acceso al proveedor.
+
+### 2026-12-19 · F4.9 · BOS, Kodo y USS
+
+El archivo `/home/rodolfo/Desarrollo/go-storage_lab/compose.yaml` no incluye estos servicios. Se usaron los SDK de los tres módulos con credenciales ficticias, servidores HTTP de prueba en la interfaz local para BOS y Kodo y un transporte en memoria para USS. No se instalaron herramientas ni se usaron cuentas reales. Las dependencias de Go ya estaban en la caché.
+
+Antes del cambio, las operaciones de F4.9 devolvían `ErrNotImplemented`. En BOS se omitió la única prueba de integración. En Kodo pasaron tres pruebas locales y se omitieron dos integraciones. En USS pasaron seis pruebas locales y aún no había una suite de integración.
+
+**Resultados por ejecución.** Se hicieron tres rondas con `-race` y los mismos resultados en cada una. Las columnas cuentan pruebas de Go. Las comprobaciones internas de GoConvey se agrupan bajo la prueba que las ejecuta.
+
+| Módulo                               | Pasaron | Omitidas por falta de cuenta | Cobertura local                                                                                                                                    |
+| ------------------------------------- | ------: | ---------------------------: | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [BOS](services/bos/transfer_test.go)   |       6 |                            4 | Multipart, paginación, selección de partes, cargas concurrentes y Append con desplazamiento obsoleto.                                            |
+| [Kodo](services/kodo/transfer_test.go) |       6 |                            4 | Multipart v2, longitud, MD5, paginación, reanudación por ID y tipo de contenido.                                                                 |
+| [USS](services/uss/transfer_test.go)   |       9 |                            2 | Multipart, sesiones independientes, reanudación desde otra instancia, sustitución de partes, cancelación y limpieza tras el error `42900007`. |
+
+Las tres suites ejecutan [TestMultiparter](tests/multiparter.go) y [TestMultipartRoundTrip](tests/multipart_roundtrip.go). La segunda carga 8 MiB y tres bytes en dos partes, recupera la sesión y comprueba el contenido publicado después de cancelar una segunda carga sobre la misma clave. BOS también ejecuta [TestAppender](tests/appender.go).
+
+En BOS, `TestConcurrentParts` detectó escrituras simultáneas en `http.Client.Timeout` en `http.Execute` del SDK. Tras serializar las solicitudes del adaptador, pasaron 25 repeticiones con cuatro partes concurrentes. En Kodo, el servidor local recibió al principio una longitud desconocida. Ahora exige que `Content-Length` coincida con los bytes recibidos y que la segunda página use `part-number-marker`.
+
+En la raíz pasaron 220 pruebas y subpruebas. Se omitieron las cinco sondas de almacenamiento de `azfile`, `ftp`, `hdfs`, `ipfs` y `storj`. Se verificaron [los archivos temporales y el orden de las partes](pkg/multipart/parts_test.go). Los tres adaptadores se regeneraron sin diferencias y `go vet` terminó correctamente. La matriz se reprodujo con 15 filas actualizadas.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+for servicio in bos kodo uss; do
+  (
+    cd "services/$servicio" || exit 1
+    go generate -mod=readonly ./... && gofmt -w generated.go &&
+      go vet -mod=readonly ./... &&
+      go test -mod=readonly -race -count=3 -v ./...
+  ) || exit 1
+done
+(cd services/bos && go test -mod=readonly -race -count=25 -run '^TestConcurrentParts$' .)
+go vet -mod=readonly ./pkg/multipart ./tests
+go run -mod=readonly ./internal/cmd/audit > /tmp/go-storage-f49.csv
+diff -u docs/README/API-MATRIX.csv /tmp/go-storage-f49.csv
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+```
+
+**Pendiente con cuentas reales.** La simulación comprueba las solicitudes y la interpretación de las respuestas. Faltan la autenticación, los límites y la persistencia en los servicios reales. Quienes ya tengan acceso autorizado pueden usar un espacio privado desechable y configurar las variables del módulo en su entorno local. Las pruebas escriben y eliminan datos y pueden generar cargos.
+
+| Módulo                                  | Variables de configuración                                                   | Activación                          |
+| ---------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------ |
+| [BOS](services/bos/tests/utils_test.go)   | `STORAGE_BOS_NAME`, `STORAGE_BOS_CREDENTIAL`, `STORAGE_BOS_ENDPOINT`    | `STORAGE_BOS_INTEGRATION_TEST=on`  |
+| [Kodo](services/kodo/tests/utils_test.go) | `STORAGE_KODO_NAME`, `STORAGE_KODO_CREDENTIAL`, `STORAGE_KODO_ENDPOINT` | `STORAGE_KODO_INTEGRATION_TEST=on` |
+| [USS](services/uss/tests/storage_test.go) | `STORAGE_USS_NAME`, `STORAGE_USS_CREDENTIAL`                              | `STORAGE_USS_INTEGRATION_TEST=on`  |
+
+Desde el módulo elegido, ejecutar `go test -mod=readonly -race -count=1 -v -run '^(TestMultiparter|TestMultipartRoundTrip|TestAppender)$' ./tests`. Revisar las cargas incompletas y los directorios temporales al terminar. La [guía de contribución](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) recoge los casos adicionales y cómo comunicar resultados sin exponer secretos.
+
+### 2026-12-19 · F4.10 · Azure Files y Storj
+
+Antes de F4.10, ambos módulos compilaban sin ejecutar pruebas locales. Se omitieron dos integraciones de Azure Files y una de Storj. La primera prueba de regresión de Azure Files falló en `NewServicer` con `not implemented`. La matriz registraba ese mismo resultado en ambos servicios.
+
+**Pruebas sin red de Storj ni cuentas externas.** Se ejecutaron tres rondas con `-race`. La tabla indica los resultados de cada ronda. Los dos adaptadores ejecutan [TestServicer](tests/servicer.go), que crea un recurso de nombre único, lo consulta, lo busca en el listado, lo elimina y comprueba que dejó de existir.
+
+| Módulo | Pasaron | Integraciones omitidas | Qué se verificó |
+|---|---:|---:|---|
+| [Azure Files](services/azfile/service_test.go) | 5 | 4 | El SDK v0.8.0 firmó las solicitudes contra un servidor HTTP local. Se probaron dos páginas de recursos compartidos, permisos, directorios existentes y la suite `TestAppender`. |
+| [Storj](services/storj/service_test.go) | 4 | 4 | Uplink v1.13.0 abrió y cerró un proyecto con un permiso sintético. Se comprobó el rechazo de entradas inválidas antes de abrir una carga. Se simularon los buckets, la denegación de acceso, el error al eliminar un bucket no vacío y un fallo después de la primera entrada del listado. |
+
+En Azure Files se comprobó que una lectura corta de la fuente no amplía el archivo, que un identificador de versión obsoleto impide escribir y que el desplazamiento se conserva tras un fallo de rango. La prueba de recuperación simula además la sustitución del archivo antes de intentar restaurarlo y comprueba que la versión nueva se conserva. [Azurite](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azurite) no cubre Azure Files.
+
+La regeneración de ambos módulos reprodujo los archivos sin diferencias. `go vet` pasó en ambos y en los paquetes de pruebas y auditoría de la raíz. La matriz se reprodujo sin diferencias. En la raíz pasaron 220 pruebas y subpruebas. Las únicas tres omisiones fueron las aperturas de almacenamiento de FTP, HDFS e IPFS.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+for servicio in azfile storj; do
+  (
+    cd "services/$servicio" || exit 1
+    go generate -mod=readonly ./... && gofmt -w generated.go &&
+      go vet -mod=readonly ./... &&
+      go test -mod=readonly -race -count=3 -v ./...
+  ) || exit 1
+done
+go vet -mod=readonly ./tests ./internal/cmd/audit
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+```
+
+**Integraciones voluntarias.** Ejecutar `go test -mod=readonly -race -count=1 -v ./tests` desde el módulo elegido con las variables correspondientes. Las pruebas administrativas requieren activación independiente y crean y eliminan recursos temporales. Usar una cuenta o un proyecto desechable. Revisar los costes y limpiar los recursos sobrantes. Los [casos específicos de cada proveedor](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) incluyen las diferencias que se quieren comprobar en el servicio alojado.
+
+| Módulo | Configuración | Activación |
+|---|---|---|
+| [Azure Files](services/azfile/tests/storage_test.go) | `STORAGE_AZFILE_ENDPOINT` y `STORAGE_AZFILE_CREDENTIAL` en formato `hmac:cuenta:clave`. Para archivos, indicar un recurso existente en `STORAGE_AZFILE_NAME`. | `STORAGE_AZFILE_SERVICE_TEST=on` para `TestServicer`. `STORAGE_AZFILE_INTEGRATION_TEST=on` para `TestStorage`, `TestDir` y `TestAppender`. |
+| [Storj](services/storj/tests/storage_test.go) | `STORAGE_STORJ_CREDENTIAL` en formato `apikey:<permiso serializado>`. Para objetos, indicar un bucket existente en `STORAGE_STORJ_NAME`. | `STORAGE_STORJ_SERVICE_TEST=on` para `TestServicer` y `TestNonEmptyBucket`. `STORAGE_STORJ_INTEGRATION_TEST=on` para `TestStorager` y `TestInterruptedWrite`. |
+
+**Red local de Storj.** El registro de imágenes de [Storj Up](#69-red-local-de-storj-con-docker-compose) seguía sin resolver. Se ejecutaron tres rondas con [TestPlanet y PostgreSQL 18](#alternativa-local-con-testplanet-y-postgresql) por TCP. En cada ronda pasaron 29 pruebas y subpruebas del adaptador, incluidas `TestServicer`, `TestNonEmptyBucket`, `TestStorager` y `TestInterruptedWrite`. Solo se omitió `TestListEmptyDir` porque el adaptador carece de `CreateDir`. Quedan pendientes QUIC y la validación en un satélite alojado.
+
+Al cerrar el proyecto con `-race`, Uplink detectó cargas abiertas cuando el lector era nulo con tamaño positivo o terminaba antes de lo declarado. Tras corregir [Write](services/storj/storage.go), la [prueba de interrupción](services/storj/tests/storage_test.go) entregó 64 KiB, declaró un byte más y comprobó que se devolvía `io.ErrUnexpectedEOF`, se conservaba el objeto anterior y el proyecto cerraba sin cargas pendientes. También se verificó que eliminar un bucket con contenido falla y deja el objeto intacto.

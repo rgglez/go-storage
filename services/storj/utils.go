@@ -15,8 +15,10 @@ package storj
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 
 	"storj.io/uplink"
 
@@ -26,10 +28,12 @@ import (
 	"github.com/rgglez/go-storage/v5/types"
 )
 
-// Service is the storj config.
-// It is not usable, only for generate code
+// Service owns the Uplink project shared by its bucket handles.
 type Service struct {
-	f Factory
+	project      *uplink.Project
+	buckets      bucketClient
+	closeProject func() error
+	f            Factory
 
 	defaultPairs types.DefaultServicePairs
 	features     types.ServiceFeatures
@@ -42,7 +46,7 @@ func (s *Service) String() string {
 	return fmt.Sprintf("Servicer storj")
 }
 
-// NewServicer is not usable, only for generate code
+// NewServicer creates a service client.
 func NewServicer(pairs ...types.Pair) (types.Servicer, error) {
 	f := Factory{}
 	err := f.WithPairs(pairs...)
@@ -52,21 +56,49 @@ func NewServicer(pairs ...types.Pair) (types.Servicer, error) {
 	return f.NewServicer()
 }
 
-// newService is not usable, only for generate code
-func (f *Factory) newService() (srv *Service, err error) {
-	srv = &Service{
+func (f *Factory) openProject(op string) (project *uplink.Project, err error) {
+	defer func() {
+		if err != nil {
+			err = services.InitError{Op: op, Type: Type, Err: err}
+		}
+	}()
+	cp, err := credential.Parse(f.Credential)
+	if err != nil {
+		return nil, err
+	}
+	if cp.Protocol() != credential.ProtocolAPIKey {
+		return nil, services.PairUnsupportedError{Pair: ps.WithCredential("")}
+	}
+	access, err := uplink.ParseAccess(cp.APIKey())
+	if err != nil {
+		return nil, err
+	}
+	return uplink.OpenProject(context.Background(), access)
+}
+
+func (f *Factory) newService() (types.Servicer, error) {
+	project, err := f.openProject("new_servicer")
+	if err != nil {
+		return nil, err
+	}
+	return &Service{
+		project:      project,
+		buckets:      projectBuckets{project},
+		closeProject: sync.OnceValue(project.Close),
 		defaultPairs: f.serviceDefaults(),
 		f:            *f,
 		features:     f.serviceFeatures(),
-	}
-	return
+	}, nil
 }
 
-// Storage is the example client.
+// Close releases the project after the last bucket operation.
+func (s *Service) Close() error { return s.closeProject() }
+
 type Storage struct {
 	f Factory
 
 	project      *uplink.Project
+	closeProject func() error
 	defaultPairs types.DefaultStoragePairs
 	features     types.StorageFeatures
 
@@ -95,37 +127,37 @@ func NewStorager(pairs ...types.Pair) (types.Storager, error) {
 
 // NewStorage will create Storager only.
 func (f *Factory) newStorage() (types.Storager, error) {
-	var accessGrant string
-
-	st := &Storage{
-		defaultPairs: f.storageDefaults(),
-		f:            *f,
-		features:     f.storageFeatures(),
-		name:         f.Name,
-		workDir:      "/",
-	}
-	if f.WorkDir != "" {
-		st.workDir = f.WorkDir
-	}
-	cp, err := credential.Parse(f.Credential)
+	project, err := f.openProject("new_storager")
 	if err != nil {
 		return nil, err
 	}
-	switch cp.Protocol() {
-	case credential.ProtocolAPIKey:
-		accessGrant = cp.APIKey()
-	default:
-		return nil, services.PairUnsupportedError{Pair: ps.WithCredential(f.Credential)}
-	}
-	access, err := uplink.ParseAccess(accessGrant)
-	if err != nil {
-		return nil, err
-	}
-	st.project, err = uplink.OpenProject(context.Background(), access)
-	if err != nil {
-		return nil, err
-	}
+	st := f.storageFor(project, f.Name)
+	st.closeProject = sync.OnceValue(project.Close)
 	return st, nil
+}
+
+func (f Factory) storageFor(project *uplink.Project, name string) *Storage {
+	f.Name = name
+	workDir := f.WorkDir
+	if workDir == "" {
+		workDir = "/"
+	}
+	return &Storage{project: project, defaultPairs: f.storageDefaults(), f: f, features: f.storageFeatures(), name: name, workDir: workDir}
+}
+
+// Close releases a standalone storage project. Service handles borrow theirs.
+func (s *Storage) Close() error {
+	if s.closeProject != nil {
+		return s.closeProject()
+	}
+	return nil
+}
+
+func (s *Service) formatError(op string, err error, name string) error {
+	if err == nil {
+		return nil
+	}
+	return services.ServiceError{Op: op, Servicer: s, Name: name, Err: formatError(err)}
 }
 
 func (s *Storage) formatError(op string, err error, path ...string) error {
@@ -142,8 +174,11 @@ func (s *Storage) formatError(op string, err error, path ...string) error {
 }
 
 func formatError(err error) error {
-	if _, ok := err.(services.InternalError); ok {
-		return err
+	switch {
+	case errors.Is(err, uplink.ErrBucketNotFound), errors.Is(err, uplink.ErrObjectNotFound):
+		return fmt.Errorf("%w: %w", services.ErrObjectNotExist, err)
+	case errors.Is(err, uplink.ErrPermissionDenied):
+		return fmt.Errorf("%w: %w", services.ErrPermissionDenied, err)
 	}
 
 	return err

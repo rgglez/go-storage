@@ -61,6 +61,7 @@ func main() {
 	if err != nil {
 		fatal("new", err)
 	}
+	defer store.(*storj.Storage).Close()
 	fmt.Printf("storager: %s\n\n", store)
 
 	const path = "go-storage-example/hello.txt"

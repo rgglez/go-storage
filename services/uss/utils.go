@@ -15,6 +15,7 @@ package uss
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -156,7 +157,8 @@ func (s *Storage) withContext(ctx context.Context) *upyun.UpYun {
 
 // ref: https://help.upyun.com/knowledge-base/errno/
 func formatError(err error) error {
-	if _, ok := err.(services.InternalError); ok {
+	var internal services.InternalError
+	if errors.As(err, &internal) {
 		return err
 	}
 
@@ -166,12 +168,12 @@ func formatError(err error) error {
 			// responseCodeFileOrDirectoryNotFound: 40400001, file or directory not found
 			// responseCodeNotFoundMarkAsDeleted:   40401004, not found, mark as deleted
 			// responseCodeNotFoundBlockDeleted:    40401005: not found, block deleted
-			return fmt.Errorf("%w: %v", services.ErrObjectNotExist, err)
+			return fmt.Errorf("%w: %w", services.ErrObjectNotExist, err)
 		case responseCodeUserNeedPermission, responseCodeAccountForbidden, responseCodeHasNoPermissionToDelete:
 			// responseCodeUserNeedPermission:      40100017, user need permission
 			// responseCodeAccountForbidden:        40100019, account forbidden
 			// responseCodeHasNoPermissionToDelete: 40300011, has no permission to delete
-			return fmt.Errorf("%w: %v", services.ErrPermissionDenied, err)
+			return fmt.Errorf("%w: %w", services.ErrPermissionDenied, err)
 		default:
 			return fmt.Errorf("%w, %w", services.ErrUnexpected, err)
 		}
@@ -182,14 +184,22 @@ func formatError(err error) error {
 
 // getAbsPath will calculate object storage's abs path
 func (s *Storage) getAbsPath(path string) string {
-	prefix := strings.TrimPrefix(s.workDir, "/")
-	return prefix + path
+	if strings.HasPrefix(path, "/") {
+		return strings.TrimPrefix(path, "/")
+	}
+	return s.prefix() + path
 }
 
-// getRelPath will get object storage's rel path.
+func (s *Storage) prefix() string {
+	dir := strings.Trim(s.workDir, "/")
+	if dir == "" {
+		return ""
+	}
+	return dir + "/"
+}
+
 func (s *Storage) getRelPath(path string) string {
-	prefix := strings.TrimPrefix(s.workDir, "/")
-	return strings.TrimPrefix(path, prefix)
+	return strings.TrimPrefix(path, s.prefix())
 }
 
 func (s *Storage) formatError(op string, err error, path ...string) error {

@@ -15,6 +15,7 @@ package azfile
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -29,9 +30,9 @@ import (
 )
 
 // Service is the azfile config.
-// It is not usable, only for generate code
 type Service struct {
-	f Factory
+	client azfile.ServiceURL
+	f      Factory
 
 	defaultPairs types.DefaultServicePairs
 	features     types.ServiceFeatures
@@ -48,6 +49,7 @@ func (s *Service) String() string {
 type Storage struct {
 	f      Factory
 	client azfile.DirectoryURL
+	root   azfile.DirectoryURL
 
 	workDir string
 
@@ -62,7 +64,7 @@ func (s *Storage) String() string {
 	return fmt.Sprintf("Storager azfile {WorkDir: %s}", s.workDir)
 }
 
-// NewServicer is not usable, only for generate code
+// NewServicer creates a service client.
 func NewServicer(pairs ...types.Pair) (types.Servicer, error) {
 	f := Factory{}
 	err := f.WithPairs(pairs...)
@@ -70,12 +72,6 @@ func NewServicer(pairs ...types.Pair) (types.Servicer, error) {
 		return nil, err
 	}
 	return f.NewServicer()
-}
-
-// newService is not usable, only for generate code
-func (f *Factory) newService() (srv *Service, err error) {
-	srv = &Service{defaultPairs: f.serviceDefaults()}
-	return
 }
 
 // NewStorager will create Storager only.
@@ -88,25 +84,15 @@ func NewStorager(pairs ...types.Pair) (types.Storager, error) {
 	return f.newStorage()
 }
 
-// newStorager will create a storage client.
-func (f *Factory) newStorage() (store *Storage, err error) {
-	defer func() {
-		if err != nil {
-			err = services.InitError{Op: "new_storager", Type: Type, Err: formatError(err)}
-		}
-	}()
-
-	store = &Storage{
-		defaultPairs: f.storageDefaults(),
-		f:            *f,
-		features:     f.storageFeatures(),
-		workDir:      "/",
+func (f *Factory) newService() (types.Servicer, error) {
+	srv, err := f.serviceClient()
+	if err != nil {
+		return nil, services.InitError{Op: "new_servicer", Type: Type, Err: formatError(err)}
 	}
+	return srv, nil
+}
 
-	if f.WorkDir != "" {
-		store.workDir = f.WorkDir
-	}
-
+func (f *Factory) serviceClient() (*Service, error) {
 	ep, err := endpoint.Parse(f.Endpoint)
 	if err != nil {
 		return nil, err
@@ -122,14 +108,17 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 		return nil, services.PairUnsupportedError{Pair: ps.WithEndpoint(f.Endpoint)}
 	}
 
-	primaryURL, _ := url.Parse(uri)
+	primaryURL, err := url.Parse(uri)
+	if err != nil {
+		return nil, err
+	}
 
 	cred, err := credential.Parse(f.Credential)
 	if err != nil {
 		return nil, err
 	}
 	if cred.Protocol() != credential.ProtocolHmac {
-		return nil, services.PairUnsupportedError{Pair: ps.WithCredential(f.Credential)}
+		return nil, services.PairUnsupportedError{Pair: ps.WithCredential("")}
 	}
 
 	credValue, err := azfile.NewSharedKeyCredential(cred.Hmac())
@@ -143,17 +132,40 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 
 	serviceURL := azfile.NewServiceURL(*primaryURL, p)
 
-	ctx := context.Background()
-	shareURL := serviceURL.NewShareURL(f.Name)
+	return &Service{f: *f, client: serviceURL, defaultPairs: f.serviceDefaults(), features: f.serviceFeatures()}, nil
+}
 
-	workDir := strings.TrimPrefix(store.workDir, "/")
-	store.client = shareURL.NewDirectoryURL(workDir)
-	_, err = store.client.Create(ctx, azfile.Metadata{}, azfile.SMBProperties{})
-	if err != nil {
-		return nil, err
+func (s *Service) storageFor(name string) *Storage {
+	f := s.f
+	f.Name = name
+	root := s.client.NewShareURL(name).NewRootDirectoryURL()
+	st := &Storage{f: f, defaultPairs: f.storageDefaults(), features: f.storageFeatures(), root: root, client: root, workDir: "/"}
+	if dir := strings.Trim(f.WorkDir, "/"); dir != "" {
+		st.workDir = "/" + dir + "/"
+		st.client = root.NewDirectoryURL(dir)
 	}
+	return st
+}
 
-	return store, nil
+func (f *Factory) newStorage() (types.Storager, error) {
+	srv, err := f.serviceClient()
+	if err == nil {
+		err = checkShare(context.Background(), f.Name)
+	}
+	if err == nil {
+		st := srv.storageFor(f.Name)
+		if err = st.mkDirs(context.Background(), "."); err == nil {
+			return st, nil
+		}
+	}
+	return nil, services.InitError{Op: "new_storager", Type: Type, Err: formatError(err)}
+}
+
+func (s *Service) formatError(op string, err error, name string) error {
+	if err == nil {
+		return nil
+	}
+	return services.ServiceError{Op: op, Servicer: s, Name: name, Err: formatError(err)}
 }
 
 func (s *Storage) formatError(op string, err error, path ...string) error {
@@ -170,33 +182,21 @@ func (s *Storage) formatError(op string, err error, path ...string) error {
 }
 
 // formatError converts errors returned by SDK into errors defined in go-storage and go-service-*.
-// The original error SHOULD NOT be wrapped.
 func formatError(err error) error {
-	if _, ok := err.(services.InternalError); ok {
+	var internal services.InternalError
+	if errors.As(err, &internal) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-
-	e, ok := err.(azfile.StorageError)
-
-	if ok {
-		switch azfile.StorageErrorCodeType(e.ServiceCode()) {
-		case "":
-			switch e.Response().StatusCode {
-			case fileNotFound:
-				return fmt.Errorf("%w: %v", services.ErrObjectNotExist, err)
-			default:
-				return fmt.Errorf("%w: %v", services.ErrUnexpected, err)
-			}
-		case azfile.StorageErrorCodeResourceNotFound:
-			return fmt.Errorf("%w: %v", services.ErrObjectNotExist, err)
-		case azfile.StorageErrorCodeInsufficientAccountPermissions:
-			return fmt.Errorf("%w: %v", services.ErrPermissionDenied, err)
-		default:
-			return fmt.Errorf("%w: %v", services.ErrUnexpected, err)
+	var e azfile.StorageError
+	if errors.As(err, &e) && e.Response() != nil {
+		switch e.Response().StatusCode {
+		case 404:
+			return fmt.Errorf("%w: %w", services.ErrObjectNotExist, err)
+		case 401, 403:
+			return fmt.Errorf("%w: %w", services.ErrPermissionDenied, err)
 		}
 	}
-
-	return fmt.Errorf("%w: %v", services.ErrUnexpected, err)
+	return fmt.Errorf("%w: %w", services.ErrUnexpected, err)
 }
 
 // getAbsPath will calculate object storage's abs path
@@ -227,8 +227,12 @@ func (s *Storage) getRelativePath(path string) string {
 }
 
 func (s *Storage) mkDirs(ctx context.Context, path string) (err error) {
-	if "." == path {
-		return
+	if path == "." {
+		path = ""
+	}
+	path = strings.Trim(s.workDir+path, "/")
+	if path == "" {
+		return nil
 	}
 
 	subDirs := strings.Split(path, "/")
@@ -236,7 +240,7 @@ func (s *Storage) mkDirs(ctx context.Context, path string) (err error) {
 	existedDir := ""
 	for i > 0 {
 		existedDir = strings.Join(subDirs[0:i], "/")
-		_, err = s.client.NewDirectoryURL(existedDir).GetProperties(ctx)
+		_, err = s.root.NewDirectoryURL(existedDir).GetProperties(ctx)
 		if err == nil {
 			// dir already exists
 			break
@@ -258,13 +262,18 @@ func (s *Storage) mkDirs(ctx context.Context, path string) (err error) {
 			currentDir += "/" + v
 		}
 
-		_, err = s.client.NewDirectoryURL(currentDir).Create(ctx, azfile.Metadata{}, azfile.SMBProperties{})
+		_, err = s.root.NewDirectoryURL(currentDir).Create(ctx, azfile.Metadata{}, azfile.SMBProperties{})
 		if err != nil {
-			return err
+			var e azfile.StorageError
+			if !errors.As(err, &e) || azfile.StorageErrorCodeType(e.ServiceCode()) != azfile.StorageErrorCodeResourceAlreadyExists {
+				return err
+			}
+			if _, err = s.root.NewDirectoryURL(currentDir).GetProperties(ctx); err != nil {
+				return err
+			}
 		}
 	}
-
-	return
+	return nil
 }
 
 func (s *Storage) newObject(done bool) *types.Object {

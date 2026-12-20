@@ -14,15 +14,18 @@
 package kodo
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
-
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/qiniu/go-sdk/v7/auth/qbox"
 	qc "github.com/qiniu/go-sdk/v7/client"
 	qs "github.com/qiniu/go-sdk/v7/storage"
+	"github.com/qiniu/go-sdk/v7/storagev2/apis"
+	qhttp "github.com/qiniu/go-sdk/v7/storagev2/http_client"
 
 	"github.com/rgglez/go-storage/credential"
 	"github.com/rgglez/go-storage/endpoint"
@@ -48,13 +51,15 @@ func (s *Service) String() string {
 	return fmt.Sprintf("Servicer kodo")
 }
 
-// Storage is the gcs service client.
+// Storage is the Kodo service client.
 type Storage struct {
 	f Factory
 
-	bucket    *qs.BucketManager
-	domain    string
-	putPolicy qs.PutPolicy // kodo need PutPolicy to generate upload token.
+	multipartAPI *apis.Storage
+	pending      sync.Map // uploadKey -> expiration time in Unix seconds
+	bucket       *qs.BucketManager
+	domain       string
+	putPolicy    qs.PutPolicy // kodo need PutPolicy to generate upload token.
 
 	name    string
 	workDir string
@@ -135,8 +140,7 @@ func (f *Factory) newService() (srv *Service, err error) {
 
 	mac := qbox.NewMac(ak, sk)
 	cfg := &qs.Config{}
-	srv.service = qs.NewBucketManager(mac, cfg)
-	srv.service.Client.Client = &http.Client{}
+	srv.service = qs.NewBucketManagerEx(mac, cfg, &qc.Client{Client: &http.Client{}})
 
 	return
 }
@@ -158,24 +162,25 @@ const (
 
 // ref: https://developer.qiniu.com/kodo/api/3928/error-responses
 func formatError(err error) error {
-	if _, ok := err.(services.InternalError); ok {
+	var internal services.InternalError
+	if errors.As(err, &internal) {
 		return err
 	}
 
-	e, ok := err.(*qc.ErrorInfo)
-	if !ok {
-		return fmt.Errorf("%w, %v", services.ErrUnexpected, err)
+	var e *qc.ErrorInfo
+	if !errors.As(err, &e) {
+		return fmt.Errorf("%w, %w", services.ErrUnexpected, err)
 	}
 
 	// error code returned by kodo looks like http status code, but it's not.
 	// kodo could return 6xx or 7xx for their costumed errors.
 	switch e.Code {
 	case responseCodeResourceNotExist:
-		return fmt.Errorf("%w: %v", services.ErrObjectNotExist, err)
+		return fmt.Errorf("%w: %w", services.ErrObjectNotExist, err)
 	case responseCodePermissionDenied:
-		return fmt.Errorf("%w: %v", services.ErrPermissionDenied, err)
+		return fmt.Errorf("%w: %w", services.ErrPermissionDenied, err)
 	default:
-		return fmt.Errorf("%w, %v", services.ErrUnexpected, err)
+		return fmt.Errorf("%w, %w", services.ErrUnexpected, err)
 	}
 }
 
@@ -190,8 +195,8 @@ const (
 )
 
 func checkError(err error, code int) bool {
-	e, ok := err.(*qc.ErrorInfo)
-	if !ok {
+	var e *qc.ErrorInfo
+	if !errors.As(err, &e) {
 		return false
 	}
 
@@ -225,6 +230,7 @@ func (f *Factory) newStorage() (store *Storage, err error) {
 		f:            *f,
 		features:     f.storageFeatures(),
 		bucket:       s.service,
+		multipartAPI: apis.NewStorage(&qhttp.Options{BasicHTTPClient: uploadClient{s.service.Client.Client}, Credentials: s.service.Mac}),
 		domain:       url,
 		putPolicy: qs.PutPolicy{
 			Scope: f.Name,
@@ -255,14 +261,22 @@ func (s *Service) formatError(op string, err error, name string) error {
 
 // getAbsPath will calculate object storage's abs path
 func (s *Storage) getAbsPath(path string) string {
-	prefix := strings.TrimPrefix(s.workDir, "/")
-	return prefix + path
+	if strings.HasPrefix(path, "/") {
+		return strings.TrimPrefix(path, "/")
+	}
+	return s.prefix() + path
 }
 
-// getRelPath will get object storage's rel path.
+func (s *Storage) prefix() string {
+	dir := strings.Trim(s.workDir, "/")
+	if dir == "" {
+		return ""
+	}
+	return dir + "/"
+}
+
 func (s *Storage) getRelPath(path string) string {
-	prefix := strings.TrimPrefix(s.workDir, "/")
-	return strings.TrimPrefix(path, prefix)
+	return strings.TrimPrefix(path, s.prefix())
 }
 
 func (s *Storage) formatError(op string, err error, path ...string) error {

@@ -16,21 +16,32 @@ package kodo
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
 	qs "github.com/qiniu/go-sdk/v7/storage"
+	"github.com/qiniu/go-sdk/v7/storagev2/apis"
+	complete "github.com/qiniu/go-sdk/v7/storagev2/apis/resumable_upload_v2_complete_multipart_upload"
+	"github.com/qiniu/go-sdk/v7/storagev2/uptoken"
 
 	ps "github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
+	"github.com/rgglez/go-storage/v5/pkg/multipart"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
 
 func (s *Storage) create(path string, opt pairStorageCreate) (o *types.Object) {
+	if opt.HasMultipartID {
+		return multipart.Object(s, path, s.getAbsPath(path), opt.MultipartID)
+	}
+
 	rp := s.getAbsPath(path)
 
 	if opt.HasObjectMode && opt.ObjectMode.IsDir() {
@@ -97,6 +108,10 @@ func (s *Storage) createDir(ctx context.Context, path string, opt pairStorageCre
 }
 
 func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete) (err error) {
+	if opt.HasMultipartID {
+		return s.abort(ctx, s.getAbsPath(path), opt.MultipartID)
+	}
+
 	rp := s.getAbsPath(path)
 
 	if opt.HasObjectMode && opt.ObjectMode.IsDir() {
@@ -124,6 +139,10 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 }
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
+	if opt.ListMode.IsPart() {
+		return s.uploads(ctx, s.getAbsPath(path))
+	}
+
 	if !opt.HasListMode {
 		// Support `ListModePrefix` as the default `ListMode`.
 		// ref: [GSP-654](https://github.com/rgglez/go-storage/blob/master/docs/rfcs/654-unify-list-behavior.md)
@@ -132,7 +151,7 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 
 	if opt.ListMode.IsDir() {
 		// If ListMode is dir, we need to add suffix for it.
-		if !strings.HasSuffix(path, "/") {
+		if path != "" && !strings.HasSuffix(path, "/") {
 			path += "/"
 		}
 	}
@@ -161,6 +180,9 @@ func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 	meta = types.NewStorageMeta()
 	meta.Name = s.name
 	meta.WorkDir = s.workDir
+	meta.SetMultipartNumberMaximum(maxParts)
+	meta.SetMultipartSizeMaximum(maxPartSize)
+	meta.SetMultipartSizeMinimum(minPartSize)
 	return meta
 }
 
@@ -264,7 +286,7 @@ func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairSt
 
 	defer func() {
 		cerr := resp.Body.Close()
-		if cerr != nil {
+		if cerr != nil && err == nil {
 			err = cerr
 		}
 	}()
@@ -284,6 +306,10 @@ func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairSt
 }
 
 func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o *types.Object, err error) {
+	if opt.HasMultipartID {
+		return s.statUpload(ctx, path, opt.MultipartID)
+	}
+
 	rp := s.getAbsPath(path)
 
 	if opt.HasObjectMode && opt.ObjectMode.IsDir() {
@@ -377,4 +403,240 @@ func (s *Storage) uploadOptions(opt pairStorageWrite) (qs.PutPolicy, *qs.PutExtr
 		extra = &qs.PutExtra{MimeType: opt.ContentType}
 	}
 	return policy, extra
+}
+
+const (
+	minPartSize = 1 << 20
+	maxPartSize = 1 << 30
+	maxParts    = 10000
+)
+
+type partSizeKey struct{}
+
+// v7.21.1 builds part-number_marker, but ListParts expects part-number-marker.
+type uploadClient struct{ *http.Client }
+
+func (c uploadClient) Do(r *http.Request) (*http.Response, error) {
+	if q := r.URL.Query(); q.Has("part-number_marker") {
+		q.Set("part-number-marker", q.Get("part-number_marker"))
+		q.Del("part-number_marker")
+		r = r.Clone(r.Context())
+		r.URL.RawQuery = q.Encode()
+	}
+	// The SDK wraps seekable readers so net/http cannot infer their size.
+	if n, ok := r.Context().Value(partSizeKey{}).(int64); ok && r.Method == http.MethodPut {
+		r = r.Clone(r.Context())
+		r.ContentLength = n
+		if n == 0 {
+			r.Body = http.NoBody
+		}
+		r.Header.Set("Content-Type", "application/octet-stream")
+	}
+	return c.Client.Do(r)
+}
+
+type uploadKey struct{ key, id string }
+
+func validUpload(key, id string) bool {
+	// The SDK interpolates the ID directly into a URL path segment.
+	return key != "" && id != "" && id != "." && id != ".." && !strings.ContainsAny(id, "/?#%\\")
+}
+
+func (s *Storage) token(key string) uptoken.Provider {
+	policy := s.putPolicy
+	policy.Scope = s.name + ":" + key
+	return uptoken.NewParser(policy.UploadToken(s.bucket.Mac))
+}
+
+func (s *Storage) createMultipart(ctx context.Context, path string, opt pairStorageCreateMultipart) (*types.Object, error) {
+	key := s.getAbsPath(path)
+	if key == "" {
+		return nil, services.ErrRestrictionDissatisfied
+	}
+	res, err := s.multipartAPI.ResumableUploadV2InitiateMultipartUpload(ctx, &apis.ResumableUploadV2InitiateMultipartUploadRequest{
+		BucketName: s.name, ObjectName: &key, UpToken: s.token(key),
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !validUpload(key, res.UploadId) {
+		return nil, fmt.Errorf("invalid Kodo upload ID")
+	}
+	s.pending.Store(uploadKey{key, res.UploadId}, res.ExpiredAt)
+	return multipart.Object(s, path, key, res.UploadId), nil
+}
+
+func (s *Storage) abort(ctx context.Context, key, id string) error {
+	if !validUpload(key, id) {
+		return services.ErrRestrictionDissatisfied
+	}
+	_, err := s.multipartAPI.ResumableUploadV2AbortMultipartUpload(ctx, &apis.ResumableUploadV2AbortMultipartUploadRequest{
+		BucketName: s.name, ObjectName: &key, UploadId: id, UpToken: s.token(key),
+	}, nil)
+	if err != nil && !checkError(err, responseCodeResourceNotExist) {
+		return err
+	}
+	s.pending.Delete(uploadKey{key, id})
+	return nil
+}
+
+func (s *Storage) partPage(ctx context.Context, key, id string, marker, limit int64) (*apis.ResumableUploadV2ListPartsResponse, error) {
+	if !validUpload(key, id) {
+		return nil, services.ErrRestrictionDissatisfied
+	}
+	res, err := s.multipartAPI.ResumableUploadV2ListParts(ctx, &apis.ResumableUploadV2ListPartsRequest{
+		BucketName: s.name, ObjectName: &key, UploadId: id, UpToken: s.token(key), MaxParts: limit, PartNumberMarker: marker,
+	}, nil)
+	if err != nil {
+		if checkError(err, responseCodeResourceNotExist) {
+			s.pending.Delete(uploadKey{key, id})
+		}
+		return nil, formatError(err)
+	}
+	if res.UploadId != "" && res.UploadId != id {
+		return nil, fmt.Errorf("unexpected Kodo upload ID")
+	}
+	s.pending.Store(uploadKey{key, id}, res.ExpiredAt)
+	return res, nil
+}
+
+func (s *Storage) statUpload(ctx context.Context, path, id string) (*types.Object, error) {
+	key := s.getAbsPath(path)
+	if _, err := s.partPage(ctx, key, id, 0, 1); err != nil {
+		return nil, err
+	}
+	return multipart.Object(s, path, key, id), nil
+}
+
+// Kodo v2 lists parts by upload ID only. Discover uploads created or
+// resumed on this client and check each ID with Kodo before returning it.
+func (s *Storage) uploads(ctx context.Context, prefix string) (*types.ObjectIterator, error) {
+	var candidates []uploadKey
+	now := time.Now().Unix()
+	s.pending.Range(func(k, v any) bool {
+		u := k.(uploadKey)
+		if expiry := v.(int64); expiry > 0 && expiry <= now {
+			s.pending.Delete(u)
+		} else if strings.HasPrefix(u.key, prefix) {
+			candidates = append(candidates, u)
+		}
+		return true
+	})
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].key == candidates[j].key {
+			return candidates[i].id < candidates[j].id
+		}
+		return candidates[i].key < candidates[j].key
+	})
+	return types.NewObjectIterator(ctx, func(ctx context.Context, page *types.ObjectPage) error {
+		for len(candidates) > 0 {
+			u := candidates[0]
+			candidates = candidates[1:]
+			_, err := s.partPage(ctx, u.key, u.id, 0, 1)
+			if errors.Is(err, services.ErrObjectNotExist) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			page.Data = append(page.Data, multipart.Object(s, s.getRelPath(u.key), u.key, u.id))
+			return nil
+		}
+		return types.IterateDone
+	}, nil), nil
+}
+
+type partBody struct{ io.ReadSeeker }
+
+func (b partBody) Close() error { return nil } // SDK retries reuse the body.
+
+func (s *Storage) writeMultipart(ctx context.Context, o *types.Object, r io.Reader, size int64, index int, opt pairStorageWriteMultipart) (int64, *types.Part, error) {
+	id, err := multipart.ID(o)
+	if err != nil {
+		return 0, nil, err
+	}
+	key := o.ID
+	if !validUpload(key, id) || index < 0 || index >= maxParts {
+		return 0, nil, services.ErrRestrictionDissatisfied
+	}
+	var md5 string
+	if opt.HasContentMd5 {
+		digest, err := multipart.MD5(opt.ContentMd5)
+		if err != nil {
+			return 0, nil, err
+		}
+		md5 = hex.EncodeToString(digest)
+	}
+	body, err := multipart.Prepare(ctx, r, size, maxPartSize, opt.IoCallback)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer body.Close()
+	ctx = context.WithValue(ctx, partSizeKey{}, size)
+	res, err := s.multipartAPI.ResumableUploadV2UploadPart(ctx, &apis.ResumableUploadV2UploadPartRequest{
+		BucketName: s.name, ObjectName: &key, UploadId: id, UpToken: s.token(key), PartNumber: int64(index + 1), Body: partBody{body}, Md5: md5,
+	}, nil)
+	if err != nil {
+		return 0, nil, err
+	}
+	if res.Etag == "" {
+		return size, nil, fmt.Errorf("Kodo returned an empty ETag")
+	}
+	return size, &types.Part{Index: index, Size: size, ETag: res.Etag}, nil
+}
+
+func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairStorageListMultipart) (*types.PartIterator, error) {
+	id, err := multipart.ID(o)
+	if err != nil {
+		return nil, err
+	}
+	key := o.ID
+	var marker int64
+	return types.NewPartIterator(ctx, func(ctx context.Context, page *types.PartPage) error {
+		result, err := s.partPage(ctx, key, id, marker, 1000)
+		if err != nil {
+			return err
+		}
+		for _, p := range result.Parts {
+			if p.PartNumber <= marker || p.PartNumber > maxParts || p.Etag == "" {
+				return fmt.Errorf("invalid Kodo part %d", p.PartNumber)
+			}
+			page.Data = append(page.Data, &types.Part{Index: int(p.PartNumber) - 1, ETag: p.Etag, Size: p.Size})
+		}
+		if result.PartNumberMarker == 0 {
+			return types.IterateDone
+		}
+		if result.PartNumberMarker <= marker {
+			return io.ErrNoProgress
+		}
+		marker = result.PartNumberMarker
+		return nil
+	}, nil), nil
+}
+
+func (s *Storage) completeMultipart(ctx context.Context, o *types.Object, parts []*types.Part, opt pairStorageCompleteMultipart) error {
+	id, err := multipart.ID(o)
+	if err != nil {
+		return err
+	}
+	key := o.ID
+	if !validUpload(key, id) {
+		return services.ErrRestrictionDissatisfied
+	}
+	ordered, err := multipart.Sorted(parts, maxParts, minPartSize, maxPartSize)
+	if err != nil {
+		return err
+	}
+	args := &apis.ResumableUploadV2CompleteMultipartUploadRequest{
+		BucketName: s.name, ObjectName: &key, UploadId: id, UpToken: s.token(key), MimeType: opt.ContentType,
+	}
+	for _, p := range ordered {
+		args.Parts = append(args.Parts, complete.PartInfo{PartNumber: int64(p.Index + 1), Etag: p.ETag})
+	}
+	if _, err = s.multipartAPI.ResumableUploadV2CompleteMultipartUpload(ctx, args, nil); err != nil {
+		return err
+	}
+	s.pending.Delete(uploadKey{key, id})
+	o.Mode = types.ModeRead
+	return nil
 }

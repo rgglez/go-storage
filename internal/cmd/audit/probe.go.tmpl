@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"strings"
 
 	backend "PROVIDER"
 	"github.com/rgglez/go-storage/v5/pairs"
@@ -40,13 +41,16 @@ func inspect(kind string, opts []types.Pair) (result interface{}) {
 		if err != nil {
 			return "error"
 		}
+		if closer, ok := s.(interface{ Close() error }); ok {
+			defer closer.Close()
+		}
 		if reflect.ValueOf(s).Elem().FieldByName("defaultPairs").FieldByName("Get").Len() != 1 {
 			return "missing service defaults"
 		}
 		return s.Features()
 	}
 	switch backend.Type {
-	case "azfile", "ftp", "hdfs", "ipfs", "storj":
+	case "ftp", "hdfs", "ipfs":
 		return "pending"
 	}
 	s, err := services.NewStorager(backend.Type, opts...)
@@ -148,6 +152,13 @@ func main() {
 	switch backend.Type {
 	case "tar":
 		endpoint = "file:" + os.Args[1] + "/empty.tar"
+	case "storj":
+		// Synthetic grant for a nonexistent satellite at 127.0.0.1:1.
+		grant, err := os.ReadFile("testdata/offline-grant.txt")
+		if err != nil {
+			panic(err)
+		}
+		credential = "apikey:" + strings.TrimSpace(string(grant))
 	case "dropbox":
 		credential = "apikey:audit"
 	case "onedrive":

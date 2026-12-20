@@ -28,7 +28,12 @@ var Metadata = def.Metadata{
 		def.PairName,
 	},
 	Service: def.Service{
-		Features: types.ServiceFeatures{},
+		Features: types.ServiceFeatures{
+			Create: true,
+			Delete: true,
+			Get:    true,
+			List:   true,
+		},
 	},
 	Storage: def.Storage{
 		Features: types.StorageFeatures{
