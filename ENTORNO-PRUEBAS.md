@@ -626,7 +626,7 @@ Los 27 servicios quedan repartidos en los siguientes grupos. La disponibilidad d
 | Local probada con contenedores       | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs`                                                      | Véanse las ejecuciones por módulo y los ajustes necesarios de GCS en la bitácora.                                                                    |
 | Local con red de desarrollo          | `storj`                                                                                                                | TestPlanet por TCP con PostgreSQL temporal, un satélite y cuatro nodos. Verificado en F4.10. |
 | Pendiente de implementación         | `zip`, `webdav`, `cephfs`                                                                                          | ZIP puede probarse con archivos de prueba creados mediante `archive/zip` de Go. WebDAV y CephFS tienen instrucciones de preparación en este informe. |
-| Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI y US3 tienen además constructores sin implementar.       |
+| Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI tiene una [simulación HTTPS](#2026-12-19--f51--oci-object-storage). US3 sigue pendiente.       |
 
 Para el último grupo, empezar con servidores de prueba de [net/http/httptest](https://pkg.go.dev/net/http/httptest), incluido en Go. Cuando el SDK lo permita, inyectar el endpoint o el transporte HTTP y reproducir respuestas válidas, errores y paginación. Una cuenta específica de pruebas sigue siendo importante para comprobar autenticación, permisos, firmas, límites y particularidades de cada proveedor. Un endpoint compatible con S3 solo ejercita el adaptador nativo del proveedor si ese adaptador utiliza realmente dicho protocolo.
 
@@ -1179,3 +1179,28 @@ STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
 **Red local de Storj.** El registro de imágenes de [Storj Up](#69-red-local-de-storj-con-docker-compose) seguía sin resolver. Se ejecutaron tres rondas con [TestPlanet y PostgreSQL 18](#alternativa-local-con-testplanet-y-postgresql) por TCP. En cada ronda pasaron 29 pruebas y subpruebas del adaptador, incluidas `TestServicer`, `TestNonEmptyBucket`, `TestStorager` y `TestInterruptedWrite`. Solo se omitió `TestListEmptyDir` porque el adaptador carece de `CreateDir`. Quedan pendientes QUIC y la validación en un satélite alojado.
 
 Al cerrar el proyecto con `-race`, Uplink detectó cargas abiertas cuando el lector era nulo con tamaño positivo o terminaba antes de lo declarado. Tras corregir [Write](services/storj/storage.go), la [prueba de interrupción](services/storj/tests/storage_test.go) entregó 64 KiB, declaró un byte más y comprobó que se devolvía `io.ErrUnexpectedEOF`, se conservaba el objeto anterior y el proyecto cerraba sin cargas pendientes. También se verificó que eliminar un bucket con contenido falla y deja el objeto intacto.
+
+### 2026-12-19 · F5.1 · OCI Object Storage
+
+La [prueba de configuración](services/ocios/config_test.go) reprodujo el rechazo de la cadena documentada y el error `not implemented` del constructor. El módulo ahora construye el cliente sin contactar con Oracle. No requiere la CLI, el SDK de OCI ni un contenedor. Las dependencias de las pruebas compartidas ya estaban en caché.
+
+El [servidor HTTPS de prueba](services/ocios/api_test.go) abre un puerto local efímero. Cada prueba genera una clave RSA y un perfil en un directorio temporal. El servidor verifica la firma sobre el método, la ruta y la consulta recibidos, las cabeceras firmadas y el resumen SHA-256 del cuerpo JSON. Simula la consulta del espacio de nombres, los buckets, los objetos y las cargas multipart.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+(
+  cd services/ocios || exit 1
+  export STORAGE_OCIOS_INTEGRATION_TEST=off STORAGE_OCIOS_SERVICE_TEST=off
+  go generate -mod=readonly ./... && gofmt -w generated.go &&
+    go vet -mod=readonly ./... && go build -mod=readonly ./... &&
+    go test -mod=readonly -race -count=3 -json ./...
+)
+go vet -mod=readonly ./internal/cmd/audit
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+```
+
+En cada una de las tres rondas pasaron 36 pruebas y subpruebas locales. Se omitieron `TestListEmptyDir` porque el adaptador no implementa `CreateDir` y las cuatro integraciones alojadas porque estaban desactivadas. Se verificó la paginación de buckets, objetos y partes, la lectura por rangos con caracteres especiales, la eliminación del marcador de un directorio sin borrar sus hijos y la recuperación de una carga tras rechazar un ETag incorrecto. Una prueba detectó que la primera implementación ocultaba un error de autorización ambiguo al eliminar. Tras la corrección devuelve `ErrPermissionDenied`.
+
+La regeneración del adaptador reprodujo `generated.go`. La matriz se regeneró dos veces con idéntico resultado. En la raíz pasaron 220 pruebas y subpruebas. Se omitieron las sondas de apertura de FTP, HDFS e IPFS.
+
+**Integración voluntaria.** Las [pruebas alojadas](services/ocios/tests/storage_test.go) requieren acceso autorizado y recursos desechables. La [ficha de OCI](docs/README/services/ocios.md#integration-tests) describe la configuración. `STORAGE_OCIOS_INTEGRATION_TEST=on` activa las tres pruebas de objetos en un bucket existente. `STORAGE_OCIOS_SERVICE_TEST=on` activa por separado la creación y eliminación de un bucket en el compartimento elegido. Comprobar costes, versiones y cargas pendientes. Quedan por validar la aceptación de las firmas, las políticas IAM y el comportamiento del servicio real.

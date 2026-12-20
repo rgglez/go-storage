@@ -1,9 +1,11 @@
-## How to create service that supports go-storage?
+# Oracle Cloud Infrastructure Object Storage
 
-- Click [Use this template](https://github.com/rgglez/go-service-example/generate) to generate a new project.
-- Update `service.toml` to match service ability.
-- Execute `make build` to generate and build project.
+The `ocios` adapter supports buckets, object operations and multipart uploads
+in commercial OCI regions. It is in beta. See the [configuration and integration
+guide](../../docs/README/services/ocios.md) and the [read-only example](examples/basic/main.go).
 
+Run `go test -race ./...` for the local HTTPS simulation. Hosted tests require
+explicit opt-in and disposable resources.
 
 ## License
 

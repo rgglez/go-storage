@@ -149,7 +149,11 @@ func checkDefaults() string {
 func main() {
 	credential := "hmac:audit:dGVzdA=="
 	endpoint := "http:127.0.0.1:1"
+	location := "us-east-1"
 	switch backend.Type {
+	case "ocios":
+		credential = "file:" + os.Args[1] + "/oci"
+		location = "us-ashburn-1"
 	case "tar":
 		endpoint = "file:" + os.Args[1] + "/empty.tar"
 	case "storj":
@@ -169,7 +173,7 @@ func main() {
 	opts := []types.Pair{pairs.WithName("audit-test"), pairs.WithCredential(credential),
 		pairs.WithDefaultServicePairs(types.DefaultServicePairs{Get: []types.Pair{pairs.WithLocation("audit")}}),
 		pairs.WithDefaultStoragePairs(types.DefaultStoragePairs{Read: []types.Pair{pairs.WithSize(2)}}),
-		pairs.WithEndpoint(endpoint), pairs.WithLocation("us-east-1")}
+		pairs.WithEndpoint(endpoint), pairs.WithLocation(location)}
 	if backend.Type == "fs" {
 		opts = append(opts, pairs.WithWorkDir(os.Args[1]))
 	}

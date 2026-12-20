@@ -74,9 +74,9 @@ type source struct {
 
 func readSource(dir string) (source, error) {
 	s := source{map[operation]bool{}, map[operation]*ast.BlockStmt{}, map[operation]*ast.BlockStmt{}}
-	for _, name := range []string{"internal/cmd/meta.go", "generated.go", "service.go", "storage.go"} {
+	for _, name := range []string{"internal/cmd/meta.go", "generated.go", "service.go", "storage.go", "multipart.go"} {
 		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, name), nil, parser.SkipObjectResolution)
-		if os.IsNotExist(err) && name == "service.go" {
+		if os.IsNotExist(err) && (name == "service.go" || name == "multipart.go") {
 			continue
 		}
 		if err != nil {

@@ -113,7 +113,7 @@ Each storage backend has its own reference page covering installation, configura
 | [memory](services/memory/) | In-memory storage (testing / ephemeral data) | [docs](docs/README/services/memory.md) | Stable |
 | [minio](services/minio/) | [MinIO](https://min.io) | [docs](docs/README/services/minio.md) | Stable |
 | [obs](services/obs/) | [Huawei Object Storage Service](https://www.huaweicloud.com/product/obs.html) | [docs](docs/README/services/obs.md) | Stable |
-| [ocios](services/ocios/) | [Oracle Cloud Infrastructure Object Storage](https://www.oracle.com/cloud/storage/object-storage/) | [docs](docs/README/services/ocios.md) | Stub |
+| [ocios](services/ocios/) | [Oracle Cloud Infrastructure Object Storage](https://www.oracle.com/cloud/storage/object-storage/) | [docs](docs/README/services/ocios.md) | Beta |
 | [oss](services/oss/) | [Aliyun Object Storage Service](https://www.aliyun.com/product/oss) | [docs](docs/README/services/oss.md) | Stable |
 | [qingstor](services/qingstor/) | [QingStor Object Storage](https://www.qingcloud.com/products/qingstor/) | [docs](docs/README/services/qingstor.md) | Stable |
 | [s3](services/s3/) | [Amazon S3](https://aws.amazon.com/s3/) (and S3-compatible services) | [docs](docs/README/services/s3.md) | Stable |

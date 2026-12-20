@@ -1,8 +1,12 @@
 package main
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	_ "embed"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"os/exec"
@@ -25,6 +29,22 @@ func probe(dir string) (map[string]observation, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(tmp)
+	if filepath.Base(dir) == "ocios" {
+		// Only the constructor is exercised. Never read the user's OCI profile.
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			return nil, err
+		}
+		name := filepath.Join(tmp, "test.pem")
+		block := pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}
+		if err := os.WriteFile(name, pem.EncodeToMemory(&block), 0600); err != nil {
+			return nil, err
+		}
+		cfg := "[DEFAULT]\nuser=ocid1.user.oc1..audit\ntenancy=ocid1.tenancy.oc1..audit\nfingerprint=aa:bb:cc\nregion=us-ashburn-1\nkey_file=" + name + "\n"
+		if err := os.WriteFile(filepath.Join(tmp, "oci"), []byte(cfg), 0600); err != nil {
+			return nil, err
+		}
+	}
 	if err := os.WriteFile(filepath.Join(tmp, "empty.tar"), make([]byte, 1024), 0600); err != nil {
 		return nil, err
 	}

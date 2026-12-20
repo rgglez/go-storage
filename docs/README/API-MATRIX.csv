@@ -575,42 +575,42 @@ obs,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 obs,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 obs,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-ocios,Service,Create,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Service,Delete,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Service,Get,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Service,List,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,CompleteMultipart,Multiparter No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,Copy,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,Create,Storager No,true,delegate,panic,,ErrNotImplemented,
-ocios,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,CreateDir,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,CreateLink,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,CreateMultipart,Multiparter No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,CreatePage,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,Delete,Storager No,true,delegate,panic,,ErrNotImplemented,
-ocios,Storage,Fetch,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,List,Storager No,true,delegate,panic,,ErrNotImplemented,
-ocios,Storage,ListBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,ListMultipart,Multiparter No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,Metadata,Storager No,true,delegate,panic,,ErrNotImplemented,
-ocios,Storage,Move,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,Read,Storager No,true,delegate,panic,,ErrNotImplemented,
-ocios,Storage,Stat,Storager No,true,delegate,panic,,ErrNotImplemented,
-ocios,Storage,Write,Storager No,true,delegate,panic,,ErrNotImplemented,
-ocios,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,WriteMultipart,Multiparter No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-ocios,Storage,WritePage,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+ocios,Service,Create,Servicer Yes,true,delegate,body,,ok,true
+ocios,Service,Delete,Servicer Yes,true,delegate,body,,ok,true
+ocios,Service,Get,Servicer Yes,true,delegate,body,,ok,true
+ocios,Service,List,Servicer Yes,true,delegate,body,,ok,true
+ocios,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,CompleteMultipart,Multiparter Yes,true,delegate,body,,ok,true
+ocios,Storage,Copy,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,Create,Storager Yes,true,delegate,body,VirtualDir,ok,true
+ocios,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,CreateDir,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,CreateMultipart,Multiparter Yes,true,delegate,body,,ok,true
+ocios,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,Delete,Storager Yes,true,delegate,body,VirtualDir,ok,true
+ocios,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,List,Storager Yes,true,delegate,body,,ok,true
+ocios,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,ListMultipart,Multiparter Yes,true,delegate,body,,ok,true
+ocios,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
+ocios,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,Read,Storager Yes,true,delegate,body,,ok,true
+ocios,Storage,Stat,Storager Yes,true,delegate,body,VirtualDir,ok,true
+ocios,Storage,Write,Storager Yes,true,delegate,body,,ok,true
+ocios,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
+ocios,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
+ocios,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 onedrive,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 onedrive,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 onedrive,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,

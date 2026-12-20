@@ -13,7 +13,7 @@
 // limitations under the License.
 //
 /*
-Package ocios provided support for Oracle Object Storage(https://www.oracle.com/cloud/storage/object-storage/).
+Package ocios implements Oracle Cloud Infrastructure Object Storage over HTTPS.
 */
 package ocios
 

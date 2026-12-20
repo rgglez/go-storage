@@ -11,29 +11,38 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-//
-// Basic example for the ocios (Oracle Cloud Infrastructure Object Storage) service.
-//
-// WARNING: This service is NOT YET IMPLEMENTED.
-// This program exits immediately with an error message.
-// See https://github.com/rgglez/go-storage/issues for implementation status.
-//
-// Intended usage (once implemented):
-//
-//	OCIOS_CREDENTIAL=hmac:ACCESS_KEY:SECRET_KEY \
-//	OCIOS_ENDPOINT=https://objectstorage.us-phoenix-1.oraclecloud.com \
-//	go run main.go
 package main
 
 import (
 	"fmt"
+	"log"
 	"os"
+
+	"github.com/rgglez/go-storage/services/ocios"
+	"github.com/rgglez/go-storage/v5/pairs"
 )
 
+// Inspect an existing object without creating or deleting anything.
 func main() {
-	fmt.Fprintln(os.Stderr, "ERROR: ocios service is not yet implemented.")
-	fmt.Fprintln(os.Stderr, "The Oracle Cloud Infrastructure Object Storage backend has been defined")
-	fmt.Fprintln(os.Stderr, "but the implementation is pending.")
-	fmt.Fprintln(os.Stderr, "See https://github.com/rgglez/go-storage for updates.")
-	os.Exit(1)
+	if len(os.Args) != 2 {
+		log.Fatal("usage: go run ./examples/basic <object-key>")
+	}
+	st, err := ocios.NewStorager(
+		pairs.WithCredential(os.Getenv("STORAGE_OCIOS_CREDENTIAL")),
+		pairs.WithLocation(os.Getenv("STORAGE_OCIOS_LOCATION")),
+		pairs.WithName(os.Getenv("STORAGE_OCIOS_NAME")),
+		ocios.WithNamespace(os.Getenv("STORAGE_OCIOS_NAMESPACE")),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	obj, err := st.Stat(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	size, ok := obj.GetContentLength()
+	if !ok {
+		log.Fatal("missing Content-Length")
+	}
+	fmt.Println(obj.Path, size)
 }

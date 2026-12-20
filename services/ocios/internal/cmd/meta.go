@@ -18,32 +18,50 @@ import (
 	"github.com/rgglez/go-storage/v5/types"
 )
 
+var (
+	pairNamespace   = def.Pair{Name: "namespace", Type: def.Type{Name: "string"}}
+	pairCompartment = def.Pair{Name: "compartment", Type: def.Type{Name: "string"}}
+)
+
 var Metadata = def.Metadata{
 	Name:  "ocios",
-	Pairs: []def.Pair{},
+	Pairs: []def.Pair{pairNamespace, pairCompartment},
 	Infos: []def.Info{},
 	Factory: []def.Pair{
+		def.PairCredential,
+		def.PairName,
+		def.PairLocation,
 		def.PairWorkDir,
+		pairNamespace,
+		pairCompartment,
 	},
 	Service: def.Service{
-		Features: types.ServiceFeatures{},
+		Features: types.ServiceFeatures{Create: true, Delete: true, Get: true, List: true},
 	},
 	Storage: def.Storage{
 		Features: types.StorageFeatures{
-			Create:   true,
-			Delete:   true,
-			List:     true,
-			Metadata: true,
-			Read:     true,
-			Stat:     true,
-			Write:    true,
+			VirtualDir:        true,
+			WriteEmptyObject:  true,
+			CreateMultipart:   true,
+			WriteMultipart:    true,
+			ListMultipart:     true,
+			CompleteMultipart: true,
+			Create:            true,
+			Delete:            true,
+			List:              true,
+			Metadata:          true,
+			Read:              true,
+			Stat:              true,
+			Write:             true,
 		},
 
+		CreateMultipart: []def.Pair{def.PairContentType},
+		WriteMultipart:  []def.Pair{def.PairContentMD5, def.PairIoCallback},
 		Create: []def.Pair{
-			def.PairObjectMode,
+			def.PairObjectMode, def.PairMultipartID,
 		},
 		Delete: []def.Pair{
-			def.PairObjectMode,
+			def.PairObjectMode, def.PairMultipartID,
 		},
 		List: []def.Pair{
 			def.PairListMode,
@@ -59,7 +77,7 @@ var Metadata = def.Metadata{
 			def.PairIoCallback,
 		},
 		Stat: []def.Pair{
-			def.PairObjectMode,
+			def.PairObjectMode, def.PairMultipartID,
 		},
 	},
 }

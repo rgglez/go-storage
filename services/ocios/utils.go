@@ -14,90 +14,126 @@
 package ocios
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
 
-// Service is the example config.
+// Service manages buckets in a region. All handles share the same signer.
 type Service struct {
-	f Factory
-
+	f            Factory
+	client       *client
 	defaultPairs types.DefaultServicePairs
 	features     types.ServiceFeatures
-
 	types.UnimplementedServicer
 }
 
-// String implements Servicer.String
-func (s *Service) String() string {
-	return fmt.Sprintf("Servicer ocios")
+func (s *Service) String() string { return "Servicer ocios" }
+
+type Storage struct {
+	client                   *client
+	bucket, prefix, location string
+	defaultPairs             types.DefaultStoragePairs
+	features                 types.StorageFeatures
+	types.UnimplementedStorager
 }
 
-func NewServicer(pairs ...types.Pair) (types.Servicer, error) {
-	f := Factory{}
-	err := f.WithPairs(pairs...)
-	if err != nil {
+func (s *Storage) String() string {
+	return fmt.Sprintf("Storager ocios {Name: %s, WorkDir: /%s}", s.bucket, s.prefix)
+}
+
+func NewServicer(opts ...types.Pair) (types.Servicer, error) {
+	var f Factory
+	if err := f.WithPairs(opts...); err != nil {
 		return nil, err
 	}
 	return f.NewServicer()
 }
 
-func (f *Factory) newService() (srv *Service, err error) {
-	srv = &Service{defaultPairs: f.serviceDefaults()}
-	return
-}
-
-// Storage is the example client.
-type Storage struct {
-	f Factory
-
-	defaultPairs types.DefaultStoragePairs
-	features     types.StorageFeatures
-
-	types.UnimplementedStorager
-}
-
-// String implements Storager.String
-func (s *Storage) String() string {
-	panic("implement me")
-}
-
-// NewStorager will create Storager only.
-func NewStorager(pairs ...types.Pair) (types.Storager, error) {
-	f := Factory{}
-	err := f.WithPairs(pairs...)
-	if err != nil {
+func NewStorager(opts ...types.Pair) (types.Storager, error) {
+	var f Factory
+	if err := f.WithPairs(opts...); err != nil {
 		return nil, err
 	}
-	return f.newStorage()
+	return f.NewStorager()
 }
 
-// Return a nil interface until the storage operations are implemented.
+// New opens both handles from the same configuration without network I/O.
+func New(opts ...types.Pair) (types.Servicer, types.Storager, error) {
+	var f Factory
+	if err := f.WithPairs(opts...); err != nil {
+		return nil, nil, err
+	}
+	st, err := f.newStorage()
+	if err != nil {
+		return nil, nil, err
+	}
+	return f.serviceFor(st.(*Storage).client), st, nil
+}
+
+func (f *Factory) newService() (types.Servicer, error) {
+	c, err := newClient(f)
+	if err != nil {
+		return nil, services.InitError{Op: "new_servicer", Type: Type, Err: err}
+	}
+	return f.serviceFor(c), nil
+}
+func (f *Factory) serviceFor(c *client) *Service {
+	return &Service{client: c, f: *f, defaultPairs: f.serviceDefaults(), features: f.serviceFeatures()}
+}
+
 func (f *Factory) newStorage() (types.Storager, error) {
-	return nil, services.InitError{Op: "new_storager", Type: Type, Err: types.ErrNotImplemented}
+	if !validName(f.Name) {
+		return nil, services.InitError{Op: "new_storager", Type: Type, Err: services.ErrRestrictionDissatisfied}
+	}
+	c, err := newClient(f)
+	if err != nil {
+		return nil, services.InitError{Op: "new_storager", Type: Type, Err: err}
+	}
+	return f.storageFor(c, f.Name), nil
+}
+
+func (f *Factory) storageFor(c *client, name string) *Storage {
+	dir := strings.Trim(f.WorkDir, "/")
+	if dir != "" {
+		dir += "/"
+	}
+	return &Storage{client: c, bucket: name, prefix: dir, location: f.Location, features: f.storageFeatures(), defaultPairs: f.storageDefaults()}
+}
+
+func (s *Storage) key(path string) string {
+	if strings.HasPrefix(path, "/") {
+		return path[1:]
+	}
+	return s.prefix + path
+}
+
+func (s *Storage) relative(key string) string {
+	if strings.HasPrefix(key, s.prefix) {
+		return strings.TrimPrefix(key, s.prefix)
+	}
+	return "/" + key
 }
 
 func (s *Storage) formatError(op string, err error, path ...string) error {
 	if err == nil {
 		return nil
 	}
-
-	return services.StorageError{
-		Op:       op,
-		Err:      formatError(err),
-		Storager: s,
-		Path:     path,
+	return services.StorageError{Op: op, Err: err, Storager: s, Path: path}
+}
+func (s *Service) formatError(op string, err error, name string) error {
+	if err == nil {
+		return nil
 	}
+	return services.ServiceError{Op: op, Err: err, Servicer: s, Name: name}
 }
 
-// formatError converts errors returned by SDK into errors defined in go-storage and go-service-*.
-// The original error SHOULD NOT be wrapped.
-func formatError(err error) error {
-	if _, ok := err.(services.InternalError); ok {
-		return err
+func ignoreMissing(err error) error {
+	if errors.Is(err, services.ErrObjectNotExist) {
+		return nil
 	}
-
-	panic("implement me")
+	return err
 }

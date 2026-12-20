@@ -325,7 +325,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 
 **P1/P2 · Esfuerzo muy alto · 30 a 55 días-persona.** Se propone un cambio independiente por servicio, con el alcance de la sección 5.1.
 
-- [ ] **F5.1** OCI Object Storage. Dar prioridad a la discrepancia con su clasificación estable.
+- [x] **F5.1** OCI Object Storage. Dar prioridad a la discrepancia con su clasificación estable.
 - [ ] **F5.2** ZIP. Aprovechar los casos de TAR para las pruebas locales de archivos de solo lectura.
 - [ ] **F5.3** WebDAV. Verificar la interoperabilidad contra un servidor de pruebas.
 - [ ] **F5.4** US3. Cubrir la administración de buckets y las operaciones de objetos.
@@ -754,3 +754,15 @@ La [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-19--f49--bos-kodo-y-uss) se
 La [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-19--f410--azure-files-y-storj) distingue los resultados de las simulaciones y las pruebas de integración. Se actualizaron los [llamados a voluntarios](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
 
 **Siguiente paso.** F5.1. Contrastar la clasificación de OCI Object Storage con [sus metadatos](services/ocios/internal/cmd/meta.go) y los constructores antes de implementar las operaciones de la sección 5.1.
+
+### 2026-12-19 · F5.1 · OCI Object Storage
+
+**Completada con pruebas locales** en `maintenance/api-audit`, sobre `e3fdd9e`. La clasificación estable de la revisión inicial aún aparecía en la [guía de arquitectura](docs/README/ARCHITECTURE.md). El [README](README.md) ya indicaba Stub. La configuración publicada fallaba al analizar la cadena y los constructores devolvían `ErrNotImplemented`. Las siete operaciones internas de almacenamiento habilitadas terminaban en `panic`.
+
+- El [cliente HTTPS](services/ocios/client.go) usa la biblioteca estándar de Go y [firmas de solicitudes de OCI](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/signingrequests.htm). La [configuración](services/ocios/config.go) lee el perfil `DEFAULT` con clave RSA sin cifrar. La región corresponde al dominio comercial de Oracle. El espacio de nombres se puede indicar o consultar al ejecutar la primera operación.
+- El [servicio](services/ocios/service.go) crea, consulta, lista y elimina buckets. Crear y listar requieren el OCID explícito del compartimento. El [almacenamiento](services/ocios/storage.go) admite metadatos, lectura por rangos, escritura, eliminación y listados por prefijo o directorio. Una respuesta `NotAuthorizedOrNotFound` conserva el error de permisos al eliminar.
+- Las [cargas multipart](services/ocios/multipart.go) permiten reanudar con la ruta y el ID, enumerar y confirmar partes o cancelar la carga. El cliente filtra por prefijo las sesiones que devuelve el listado del bucket.
+- Se clasificó OCI como **Beta** en la [ficha](docs/README/services/ocios.md), el README y la guía de arquitectura. La [prueba local](ENTORNO-PRUEBAS.md#2026-12-19--f51--oci-object-storage) verifica solicitudes firmadas con claves temporales. Queda pendiente la [integración en una cuenta autorizada](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
+- La [auditoría](internal/cmd/audit/main.go) también inspecciona `multipart.go`. La [sonda](internal/cmd/audit/probe.go) genera su propio perfil temporal. En la [matriz](docs/README/API-MATRIX.csv) solo cambiaron las 36 filas de OCI. Hay 15 operaciones habilitadas con implementación y constructor funcional.
+
+**Siguiente paso.** F5.2. Revisar [ZIP](services/zip/) y adaptar los casos de [TAR](services/tar/) para comprobar la apertura, el índice, las lecturas parciales y los metadatos de archivos locales en modo de solo lectura.
