@@ -941,35 +941,35 @@ zip,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 zip,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 zip,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 zip,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,Copy,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,Create,Storager No,false,zero,panic,,ErrNotImplemented,
-zip,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,CreateDir,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,CreateLink,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,CreateMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,CreatePage,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,Delete,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-zip,Storage,Fetch,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,List,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-zip,Storage,ListBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,ListMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,Metadata,Storager No,false,zero,panic,,ErrNotImplemented,
-zip,Storage,Move,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,Read,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-zip,Storage,Stat,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-zip,Storage,Write,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-zip,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-zip,Storage,WritePage,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+zip,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,Copy,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,Create,,false,zero,absent,,ok,false
+zip,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,CreateDir,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,CreateMultipart,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,Delete,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,List,"Storager Yes (read-only, including Metadata)",true,delegate,body,,ok,true
+zip,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,ListMultipart,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,Metadata,"Storager Yes (read-only, including Metadata)",true,delegate,body,,ok,true
+zip,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,Read,"Storager Yes (read-only, including Metadata)",true,delegate,body,,ok,true
+zip,Storage,Stat,"Storager Yes (read-only, including Metadata)",true,delegate,body,,ok,true
+zip,Storage,Write,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,ok,false
+zip,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false

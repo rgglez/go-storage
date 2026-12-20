@@ -3,8 +3,30 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestReadOnlyDocumentation(t *testing.T) {
+	for _, tc := range []struct {
+		claim    string
+		metadata bool
+	}{
+		{"Yes (read-only)", false},
+		{"Yes (read-only, including Metadata)", true},
+	} {
+		row := []byte("| `Storager` | " + tc.claim + " |")
+		for _, op := range operations() {
+			if op.kind != "Storage" {
+				continue
+			}
+			want := op.name == "Read" || op.name == "List" || op.name == "Stat" || op.name == "Metadata" && tc.metadata
+			if got := documentation(row, op) != ""; got != want {
+				t.Errorf("%s: %s documented=%v, want %v", tc.claim, op.name, got, want)
+			}
+		}
+	}
+}
 
 func TestConstructors(t *testing.T) {
 	if os.Getenv("STORAGE_AUDIT_TEST") != "on" {
@@ -21,7 +43,8 @@ func TestConstructors(t *testing.T) {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
-			got, err := probe(dir)
+			integration := os.Getenv("STORAGE_"+strings.ToUpper(name)+"_INTEGRATION_TEST") == "on"
+			got, err := probe(dir, integration)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -76,11 +99,16 @@ func TestConstructors(t *testing.T) {
 						}
 					}
 				case "ErrNotImplemented":
-					if kind != "Storage" || !(name == "cephfs" || name == "us3" || name == "webdav" || name == "zip") {
+					if kind != "Storage" || !(name == "cephfs" || name == "us3" || name == "webdav") {
 						t.Errorf("unexpected missing %s", kind)
 					}
 				case "pending":
-					t.Run(kind, func(t *testing.T) { t.Skip("requires a server or access grant") })
+					if integration {
+						t.Fatalf("%s probe skipped with integration enabled", kind)
+					}
+					t.Run(kind, func(t *testing.T) {
+						t.Skipf("set STORAGE_%s_INTEGRATION_TEST=on and configure the server", strings.ToUpper(name))
+					})
 				default:
 					t.Errorf("%s constructor: %s", kind, o.status)
 				}

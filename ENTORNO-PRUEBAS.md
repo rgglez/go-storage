@@ -619,14 +619,14 @@ El resultado de la prueba completa se registra en [F4.10](#2026-12-19--f410--azu
 
 Los 27 servicios quedan repartidos en los siguientes grupos. La disponibilidad de un servidor de referencia es independiente de la madurez del cliente Go.
 
-| Cobertura                            | Backends                                                                                                                 | Condición                                                                                                                                              |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Local comprobada                     | `memory`, `fs`, `tar`                                                                                              | Pasaron las suites locales actuales. Persisten los defectos documentados en la auditoría.                                                              |
-| Local parcial comprobada             | `oss`, `obs`                                                                                                         | OSS Emulator cubre operaciones básicas de OSS. MinIO permite probar el SDK de OBS según la sección 6.1.                                              |
-| Local probada con contenedores       | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs`                                                      | Véanse las ejecuciones por módulo y los ajustes necesarios de GCS en la bitácora.                                                                    |
-| Local con red de desarrollo          | `storj`                                                                                                                | TestPlanet por TCP con PostgreSQL temporal, un satélite y cuatro nodos. Verificado en F4.10. |
-| Pendiente de implementación         | `zip`, `webdav`, `cephfs`                                                                                          | ZIP puede probarse con archivos de prueba creados mediante `archive/zip` de Go. WebDAV y CephFS tienen instrucciones de preparación en este informe. |
-| Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI tiene una [simulación HTTPS](#2026-12-19--f51--oci-object-storage). US3 sigue pendiente.       |
+| Cobertura                            | Backends                                                                                                                 | Condición                                                                                                                                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Local comprobada                     | `memory`, `fs`, `tar`, `zip`                                                                                     | Pasaron las suites locales. [ZIP](#2026-12-20--f52--zip) incluye lecturas de archivos ZIP64 y comparaciones con Info-ZIP.                                                               |
+| Local parcial comprobada             | `oss`, `obs`                                                                                                         | OSS Emulator cubre operaciones básicas de OSS. MinIO permite probar el SDK de OBS según la sección 6.1.                                                                             |
+| Local probada con contenedores       | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs`                                                      | Véanse las ejecuciones por módulo y los ajustes necesarios de GCS en la bitácora.                                                                                                   |
+| Local con red de desarrollo          | `storj`                                                                                                                | TestPlanet por TCP con PostgreSQL temporal, un satélite y cuatro nodos. Verificado en F4.10.                                                                                          |
+| Pendiente de implementación         | `webdav`, `cephfs`                                                                                                   | WebDAV y CephFS tienen instrucciones de preparación en este informe.                                                                                                                  |
+| Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI tiene una [simulación HTTPS](#2026-12-19--f51--oci-object-storage). US3 sigue pendiente. |
 
 Para el último grupo, empezar con servidores de prueba de [net/http/httptest](https://pkg.go.dev/net/http/httptest), incluido en Go. Cuando el SDK lo permita, inyectar el endpoint o el transporte HTTP y reproducir respuestas válidas, errores y paginación. Una cuenta específica de pruebas sigue siendo importante para comprobar autenticación, permisos, firmas, límites y particularidades de cada proveedor. Un endpoint compatible con S3 solo ejercita el adaptador nativo del proveedor si ese adaptador utiliza realmente dicho protocolo.
 
@@ -1204,3 +1204,63 @@ En cada una de las tres rondas pasaron 36 pruebas y subpruebas locales. Se omiti
 La regeneración del adaptador reprodujo `generated.go`. La matriz se regeneró dos veces con idéntico resultado. En la raíz pasaron 220 pruebas y subpruebas. Se omitieron las sondas de apertura de FTP, HDFS e IPFS.
 
 **Integración voluntaria.** Las [pruebas alojadas](services/ocios/tests/storage_test.go) requieren acceso autorizado y recursos desechables. La [ficha de OCI](docs/README/services/ocios.md#integration-tests) describe la configuración. `STORAGE_OCIOS_INTEGRATION_TEST=on` activa las tres pruebas de objetos en un bucket existente. `STORAGE_OCIOS_SERVICE_TEST=on` activa por separado la creación y eliminación de un bucket en el compartimento elegido. Comprobar costes, versiones y cargas pendientes. Quedan por validar la aceptación de las firmas, las políticas IAM y el comportamiento del servicio real.
+
+### 2026-12-20 · F5.2 · ZIP
+
+Se usó Go 1.27.5 en Linux sobre `9d58e2e` con los cambios locales de ZIP. Las [pruebas del módulo](services/zip/storage_test.go) crean archivos temporales con `archive/zip`. No requieren un servidor ni credenciales.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+(
+  cd services/zip || exit 1
+  go generate -mod=readonly ./... && gofmt -w generated.go &&
+    go vet -mod=readonly ./... && go build -mod=readonly ./... &&
+    GODEBUG=zipinsecurepath=0 go test -mod=readonly -race -count=3 -cover -json ./...
+)
+(cd services/tar && go test -mod=readonly -race -count=1 -json ./...)
+go vet -mod=readonly ./internal/cmd/audit
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+```
+
+Pasaron las 12 pruebas de ZIP en cada una de las tres rondas, tanto con la configuración predeterminada como con la validación estricta de rutas. Pasaron también las siete pruebas de TAR. En la raíz pasaron 221 pruebas y subpruebas. Las únicas omisiones fueron las sondas de apertura de FTP, HDFS e IPFS, que requieren servidor. La regeneración reprodujo `generated.go` y la [matriz](docs/README/API-MATRIX.csv) se obtuvo de nuevo sin diferencias. Los ejemplos de la [guía de ZIP](docs/README/services/zip.md) compilaron desde un módulo temporal con los dos reemplazos locales.
+
+Las pruebas cubren archivos sin compresión y Deflate, prefijos, directorios inferidos, 520 entradas repartidas en varias páginas, rangos, errores del escritor, CRC incorrecto, cancelación, lecturas concurrentes y cierre. Antes de la corrección, `TestInvalidMember` aceptaba un enlace simbólico llamado `docs/link/` y la entrada `docs/C:/file` bajo el prefijo `docs/`. Ahora ambas aperturas devuelven errores controlados.
+
+**Interoperabilidad local.** Se compararon los listados y los bytes del [ejemplo](services/zip/examples/basic/main.go) con `unzip -Z1`, `unzip -p` y el archivo original. Se usaron Info-ZIP Zip 3.0, UnZip 6.00 y Python 3.14.11. Se verificaron por separado dos casos de ZIP64 creados con `zipfile` de Python.
+
+- Un miembro Deflate contenía 4 GiB de ceros seguidos de los 16 bytes de `ZIP64-0123456789`. `Stat` informó 4 294 967 312 bytes. Con `WithOffset(1 << 32)` y `WithSize(16)`, la salida coincidió con los últimos 16 bytes de `unzip -p`. La lectura procesó el prefijo sin materializar el archivo descomprimido en disco.
+- En un archivo disperso se situó la cabecera local de un miembro sin compresión en el desplazamiento 4 294 968 320. El ejemplo lo enumeró y devolvió los mismos bytes que Python y UnZip.
+
+Un archivo BZIP2 se pudo listar y su lectura devolvió un error de algoritmo no admitido. La [solicitud a colaboradores](docs/README/CONTRIBUTING.md#local-zip-checks) queda acotada a archivos creados por otras herramientas.
+
+### 2026-12-20 · Sondas de FTP, HDFS e IPFS
+
+Se comprobó con Docker Compose que los siete servicios de `gostorage-lab` estaban activos. En la revisión `9d58e2e` con los cambios locales de F5.2, la sonda omitía las tres aperturas independientemente del estado del servidor. Tras la corrección, [TestConstructors](internal/cmd/audit/probe_test.go) usa las mismas variables que las suites de cada módulo. Desde la raíz, con los contenedores de las secciones 6.4 a 6.6 en ejecución, se puede repetir la comprobación en una subshell para limitar el alcance de esas variables.
+
+```bash
+(
+  export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+  unset HADOOP_CONF_DIR HADOOP_HOME
+  export STORAGE_FTP_INTEGRATION_TEST=on STORAGE_FTP_CREDENTIAL=basic:user:password
+  export STORAGE_FTP_ENDPOINT=tcp:127.0.0.1:2121
+  export STORAGE_HDFS_INTEGRATION_TEST=on STORAGE_HDFS_ENDPOINT=tcp:127.0.0.1:8020
+  export STORAGE_IPFS_INTEGRATION_TEST=on STORAGE_IPFS_ENDPOINT=http:127.0.0.1:5001
+  export STORAGE_IPFS_GATEWAY=http:127.0.0.1:8081
+
+  STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./... || exit 1
+  for modulo in ftp hdfs ipfs; do
+    (cd "services/$modulo" && go test -mod=readonly -count=1 -race -timeout=150s -json ./tests) || exit 1
+  done
+)
+```
+
+| Ejecución                           | Aprobadas | Fallidas | Omitidas |
+| ------------------------------------ | --------: | -------: | -------: |
+| Módulo raíz con las tres aperturas |       221 |        0 |        0 |
+| FTP con vsftpd                       |        29 |        0 |        0 |
+| HDFS con Hadoop 3.4.1                |        29 |        0 |        0 |
+| IPFS con Kubo 0.43.1                 |        30 |        0 |        0 |
+
+Cuando las integraciones están desactivadas, la sonda registra tres subpruebas omitidas. Al activar solo HDFS e IPFS, se omitió únicamente FTP. Con las tres activadas se verificaron las capacidades dentro de la prueba de cada proveedor. En dos comprobaciones negativas se retiraron por separado `STORAGE_FTP_ENDPOINT` y `STORAGE_IPFS_GATEWAY`. Ambas fallaron indicando la variable ausente. El CSV generado con las variables de integración presentes coincidió byte por byte con la matriz sin conexión.
+
+**Preparación de F5.3.** Se probó rclone 1.70.3 por HTTP en el puerto 8082. Sin credenciales respondió 401. Con las credenciales del laboratorio se creó una colección temporal y se escribió `niño #1.txt`. La lectura de los bytes 2 a 5 devolvió 206 y el contenido esperado. `PROPFIND` devolvió 207, y `COPY` y `MOVE` devolvieron 201. Se comprobó el contenido después del movimiento y la ausencia de la ruta anterior. Los borrados devolvieron 204 y la consulta final de la colección devolvió 404. Esta comprobación ejercitó el servidor directamente. La integración desde Go sigue pendiente.

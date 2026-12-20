@@ -23,10 +23,20 @@ var Metadata = def.Metadata{
 	Pairs: []def.Pair{},
 	Infos: []def.Info{},
 	Factory: []def.Pair{
+		def.PairEndpoint,
+		def.PairName,
 		def.PairWorkDir,
 	},
 	Service: def.Service{},
 	Storage: def.Storage{
-		Features: types.StorageFeatures{},
+		Features: types.StorageFeatures{
+			List:     true,
+			Metadata: true,
+			Read:     true,
+			Stat:     true,
+		},
+		List: []def.Pair{def.PairListMode},
+		Read: []def.Pair{def.PairOffset, def.PairSize, def.PairIoCallback},
+		Stat: []def.Pair{def.PairObjectMode},
 	},
 }

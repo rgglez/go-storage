@@ -11,28 +11,25 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-//
-// Example code for the zip (ZIP archive storage) service.
-//
-// NOTE: This service is NOT YET IMPLEMENTED. NewStorager will panic at runtime.
 package zip_test
 
 import (
 	"fmt"
+	"os"
 
+	"github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/zip"
 )
 
-// ExampleNewStorager documents the intended initialization API for ZIP archive storage.
-//
-// WARNING: This service is not yet implemented. Calling NewStorager will panic.
-//
-// Intended usage once implemented:
-//
-//	_, _ = zip.NewStorager(
-//	    pairs.WithEndpoint("file:/path/to/archive.zip"),
-//	)
 func ExampleNewStorager() {
-	_ = zip.NewStorager // not yet implemented; see examples/basic/main.go
-	fmt.Println("zip: not yet implemented")
+	store, err := zip.NewStorager(pairs.WithName("archive.zip"), pairs.WithWorkDir("/docs/"))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer store.(*zip.Storage).Close()
+
+	if _, err := store.Read("hello.txt", os.Stdout, pairs.WithSize(80)); err != nil {
+		fmt.Println(err)
+	}
 }

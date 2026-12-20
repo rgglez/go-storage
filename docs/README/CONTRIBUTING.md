@@ -37,6 +37,16 @@ For services already covered by emulators, reports are most useful for differenc
 
 UCloud US3 (`us3`) is still a [stub](API-MATRIX.csv). Until the adapter is ready, contributors can help with sanitized request and response fixtures for bucket listing, object metadata, range reads and multipart completion or abort. There is no live suite for US3 yet.
 
+### Local ZIP checks
+
+No provider account is needed for [ZIP](services/zip.md). The [tests](../../services/zip/storage_test.go)
+use temporary archives. Local checks covered Info-ZIP and Python, including
+a Python ZIP64 member read at offset 4 GiB. If you use another ZIP writer,
+such as 7-Zip, please compare the listing and a range near the end of a
+large stored or deflated member with your extractor. Report the writer
+version, compression method, offset, byte count and whether the bytes matched.
+Keep private archives and filenames out of the report.
+
 ### Running and reporting a check
 
 For modules with a `tests/` directory, inspect the setup and test files there for the exact environment variables and supported cases. Run from the provider module. For example, after setting `STORAGE_OBS_ENDPOINT`, `STORAGE_OBS_NAME` and `STORAGE_OBS_CREDENTIAL` privately, run the following from the repository root.
@@ -49,6 +59,11 @@ For modules with a `tests/` directory, inspect the setup and test files there fo
 ```
 
 For another module, change the directory and use its own `STORAGE_<MODULE>_INTEGRATION_TEST` flag. Confirm that the relevant tests ran. A skipped test does not establish support. Some checks in the table require a small additional test.
+
+For FTP, HDFS and IPFS, the [local lab instructions](../../ENTORNO-PRUEBAS.md#2026-12-20--sondas-de-ftp-hdfs-e-ipfs)
+also show how to enable the root constructor checks with the same settings.
+These checks compare the instance features with the provider metadata.
+Run the module suites separately to test transfers.
 
 [Open an issue](https://github.com/rgglez/go-storage/issues/new) or submit a pull request with the commit ID, Go version, operating system, provider, region, test names, expected behavior and actual results. Include any skipped cases. Remove credentials, tokens, signed URLs, account identifiers and private data from all examples and logs.
 

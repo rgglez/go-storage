@@ -59,8 +59,16 @@ func documentation(data []byte, op operation) string {
 			continue
 		}
 		claim := strings.TrimSpace(string(row[2]))
-		if strings.Contains(claim, "read-only") && op.name != "List" && op.name != "Read" && op.name != "Stat" {
-			return ""
+		if strings.Contains(claim, "read-only") {
+			switch op.name {
+			case "List", "Read", "Stat":
+			case "Metadata":
+				if !strings.Contains(claim, "Metadata") {
+					return ""
+				}
+			default:
+				return ""
+			}
 		}
 		return group + " " + claim
 	}
@@ -223,7 +231,7 @@ func report(w *csv.Writer, dir string) error {
 	if err != nil {
 		return err
 	}
-	obs, err := probe(dir)
+	obs, err := probe(dir, false)
 	if err != nil {
 		return err
 	}

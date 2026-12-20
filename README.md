@@ -125,7 +125,7 @@ Each storage backend has its own reference page covering installation, configura
 | [onedrive](services/onedrive/) | [Microsoft OneDrive](https://www.microsoft.com/en-ww/microsoft-365/onedrive/online-cloud-storage) | [docs](docs/README/services/onedrive.md) | Alpha |
 | [storj](services/storj/) | [Storj Decentralized Cloud Storage](https://www.storj.io/) | [docs](docs/README/services/storj.md) | Alpha |
 | [webdav](services/webdav/) | [WebDAV](http://www.webdav.org/) | [docs](docs/README/services/webdav.md) | Stub |
-| [zip](services/zip/) | ZIP archive files | [docs](docs/README/services/zip.md) | Stub |
+| [zip](services/zip/) | ZIP archive files | [docs](docs/README/services/zip.md) | Beta |
 
 **Status legend:**
 - **Stable** — Production-ready and fully integration-tested.

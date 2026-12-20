@@ -13,7 +13,7 @@
 // limitations under the License.
 //
 /*
-Package zip provided support for zip archive files.
+Package zip provides read-only access to local ZIP archives.
 */
 package zip
 

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -23,7 +25,7 @@ type observation struct {
 	features map[string]bool
 }
 
-func probe(dir string) (map[string]observation, error) {
+func probe(dir string, integration bool) (map[string]observation, error) {
 	tmp, err := os.MkdirTemp("", "go-storage-probe-")
 	if err != nil {
 		return nil, err
@@ -45,8 +47,19 @@ func probe(dir string) (map[string]observation, error) {
 			return nil, err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "empty.tar"), make([]byte, 1024), 0600); err != nil {
-		return nil, err
+	switch filepath.Base(dir) {
+	case "tar":
+		if err := os.WriteFile(filepath.Join(tmp, "empty.tar"), make([]byte, 1024), 0600); err != nil {
+			return nil, err
+		}
+	case "zip":
+		var buf bytes.Buffer
+		if err := zip.NewWriter(&buf).Close(); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(tmp, "empty.zip"), buf.Bytes(), 0600); err != nil {
+			return nil, err
+		}
 	}
 	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {
@@ -62,6 +75,9 @@ func probe(dir string) (map[string]observation, error) {
 		return nil, err
 	}
 	cmd := exec.Command("go", "run", "-mod=readonly", "-buildvcs=false", src, tmp)
+	if integration {
+		cmd.Args = append(cmd.Args, "integration")
+	}
 	cmd.Dir = dir
 	cmd.Stderr = os.Stderr
 	cmd.Env = append(os.Environ(), "GOPROXY=off", "AWS_EC2_METADATA_DISABLED=true",

@@ -1,72 +1,114 @@
-# zip — ZIP Archive Files
+# zip — ZIP archive files
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/zip.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/zip)
-[![Status](https://img.shields.io/badge/status-stub-lightgrey)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-beta-yellow)](https://github.com/rgglez/go-storage)
 
-Read-access backend for ZIP archive files.
+Read-only access to a local ZIP archive through Go's `archive/zip` package.
+The adapter indexes the central directory when opened and streams each member
+independently. It never extracts files to disk.
 
-> **Stub** — `NewStorager` returns an error that matches `types.ErrNotImplemented`.
-> The examples and configuration below describe the planned API.
+## Try the local module
 
-## Install
+From `services/zip`, list an archive or write a single member to standard output.
 
 ```bash
-go get github.com/rgglez/go-storage/services/zip
+go run ./examples/basic /path/to/archive.zip
+go run ./examples/basic /path/to/archive.zip docs/hello.txt
+go test -race ./...
+```
+
+The [module](../../../services/zip/go.mod) declares the import path
+`github.com/rgglez/go-storage/v5/zip`. To use this checkout from a separate
+test module, set `GO_STORAGE_ROOT` to its absolute path and run the following
+in the test module.
+
+```bash
+go mod edit -require=github.com/rgglez/go-storage/v5/zip@v0.0.0 \
+  -replace=github.com/rgglez/go-storage/v5/zip="$GO_STORAGE_ROOT/services/zip" \
+  -replace=github.com/rgglez/go-storage/v5="$GO_STORAGE_ROOT"
 ```
 
 ## Usage
 
 ```go
 import (
-    "github.com/rgglez/go-storage/services/zip"
-    ps "github.com/rgglez/go-storage/v5/pairs"
+    "io"
+
+    "github.com/rgglez/go-storage/v5/pairs"
+    "github.com/rgglez/go-storage/v5/zip"
 )
 
-sto, err := zip.NewStorager(
-    ps.WithName("/path/to/archive.zip"),
-    ps.WithWorkDir("/optional/prefix/"),
-)
+func preview(dst io.Writer) error {
+    store, err := zip.NewStorager(
+        pairs.WithName("/path/to/archive.zip"),
+        pairs.WithWorkDir("/docs/"),
+    )
+    if err != nil {
+        return err
+    }
+    defer store.(*zip.Storage).Close()
+    _, err = store.Read("hello.txt", dst, pairs.WithOffset(1), pairs.WithSize(80))
+    return err
+}
 ```
 
-## Connection String
+## Connection string
+
+Import the adapter to register the `zip` factory.
 
 ```go
 import (
     "github.com/rgglez/go-storage/v5/services"
-    _ "github.com/rgglez/go-storage/services/zip" // register zip factory
+    "github.com/rgglez/go-storage/v5/zip"
 )
 
-store, err := services.NewStoragerFromString(
-    "zip:///path/to/archive.zip/subdir/",
-)
+store, err := services.NewStoragerFromString("zip:///path/to/archive.zip/docs/")
+if err != nil {
+    return err
+}
+defer store.(*zip.Storage).Close()
 ```
 
-| Component | Example | Notes |
-|-----------|---------|-------|
-| scheme | `zip` | |
-| name | `/path/to/archive.zip` | Absolute path to the `.zip` file — placed right after `://` |
-| work_dir | `/subdir/` | Optional path prefix inside the archive |
-
-No credential or endpoint required.
+The first `.zip/` separator, matched case-insensitively, ends the archive
+filename. Use `WithName` and `WithWorkDir` separately if a parent directory
+also ends in `.zip`.
 
 ## Configuration
 
-| Pair | Type | Required | Description |
-|------|------|----------|-------------|
-| `name` | string | Yes | Path to the `.zip` file |
-| `work_dir` | string | No | Path prefix inside the archive. Defaults to `/` |
+| Pair | Type | Description |
+|------|------|-------------|
+| `name` | string | Local archive filename. Required unless `endpoint` is set. |
+| `endpoint` | string | Optional `file:/path/to/archive.zip`. Takes precedence over `name`. |
+| `work_dir` | string | Optional archive prefix. Defaults to `/`. |
 
 ## Supported Interfaces
 
 | Interface | Supported |
 |-----------|-----------|
-| `Storager` | No |
+| `Storager` | Yes (read-only, including Metadata) |
+
+- `Metadata` returns the archive filename and working directory. `Stat` exposes
+  the entry mode, uncompressed size and modification time for explicit members.
+  Paths are relative to the selected prefix. Object IDs retain the full member name.
+- `List` matches a prefix and returns explicit members in archive order.
+  `pairs.WithListMode(types.ListModeDir)` lists immediate children, including
+  inferred directories. Use `Stat("dir/")` to inspect an inferred directory.
+- `Read` accepts a nonnegative offset and size. The callback receives only the
+  bytes delivered to the writer. A range stops at the end of the member.
+  Skipping bytes requires reading from the start of the member. Reads that
+  reach EOF propagate checksum failures. A partial read cannot verify the
+  entire member.
+- Use regular files and directories with unique, relative, slash-separated
+  names. Opening the archive checks all paths and rejects duplicates,
+  encrypted entries and symbolic links within the selected prefix.
+  Go supports Store and Deflate by default. Reading a member with an
+  unsupported compression method returns `zip.ErrAlgorithm` from `archive/zip`.
+- No write, delete or bucket operations are available. Close the archive
+  after all readers finish.
 
 ## References
 
-- [ZIP file format specification](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT)
-- [Go package reference](https://pkg.go.dev/github.com/rgglez/go-storage/services/zip)
-
+- [Example](../../../services/zip/examples/basic/main.go)
+- [Local tests](../../../services/zip/storage_test.go)
 
 ## License
 

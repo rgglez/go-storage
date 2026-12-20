@@ -51,7 +51,26 @@ func inspect(kind string, opts []types.Pair) (result interface{}) {
 	}
 	switch backend.Type {
 	case "ftp", "hdfs", "ipfs":
-		return "pending"
+		// Only the constructor tests opt in. The CSV always uses offline probes.
+		if len(os.Args) < 3 || os.Args[2] != "integration" {
+			return "pending"
+		}
+		prefix := "STORAGE_" + strings.ToUpper(backend.Type) + "_"
+		endpoint := os.Getenv(prefix + "ENDPOINT")
+		if endpoint == "" {
+			return "missing " + prefix + "ENDPOINT"
+		}
+		opts = append(opts, pairs.WithEndpoint(endpoint))
+		switch backend.Type {
+		case "ftp":
+			opts = append(opts, pairs.WithCredential(os.Getenv("STORAGE_FTP_CREDENTIAL")))
+		case "ipfs":
+			gateway := os.Getenv("STORAGE_IPFS_GATEWAY")
+			if gateway == "" {
+				return "missing STORAGE_IPFS_GATEWAY"
+			}
+			opts = append(opts, types.Pair{Key: "gateway", Value: gateway})
+		}
 	}
 	s, err := services.NewStorager(backend.Type, opts...)
 	if unavailable(s, err, "new_storager") {
@@ -97,9 +116,10 @@ func checkFactoryMap() string {
 func checkFactoryString() string {
 	body := "/data/"
 	opts := []types.Pair{pairs.WithWorkDir(body)}
-	if backend.Type == "tar" {
-		body = "/tmp/example.tar/data/"
-		opts = []types.Pair{pairs.WithName("/tmp/example.tar"), pairs.WithWorkDir("data/")}
+	if backend.Type == "tar" || backend.Type == "zip" {
+		name := "/tmp/example." + backend.Type
+		body = name + "/data/"
+		opts = []types.Pair{pairs.WithName(name), pairs.WithWorkDir("data/")}
 	} else if _, named := reflect.TypeOf(backend.Factory{}).FieldByName("Name"); named {
 		body = "audit.bucket" + body
 		opts = append(opts, pairs.WithName("audit.bucket"))
@@ -154,8 +174,8 @@ func main() {
 	case "ocios":
 		credential = "file:" + os.Args[1] + "/oci"
 		location = "us-ashburn-1"
-	case "tar":
-		endpoint = "file:" + os.Args[1] + "/empty.tar"
+	case "tar", "zip":
+		endpoint = "file:" + os.Args[1] + "/empty." + backend.Type
 	case "storj":
 		// Synthetic grant for a nonexistent satellite at 127.0.0.1:1.
 		grant, err := os.ReadFile("testdata/offline-grant.txt")

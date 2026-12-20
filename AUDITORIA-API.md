@@ -61,6 +61,8 @@ cp "$matriz" docs/README/API-MATRIX.csv &&
 
 La segunda comparación debe quedar limpia. Incluir el CSV generado con los cambios que lo motivaron. La columna `feature` indica qué declara la instancia. La comprobación funcional se registra por separado en [ENTORNO-PRUEBAS.md](ENTORNO-PRUEBAS.md).
 
+El CSV conserva `pending` en el almacenamiento de FTP, HDFS e IPFS porque se genera sin conexión. Cuando esté disponible `almacen_lab`, ejecutar también [las pruebas con los servidores locales](ENTORNO-PRUEBAS.md#2026-12-20--sondas-de-ftp-hdfs-e-ipfs). Cada módulo se activa por separado mediante su variable de integración.
+
 ### 2.2. Actualizar Help wanted en CONTRIBUTING.md
 
 Al cambiar la cobertura de un proveedor, revisar la tabla [Checks that need provider access](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) de `## Help wanted`. Si quedan casos que requieren una cuenta real, añadir o actualizar en inglés la fila del proveedor, aunque la matriz siga igual.
@@ -326,7 +328,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 **P1/P2 · Esfuerzo muy alto · 30 a 55 días-persona.** Se propone un cambio independiente por servicio, con el alcance de la sección 5.1.
 
 - [x] **F5.1** OCI Object Storage. Dar prioridad a la discrepancia con su clasificación estable.
-- [ ] **F5.2** ZIP. Aprovechar los casos de TAR para las pruebas locales de archivos de solo lectura.
+- [x] **F5.2** ZIP. Aprovechar los casos de TAR para las pruebas locales de archivos de solo lectura.
 - [ ] **F5.3** WebDAV. Verificar la interoperabilidad contra un servidor de pruebas.
 - [ ] **F5.4** US3. Cubrir la administración de buckets y las operaciones de objetos.
 - [ ] **F5.5** CephFS. Resolver las dependencias y preparar un entorno de integración específico.
@@ -766,3 +768,20 @@ La [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-19--f410--azure-files-y-sto
 - La [auditoría](internal/cmd/audit/main.go) también inspecciona `multipart.go`. La [sonda](internal/cmd/audit/probe.go) genera su propio perfil temporal. En la [matriz](docs/README/API-MATRIX.csv) solo cambiaron las 36 filas de OCI. Hay 15 operaciones habilitadas con implementación y constructor funcional.
 
 **Siguiente paso.** F5.2. Revisar [ZIP](services/zip/) y adaptar los casos de [TAR](services/tar/) para comprobar la apertura, el índice, las lecturas parciales y los metadatos de archivos locales en modo de solo lectura.
+
+### 2026-12-20 · F5.2 · ZIP
+
+**Completada con archivos locales** en `maintenance/api-audit`, sobre `9d58e2e` y la implementación de ZIP en curso. En una copia de esa revisión, `TestArchiveNameAndWorkDir` y `TestArchiveConnection` reprodujeron el error `not implemented` al abrir el archivo.
+
+- El [constructor](services/zip/utils.go) abre el ZIP en modo de solo lectura e indexa el directorio central sin extraer los archivos. Acepta la ruta por nombre, por un endpoint `file:` o por cadena de conexión. El directorio de trabajo limita las rutas visibles. Se corrigió la aceptación de enlaces simbólicos con barra final y de componentes como `C:` que podían quedar al principio de una ruta relativa.
+- [List, Stat y Metadata](services/zip/storage.go) distinguen las entradas explícitas de los directorios inferidos. El listado por prefijo conserva el orden del archivo. El listado por directorio devuelve cada hijo inmediato una sola vez. `Read` abre un lector independiente por llamada y comunica al callback los bytes entregados al destino. Para alcanzar un desplazamiento debe leer y descartar los bytes anteriores. Una lectura que termina antes del final no comprueba la integridad del miembro completo.
+- La [sonda](internal/cmd/audit/probe.go) abre un ZIP temporal. En la [matriz](docs/README/API-MATRIX.csv) cambiaron únicamente las 32 filas de almacenamiento de ZIP. Las cuatro operaciones habilitadas coinciden con los metadatos, el despacho generado y la [ficha del adaptador](docs/README/services/zip.md). ZIP queda en **Beta**. Las operaciones de escritura y de servicio siguen deshabilitadas.
+- Las [pruebas locales](ENTORNO-PRUEBAS.md#2026-12-20--f52--zip) incluyeron archivos ZIP64, lecturas concurrentes y comparación con Info-ZIP. En [Help wanted](docs/README/CONTRIBUTING.md#local-zip-checks) se solicitan comprobaciones con otras herramientas de creación de archivos ZIP. No se requiere una cuenta externa.
+
+### 2026-12-20 · Sondas de FTP, HDFS e IPFS
+
+La [sonda de constructores](internal/cmd/audit/probe.go.tmpl) devolvía `pending` para los tres adaptadores incluso con sus servidores disponibles y las integraciones activadas. Se reprodujeron las tres omisiones y se corrigió [TestConstructors](internal/cmd/audit/probe_test.go) para que pueda comprobar la inicialización, las opciones predeterminadas y las capacidades de cada instancia con la configuración de su módulo.
+
+Con los tres servidores activos pasaron las 221 pruebas y subpruebas de la raíz sin omisiones. Además, pasaron las 88 pruebas y subpruebas de [integración en el laboratorio](ENTORNO-PRUEBAS.md#2026-12-20--sondas-de-ftp-hdfs-e-ipfs). La matriz sin conexión se reprodujo sin cambios.
+
+**Siguiente paso.** F5.3. El servidor de rclone ya respondió a las operaciones de WebDAV por HTTP. Revisar [los metadatos](services/webdav/internal/cmd/meta.go) y [el constructor](services/webdav/utils.go), reproducir el fallo de apertura desde Go y comprobar las operaciones de la sección 5.1 contra [el servidor de rclone](ENTORNO-PRUEBAS.md#67-webdav-mediante-rclone).

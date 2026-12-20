@@ -1,13 +1,14 @@
-# zip
+# ZIP archive storage
 
-zip services support for [go-storage](https://github.com/rgglez/go-storage)
+The `github.com/rgglez/go-storage/v5/zip` module provides read-only access to
+local ZIP archives. See the [configuration and usage guide](../../docs/README/services/zip.md)
+for connection strings, prefix listings, byte ranges and resource cleanup.
 
-## Install
-
-```go
-go get github.com/rgglez/go-storage/services/zip
+```bash
+go test -race ./...
+go run ./examples/basic /path/to/archive.zip
+go run ./examples/basic /path/to/archive.zip docs/hello.txt
 ```
-
 
 ## License
 

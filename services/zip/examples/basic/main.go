@@ -11,28 +11,53 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-//
-// Basic example for the zip (ZIP archive storage) service.
-//
-// WARNING: This service is NOT YET IMPLEMENTED.
-// This program exits immediately with an error message.
-// See https://github.com/rgglez/go-storage/issues for implementation status.
-//
-// Intended usage (once implemented):
-//
-//	ZIP_FILE=file:/path/to/archive.zip \
-//	go run main.go
+// List the archive or stream one member to standard output.
 package main
 
 import (
+	"errors"
 	"fmt"
+	"log"
 	"os"
+
+	"github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/types"
+	"github.com/rgglez/go-storage/v5/zip"
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "ERROR: zip service is not yet implemented.")
-	fmt.Fprintln(os.Stderr, "The ZIP archive storage backend has been defined but the implementation")
-	fmt.Fprintln(os.Stderr, "is pending.")
-	fmt.Fprintln(os.Stderr, "See https://github.com/rgglez/go-storage for updates.")
-	os.Exit(1)
+	if len(os.Args) < 2 || len(os.Args) > 3 {
+		log.Fatal("usage: go run ./examples/basic archive.zip [member]")
+	}
+	if err := run(os.Args[1:]); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(args []string) (err error) {
+	store, err := zip.NewStorager(pairs.WithName(args[0]))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, store.(*zip.Storage).Close()) }()
+	if len(args) == 2 {
+		_, err = store.Read(args[1], os.Stdout)
+		return err
+	}
+	it, err := store.List("")
+	if err != nil {
+		return err
+	}
+	for {
+		o, err := it.Next()
+		if errors.Is(err, types.IterateDone) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Println(o.Path); err != nil {
+			return err
+		}
+	}
 }

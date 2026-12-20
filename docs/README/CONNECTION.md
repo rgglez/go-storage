@@ -62,8 +62,9 @@ The provider checks required settings when it opens the service or storage.
 For a factory with a container name, the first component identifies that
 container. Dots in a name have no special meaning. A leading slash starts a
 path with no container. The parser preserves the slashes in the path and
-splits off the query before looking for path separators. TAR uses its own
-[archive path rules](services/tar.md#connection-string).
+splits off the query before looking for path separators. [TAR](services/tar.md#connection-string) and
+[ZIP](services/zip.md#connection-string) split the archive path from the
+optional prefix at the first `.tar/` or `.zip/`, respectively.
 
 | Connection | Name | Work directory | Endpoint |
 |---|---|---|---|
