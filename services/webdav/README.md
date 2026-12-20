@@ -1,6 +1,16 @@
 # webdav
 
-WIP
+The WebDAV module supports file operations and directory listings with HTTP
+Basic authentication. See the [configuration and usage guide](../../docs/README/services/webdav.md)
+for supported methods, limitations and integration tests.
+
+With `STORAGE_WEBDAV_ENDPOINT` and `STORAGE_WEBDAV_CREDENTIAL` configured,
+run the example from this directory to list files or read one to standard output.
+
+```bash
+go run ./examples/basic
+go run ./examples/basic hello.txt
+```
 
 
 ## License

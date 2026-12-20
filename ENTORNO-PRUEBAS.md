@@ -15,7 +15,7 @@ La máquina permite comenzar las primeras tres fases de la auditoría con las he
 | Alta      | vsftpd                 | `ftp`                    | Reproducir la modalidad de FTP pasivo que usa la integración continua.                                              |
 | Media     | Kubo                   | `ipfs`                   | Proporcionar una API RPC y un gateway locales.                                                                       |
 | Media     | Apache Hadoop          | `hdfs`                   | Ejecutar NameNode y DataNode de prueba con la JVM de la imagen.                                                      |
-| Media     | rclone                 | `webdav`                 | Preparar un servidor de referencia para cuando se implemente el backend.                                             |
+| Media     | rclone                 | `webdav`                 | Verificar WebDAV con el servidor de referencia de la [sección 6.7](#67-webdav-mediante-rclone).                                             |
 | Baja      | MicroCeph              | `cephfs`                 | Usar una máquina virtual desechable para el clúster.                                                               |
 | Baja      | TestPlanet y PostgreSQL | `storj`                  | Reproducir la [red local por TCP](#alternativa-local-con-testplanet-y-postgresql) verificada en F4.10. |
 
@@ -501,19 +501,23 @@ El cliente contacta primero con el NameNode y después con la dirección de dato
 
 ### 6.7. WebDAV mediante rclone
 
-La imagen de [rclone](https://rclone.org/install/) permite levantar [un servidor WebDAV](https://rclone.org/commands/rclone_serve_webdav/) sobre un directorio local del contenedor. El [backend WebDAV](services/webdav/utils.go#L83) sigue sin constructor funcional. Por ahora se puede verificar el servidor independientemente.
+La imagen de [rclone](https://rclone.org/install/) permite levantar [un servidor WebDAV](https://rclone.org/commands/rclone_serve_webdav/) sobre un directorio local del contenedor. El [adaptador WebDAV](services/webdav/utils.go) se conecta en la primera operación. La [suite de integración](services/webdav/tests/storage_test.go) crea una colección exclusiva por prueba y la elimina al terminar. Usar un directorio de pruebas con permiso de escritura y borrado.
 
 ```bash
 almacen_lab pull webdav
 almacen_lab up -d webdav
 curl -fsS --retry 12 --retry-connrefused --retry-delay 1 \
   -u lab:local-dav -X PROPFIND -H 'Depth: 0' http://127.0.0.1:8082/
-printf 'prueba WebDAV' | curl -fsS -u lab:local-dav -T - http://127.0.0.1:8082/prueba.txt
-curl -fsS -u lab:local-dav http://127.0.0.1:8082/prueba.txt
-curl -fsS -u lab:local-dav -X DELETE http://127.0.0.1:8082/prueba.txt
+(
+  cd "$GO_STORAGE_ROOT/services/webdav" || exit 1
+  export STORAGE_WEBDAV_ENDPOINT=http://127.0.0.1:8082
+  export STORAGE_WEBDAV_CREDENTIAL=basic:lab:local-dav
+  export STORAGE_WEBDAV_INTEGRATION_TEST=on
+  go test -mod=readonly -race -count=1 -timeout=180s -v ./...
+)
 ```
 
-La lectura debe devolver el contenido enviado. La primera prueba de conformidad del futuro backend podría repetir esta secuencia. Para detenerlo, ejecutar `almacen_lab stop webdav`.
+La consulta inicial debe devolver un documento XML de estado múltiple. Comprobar que se ejecutaron las cinco pruebas de integración y que no quedaron colecciones `go-storage-test-*` de esta ejecución. Véanse los [resultados de F5.3](#2026-12-20--f53--webdav). Para detenerlo, ejecutar `almacen_lab stop webdav`.
 
 ### 6.8. CephFS mediante MicroCeph en una máquina virtual
 
@@ -623,9 +627,9 @@ Los 27 servicios quedan repartidos en los siguientes grupos. La disponibilidad d
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Local comprobada                     | `memory`, `fs`, `tar`, `zip`                                                                                     | Pasaron las suites locales. [ZIP](#2026-12-20--f52--zip) incluye lecturas de archivos ZIP64 y comparaciones con Info-ZIP.                                                               |
 | Local parcial comprobada             | `oss`, `obs`                                                                                                         | OSS Emulator cubre operaciones básicas de OSS. MinIO permite probar el SDK de OBS según la sección 6.1.                                                                             |
-| Local probada con contenedores       | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs`                                                      | Véanse las ejecuciones por módulo y los ajustes necesarios de GCS en la bitácora.                                                                                                   |
+| Local probada con contenedores       | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs`, `webdav`                                            | Véanse las ejecuciones por módulo y los ajustes necesarios de GCS en la bitácora.                                                                                                   |
 | Local con red de desarrollo          | `storj`                                                                                                                | TestPlanet por TCP con PostgreSQL temporal, un satélite y cuatro nodos. Verificado en F4.10.                                                                                          |
-| Pendiente de implementación         | `webdav`, `cephfs`                                                                                                   | WebDAV y CephFS tienen instrucciones de preparación en este informe.                                                                                                                  |
+| Pendiente de implementación         | `cephfs`                                                                                                             | Este informe incluye las instrucciones de preparación de CephFS.                                                                                                                  |
 | Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI tiene una [simulación HTTPS](#2026-12-19--f51--oci-object-storage). US3 sigue pendiente. |
 
 Para el último grupo, empezar con servidores de prueba de [net/http/httptest](https://pkg.go.dev/net/http/httptest), incluido en Go. Cuando el SDK lo permita, inyectar el endpoint o el transporte HTTP y reproducir respuestas válidas, errores y paginación. Una cuenta específica de pruebas sigue siendo importante para comprobar autenticación, permisos, firmas, límites y particularidades de cada proveedor. Un endpoint compatible con S3 solo ejercita el adaptador nativo del proveedor si ese adaptador utiliza realmente dicho protocolo.
@@ -1264,3 +1268,27 @@ Se comprobó con Docker Compose que los siete servicios de `gostorage-lab` estab
 Cuando las integraciones están desactivadas, la sonda registra tres subpruebas omitidas. Al activar solo HDFS e IPFS, se omitió únicamente FTP. Con las tres activadas se verificaron las capacidades dentro de la prueba de cada proveedor. En dos comprobaciones negativas se retiraron por separado `STORAGE_FTP_ENDPOINT` y `STORAGE_IPFS_GATEWAY`. Ambas fallaron indicando la variable ausente. El CSV generado con las variables de integración presentes coincidió byte por byte con la matriz sin conexión.
 
 **Preparación de F5.3.** Se probó rclone 1.70.3 por HTTP en el puerto 8082. Sin credenciales respondió 401. Con las credenciales del laboratorio se creó una colección temporal y se escribió `niño #1.txt`. La lectura de los bytes 2 a 5 devolvió 206 y el contenido esperado. `PROPFIND` devolvió 207, y `COPY` y `MOVE` devolvieron 201. Se comprobó el contenido después del movimiento y la ausencia de la ruta anterior. Los borrados devolvieron 204 y la consulta final de la colección devolvió 404. Esta comprobación ejercitó el servidor directamente. La integración desde Go sigue pendiente.
+
+### 2026-12-20 · F5.3 · WebDAV
+
+Se usó Go 1.27.5 en Linux sobre `1de6de6` y el contenedor existente `rclone/rclone:1.70.3` del proyecto `gostorage-lab`. La prueba de apertura inicial falló con `connection string is invalid` porque la fábrica solo admitía el directorio de trabajo. Tras incorporar el endpoint y la credencial se verificaron la apertura por cadena, por mapa y por pares.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+(
+  cd services/webdav || exit 1
+  export STORAGE_WEBDAV_ENDPOINT=http://127.0.0.1:8082
+  export STORAGE_WEBDAV_CREDENTIAL=basic:lab:local-dav
+  export STORAGE_WEBDAV_INTEGRATION_TEST=on
+  go generate -mod=readonly ./... && gofmt -w generated.go &&
+    go vet -mod=readonly ./... && go build -mod=readonly ./... &&
+    go test -mod=readonly -race -count=3 -timeout=180s -cover -json ./...
+)
+go vet -mod=readonly ./internal/cmd/audit
+```
+
+En cada una de las tres rondas pasaron 8 [pruebas locales](services/webdav/storage_test.go) y 31 [pruebas y subpruebas contra rclone](services/webdav/tests/storage_test.go), sin fallos ni omisiones. Las pruebas HTTP simularon servidores que ignoran el rango, respuestas parciales, errores de autorización, redirecciones y errores dentro de un estado múltiple. Una regresión detectó que un 404 de propiedad podía hacer que `Delete` devolviera éxito sin haber comprobado la existencia del recurso. Se corrigió la interpretación de `propstat`.
+
+En rclone se ejecutaron las suites comunes de almacenamiento, directorios, copia y movimiento. `TestNestedFiles` comprobó además los nombres con Unicode y caracteres reservados, los rangos al final del archivo, la creación de padres y la conservación del contenido tras una entrada corta y un intento de borrar un directorio no vacío. El [ejemplo](services/webdav/examples/basic/main.go) enumeró y leyó `niño #.txt`. Se comprobó que las colecciones de prueba se habían eliminado.
+
+El adaptador generado y el CSV se reprodujeron sin diferencias en la segunda ejecución. Pasaron las 221 pruebas y subpruebas de la raíz con [FTP, HDFS e IPFS activados](#2026-12-20--sondas-de-ftp-hdfs-e-ipfs). La sonda de WebDAV valida la fábrica sin conectarse. Las transferencias se verificaron por HTTP local. Quedan por contrastar HTTPS y las particularidades de otros servidores en las [pruebas voluntarias](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).

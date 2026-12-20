@@ -905,38 +905,38 @@ webdav,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 webdav,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 webdav,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 webdav,Service,List,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,Copy,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,Create,Storager No,false,zero,panic,,ErrNotImplemented,
-webdav,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,CreateDir,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,CreateLink,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,CreateMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,CreatePage,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,Delete,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-webdav,Storage,Fetch,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,List,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-webdav,Storage,ListBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,ListMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,Metadata,Storager No,false,zero,panic,,ErrNotImplemented,
-webdav,Storage,Move,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,Read,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-webdav,Storage,Stat,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-webdav,Storage,Write,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-webdav,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-webdav,Storage,WritePage,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+webdav,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,CompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,Copy,Copier Yes,true,delegate,body,,ok,true
+webdav,Storage,Create,Storager Yes,true,delegate,body,,ok,true
+webdav,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,CreateDir,Direr Yes,true,delegate,body,,ok,true
+webdav,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,CreateMultipart,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,Delete,Storager Yes,true,delegate,body,,ok,true
+webdav,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,List,Storager Yes,true,delegate,body,,ok,true
+webdav,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,ListMultipart,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
+webdav,Storage,Move,Mover Yes,true,delegate,body,,ok,true
+webdav,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,Read,Storager Yes,true,delegate,body,,ok,true
+webdav,Storage,Stat,Storager Yes,true,delegate,body,,ok,true
+webdav,Storage,Write,Storager Yes,true,delegate,body,,ok,true
+webdav,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,ok,false
+webdav,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 zip,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 zip,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 zip,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,

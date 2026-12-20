@@ -176,6 +176,9 @@ func main() {
 		location = "us-ashburn-1"
 	case "tar", "zip":
 		endpoint = "file:" + os.Args[1] + "/empty." + backend.Type
+	case "webdav":
+		endpoint = "http://127.0.0.1:1/dav/"
+		credential = "basic:audit:offline"
 	case "storj":
 		// Synthetic grant for a nonexistent satellite at 127.0.0.1:1.
 		grant, err := os.ReadFile("testdata/offline-grant.txt")

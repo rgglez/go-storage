@@ -11,29 +11,27 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-//
-// Example code for the webdav (WebDAV) service.
-//
-// NOTE: This service is NOT YET IMPLEMENTED. NewStorager will panic at runtime.
 package webdav_test
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/rgglez/go-storage/services/webdav"
+	"github.com/rgglez/go-storage/v5/pairs"
 )
 
-// ExampleNewStorager documents the intended initialization API for WebDAV.
-//
-// WARNING: This service is not yet implemented. Calling NewStorager will panic.
-//
-// Intended usage once implemented:
-//
-//	_, _ = webdav.NewStorager(
-//	    pairs.WithEndpoint("https://dav.example.com"),
-//	    pairs.WithCredential("basic:USERNAME:PASSWORD"),
-//	)
 func ExampleNewStorager() {
-	_ = webdav.NewStorager // not yet implemented; see examples/basic/main.go
-	fmt.Println("webdav: not yet implemented")
+	store, err := webdav.NewStorager(
+		pairs.WithEndpoint("https://dav.example.org/files/"),
+		pairs.WithCredential(os.Getenv("STORAGE_WEBDAV_CREDENTIAL")),
+		pairs.WithWorkDir("/docs/"),
+	)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	if _, err := store.Read("hello.txt", os.Stdout, pairs.WithSize(80)); err != nil {
+		fmt.Println(err)
+	}
 }

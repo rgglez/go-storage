@@ -37,9 +37,9 @@ All **27** service backends live in [`services/`](../../services/) as independen
 | Tier | Services |
 |------|----------|
 | Stable (17) | azblob, azfile, bos, cos, dropbox, fs, ftp, gcs, gdrive, ipfs, kodo, memory, minio, obs, oss, qingstor, s3 |
-| Beta (5) | hdfs, ocios, tar, uss, zip |
+| Beta (6) | hdfs, ocios, tar, uss, webdav, zip |
 | Alpha (2) | onedrive, storj |
-| Stub (3) | cephfs, us3, webdav |
+| Stub (2) | cephfs, us3 |
 
 ---
 

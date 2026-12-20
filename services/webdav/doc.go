@@ -13,7 +13,7 @@
 // limitations under the License.
 //
 /*
-Package webdav provided support for webdav archive files.
+Package webdav provides storage backed by a WebDAV server.
 */
 package webdav
 

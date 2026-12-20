@@ -14,78 +14,158 @@
 package webdav
 
 import (
+	"context"
 	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
 
-// Service is the webdav config.
-// It is not usable, only for generate code
+// Service exists for the generated API. WebDAV has no bucket operations.
 type Service struct {
-	f Factory
-
-	defaultPairs types.DefaultServicePairs
-	features     types.ServiceFeatures
-
+	features types.ServiceFeatures
 	types.UnimplementedServicer
 }
 
-// String implements Servicer.String
-func (s *Service) String() string {
-	return fmt.Sprintf("Servicer webdav")
-}
+func (s *Service) String() string { return "Servicer webdav" }
 
-// NewServicer is not usable, only for generate code
-func NewServicer(pairs ...types.Pair) (types.Servicer, error) {
-	f := Factory{}
-	err := f.WithPairs(pairs...)
-	if err != nil {
+func NewServicer(opts ...types.Pair) (types.Servicer, error) {
+	var f Factory
+	if err := f.WithPairs(opts...); err != nil {
 		return nil, err
 	}
 	return f.NewServicer()
 }
 
-// newService is not usable, only for generate code
-func (f *Factory) newService() (srv *Service, err error) {
-	srv = &Service{
-		defaultPairs: f.serviceDefaults(),
-		f:            *f,
-		features:     f.serviceFeatures(),
-	}
-	return
-}
-
-// Storage is the example client.
+// Storage addresses a working directory under one WebDAV endpoint.
 type Storage struct {
-	f Factory
-
-	defaultPairs types.DefaultStoragePairs
-	features     types.StorageFeatures
-
+	base                    url.URL
+	user, password, workDir string
+	defaultPairs            types.DefaultStoragePairs
+	features                types.StorageFeatures
 	types.UnimplementedStorager
 }
 
-// String implements Storager.String
 func (s *Storage) String() string {
-	panic("implement me")
+	return fmt.Sprintf("Storager webdav {Endpoint: %s, WorkDir: %s}", s.base.String(), s.workDir)
 }
 
-// NewStorager will create Storager only.
-func NewStorager(pairs ...types.Pair) (types.Storager, error) {
-	f := Factory{}
-	err := f.WithPairs(pairs...)
-	if err != nil {
+// NewStorager validates the configuration. Authentication happens on the first request.
+func NewStorager(opts ...types.Pair) (types.Storager, error) {
+	var f Factory
+	if err := f.WithPairs(opts...); err != nil {
 		return nil, err
 	}
-	return f.newStorage()
+	return f.NewStorager()
 }
 
-// Return a nil interface until the storage operations are implemented.
 func (f *Factory) newStorage() (types.Storager, error) {
-	return nil, services.InitError{Op: "new_storager", Type: Type, Err: types.ErrNotImplemented}
+	invalid := func(field string) error {
+		return services.InitError{Op: "new_storager", Type: Type, Err: fmt.Errorf("invalid %s: %w", field, services.ErrRestrictionDissatisfied)}
+	}
+	u, err := url.Parse(f.Endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || !validPath(strings.Trim(u.Path, "/")) {
+		return nil, invalid("endpoint")
+	}
+	u.Path = strings.TrimRight(u.Path, "/")
+	u.RawPath = ""
+	cred, ok := strings.CutPrefix(f.Credential, "basic:")
+	user, password, sep := strings.Cut(cred, ":")
+	if !ok || !sep || user == "" || password == "" {
+		return nil, invalid("credential")
+	}
+	work := strings.Trim(f.WorkDir, "/")
+	if !validPath(work) {
+		return nil, invalid("work_dir")
+	}
+	if work != "" {
+		work += "/"
+	}
+	return &Storage{base: *u, user: user, password: password, workDir: "/" + work, features: f.storageFeatures(), defaultPairs: f.storageDefaults()}, nil
+}
+
+func validPath(name string) bool {
+	return name == "" || (name != "." && fs.ValidPath(name) && !strings.ContainsAny(name, "\\\x00"))
+}
+
+// Absolute paths must include the configured working directory.
+func (s *Storage) relative(name string) (string, error) {
+	if strings.HasPrefix(name, "/") {
+		if name == strings.TrimSuffix(s.workDir, "/") {
+			return "", nil
+		}
+		var ok bool
+		name, ok = strings.CutPrefix(name, s.workDir)
+		if !ok {
+			return "", services.ErrRestrictionDissatisfied
+		}
+	}
+	name = strings.TrimSuffix(name, "/")
+	if !validPath(name) {
+		return "", services.ErrRestrictionDissatisfied
+	}
+	return name, nil
+}
+
+func (s *Storage) address(name string) string {
+	u := s.base
+	u.Path += s.workDir + name
+	return u.String()
 }
 
 func (s *Storage) formatError(op string, err error, path ...string) error {
-	panic("implement me")
+	if err == nil {
+		return nil
+	}
+	return services.StorageError{Op: op, Err: err, Storager: s, Path: path}
+}
+
+// A redirected DAV method may change its target or become a GET.
+var client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+func (s *Storage) request(ctx context.Context, method, name string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, s.address(name), body)
+	if err != nil {
+		return nil, err
+	}
+	req.SetBasicAuth(s.user, s.password)
+	req.Header.Set("Accept-Encoding", "identity")
+	return req, nil
+}
+
+func statusError(code int) error {
+	cause := services.ErrUnexpected
+	switch code {
+	case 401, 403:
+		cause = services.ErrPermissionDenied
+	case 404, 410:
+		cause = services.ErrObjectNotExist
+	case 409, 412, 423:
+		cause = services.ErrRestrictionDissatisfied
+	case 429:
+		cause = services.ErrRequestThrottled
+	case 500, 502, 503, 504, 507:
+		cause = services.ErrServiceInternal
+	}
+	return fmt.Errorf("WebDAV HTTP %d: %w", code, cause)
+}
+
+// A 207 response can contain failures. Only PROPFIND accepts it as a result.
+func send(req *http.Request, accepted ...int) error {
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	for _, code := range accepted {
+		if resp.StatusCode == code {
+			return nil
+		}
+	}
+	return statusError(resp.StatusCode)
 }

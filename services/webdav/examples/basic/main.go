@@ -11,28 +11,50 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-//
-// Basic example for the webdav (WebDAV) service.
-//
-// WARNING: This service is NOT YET IMPLEMENTED.
-// This program exits immediately with an error message.
-// See https://github.com/rgglez/go-storage/issues for implementation status.
-//
-// Intended usage (once implemented):
-//
-//	WEBDAV_ENDPOINT=https://dav.example.com \
-//	WEBDAV_CREDENTIAL=basic:USERNAME:PASSWORD \
-//	go run main.go
+// List the configured WebDAV directory or stream one file to standard output.
 package main
 
 import (
+	"errors"
 	"fmt"
+	"log"
 	"os"
+
+	"github.com/rgglez/go-storage/services/webdav"
+	"github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/types"
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "ERROR: webdav service is not yet implemented.")
-	fmt.Fprintln(os.Stderr, "The WebDAV backend has been defined but the implementation is pending.")
-	fmt.Fprintln(os.Stderr, "See https://github.com/rgglez/go-storage for updates.")
-	os.Exit(1)
+	if len(os.Args) > 2 {
+		log.Fatal("usage: go run ./examples/basic [file]")
+	}
+	store, err := webdav.NewStorager(
+		pairs.WithEndpoint(os.Getenv("STORAGE_WEBDAV_ENDPOINT")),
+		pairs.WithCredential(os.Getenv("STORAGE_WEBDAV_CREDENTIAL")),
+		pairs.WithWorkDir(os.Getenv("STORAGE_WEBDAV_WORK_DIR")),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(os.Args) == 2 {
+		if _, err := store.Read(os.Args[1], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	it, err := store.List("")
+	if err != nil {
+		log.Fatal(err)
+	}
+	for {
+		o, err := it.Next()
+		if errors.Is(err, types.IterateDone) {
+			return
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(o.Path)
+	}
 }

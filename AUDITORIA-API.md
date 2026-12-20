@@ -329,7 +329,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 
 - [x] **F5.1** OCI Object Storage. Dar prioridad a la discrepancia con su clasificación estable.
 - [x] **F5.2** ZIP. Aprovechar los casos de TAR para las pruebas locales de archivos de solo lectura.
-- [ ] **F5.3** WebDAV. Verificar la interoperabilidad contra un servidor de pruebas.
+- [x] **F5.3** WebDAV. Verificar la interoperabilidad contra un servidor de pruebas.
 - [ ] **F5.4** US3. Cubrir la administración de buckets y las operaciones de objetos.
 - [ ] **F5.5** CephFS. Resolver las dependencias y preparar un entorno de integración específico.
 
@@ -785,3 +785,14 @@ La [sonda de constructores](internal/cmd/audit/probe.go.tmpl) devolvía `pending
 Con los tres servidores activos pasaron las 221 pruebas y subpruebas de la raíz sin omisiones. Además, pasaron las 88 pruebas y subpruebas de [integración en el laboratorio](ENTORNO-PRUEBAS.md#2026-12-20--sondas-de-ftp-hdfs-e-ipfs). La matriz sin conexión se reprodujo sin cambios.
 
 **Siguiente paso.** F5.3. El servidor de rclone ya respondió a las operaciones de WebDAV por HTTP. Revisar [los metadatos](services/webdav/internal/cmd/meta.go) y [el constructor](services/webdav/utils.go), reproducir el fallo de apertura desde Go y comprobar las operaciones de la sección 5.1 contra [el servidor de rclone](ENTORNO-PRUEBAS.md#67-webdav-mediante-rclone).
+
+### 2026-12-20 · F5.3 · WebDAV
+
+**Completada contra rclone 1.70.3** en `maintenance/api-audit`, sobre `1de6de6`. Se reprodujo el rechazo de la cadena de conexión documentada. La [fábrica](services/webdav/utils.go) acepta un endpoint HTTP o HTTPS con ruta base, autenticación Basic y un directorio de trabajo. Valida la configuración localmente y se autentica al ejecutar las operaciones.
+
+- La [implementación](services/webdav/storage.go) habilita las siete operaciones de almacenamiento, `CreateDir`, `Copy` y `Move`. `Create` construye una referencia local. `Write` prepara la longitud declarada antes del PUT para detectar lectores incompletos sin truncar el destino. Las entradas mayores de 8 MiB usan un archivo temporal. `Read` admite rangos incluso si el servidor responde con el archivo completo.
+- [PROPFIND](services/webdav/properties.go) obtiene los metadatos y los hijos inmediatos de una colección. Se distingue entre propiedades opcionales ausentes y recursos inexistentes. Se rechazan las respuestas que identifican rutas ajenas a la consulta. El listado requiere una respuesta completa del servidor y carece de token de reanudación.
+- Las copias y los movimientos se ejecutan en el servidor y se limitan a archivos. El adaptador comprueba el destino y rechaza el borrado del directorio de trabajo y de colecciones con hijos visibles. Las comprobaciones previas y las modificaciones son solicitudes independientes. No se adquieren bloqueos frente a cambios concurrentes.
+- La [matriz](docs/README/API-MATRIX.csv) cambió en las 32 filas de almacenamiento de WebDAV. Las diez operaciones habilitadas coinciden con la [ficha](docs/README/services/webdav.md), los metadatos y la instancia. El módulo queda en **Beta**. Las [pruebas](ENTORNO-PRUEBAS.md#2026-12-20--f53--webdav) cubrieron HTTP local con rclone. En [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) se solicita contrastar el comportamiento en Nextcloud, ownCloud y Apache mod_dav con acceso autorizado.
+
+**Siguiente paso.** F5.4. Contrastar [la ficha de US3](docs/README/services/us3.md) con [los metadatos](services/us3/internal/cmd/meta.go) y [los constructores](services/us3/utils.go). Preparar pruebas locales de autenticación, administración de buckets, operaciones de objetos, paginación y multipart.

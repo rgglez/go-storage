@@ -15,15 +15,24 @@ package main
 
 import (
 	def "github.com/rgglez/go-storage/v5/definitions"
+	"github.com/rgglez/go-storage/v5/types"
 )
 
 var Metadata = def.Metadata{
-	Name:  "webdav",
-	Pairs: []def.Pair{},
-	Infos: []def.Info{},
-	Factory: []def.Pair{
-		def.PairWorkDir,
-	},
+	Name:    "webdav",
+	Factory: []def.Pair{def.PairEndpoint, def.PairCredential, def.PairWorkDir},
 	Service: def.Service{},
-	Storage: def.Storage{},
+	Storage: def.Storage{
+		Features: types.StorageFeatures{
+			Create: true, CreateDir: true, Copy: true, Move: true,
+			Delete: true, List: true, Metadata: true, Read: true, Stat: true,
+			Write: true, WriteEmptyObject: true,
+		},
+		Create: []def.Pair{def.PairObjectMode},
+		Delete: []def.Pair{def.PairObjectMode},
+		Stat:   []def.Pair{def.PairObjectMode},
+		List:   []def.Pair{def.PairListMode},
+		Read:   []def.Pair{def.PairOffset, def.PairSize, def.PairIoCallback},
+		Write:  []def.Pair{def.PairContentType, def.PairIoCallback},
+	},
 }
