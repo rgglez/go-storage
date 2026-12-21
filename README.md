@@ -117,7 +117,7 @@ Each storage backend has its own reference page covering installation, configura
 | [oss](services/oss/) | [Aliyun Object Storage Service](https://www.aliyun.com/product/oss) | [docs](docs/README/services/oss.md) | Stable |
 | [qingstor](services/qingstor/) | [QingStor Object Storage](https://www.qingcloud.com/products/qingstor/) | [docs](docs/README/services/qingstor.md) | Stable |
 | [s3](services/s3/) | [Amazon S3](https://aws.amazon.com/s3/) (and S3-compatible services) | [docs](docs/README/services/s3.md) | Stable |
-| [cephfs](services/cephfs/) | [Ceph Filesystem](https://docs.ceph.com/en/latest/cephfs/) | [docs](docs/README/services/cephfs.md) | Stub |
+| [cephfs](services/cephfs/) | [Ceph Filesystem](https://docs.ceph.com/en/latest/cephfs/) | [docs](docs/README/services/cephfs.md) | Beta |
 | [hdfs](services/hdfs/) | [Hadoop Distributed File System](https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-hdfs/HdfsDesign.html) | [docs](docs/README/services/hdfs.md) | Beta |
 | [tar](services/tar/) | TAR archive files | [docs](docs/README/services/tar.md) | Beta |
 | [us3](services/us3/) | [UCloud Object Storage](https://www.ucloud.cn/site/product/ufile.html) | [docs](docs/README/services/us3.md) | Beta |
@@ -131,7 +131,6 @@ Each storage backend has its own reference page covering installation, configura
 - **Stable** — Production-ready and fully integration-tested.
 - **Beta** — Implemented but not fully integration-tested.
 - **Alpha** — Still under active development.
-- **Stub** — The storage constructor returns an error matching `types.ErrNotImplemented`.
 
 ### 🧠 `docs/rfcs/` — Request for Comments
 

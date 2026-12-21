@@ -1,6 +1,6 @@
 # cephfs
 
-cephfs service support for [go-storage](https://github.com/rgglez/go-storage)
+Use [go-storage](https://github.com/rgglez/go-storage) with an existing Linux kernel CephFS mount. See [configuration and examples](../../docs/README/services/cephfs.md).
 
 ## License
 

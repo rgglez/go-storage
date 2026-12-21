@@ -16,8 +16,8 @@ La máquina permite comenzar las primeras tres fases de la auditoría con las he
 | Media     | Kubo                   | `ipfs`                   | Proporcionar una API RPC y un gateway locales.                                                                       |
 | Media     | Apache Hadoop          | `hdfs`                   | Ejecutar NameNode y DataNode de prueba con la JVM de la imagen.                                                      |
 | Media     | rclone                 | `webdav`                 | Verificar WebDAV con el servidor de referencia de la [sección 6.7](#67-webdav-mediante-rclone).                                             |
-| Baja      | MicroCeph              | `cephfs`                 | Usar una máquina virtual desechable para el clúster.                                                               |
-| Baja      | TestPlanet y PostgreSQL | `storj`                  | Reproducir la [red local por TCP](#alternativa-local-con-testplanet-y-postgresql) verificada en F4.10. |
+| Baja      | MicroCeph               | `cephfs`                 | Usar la máquina virtual `cephfs` de [QEMU/KVM](#68-cephfs-mediante-microceph-en-una-máquina-virtual).                |
+| Baja      | TestPlanet y PostgreSQL | `storj`                  | Usar la [red local por TCP](#alternativa-local-con-testplanet-y-postgresql) verificada el 21 de diciembre.           |
 
 **Alcance de la verificación.** Se inspeccionaron programas, servicios, imágenes locales, puertos, dependencias Go y workflows. Se ejecutaron las pruebas de las secciones 3 y 4. Para las instalaciones propuestas se consultaron fuentes oficiales y manifiestos de imágenes. La configuración de Compose se validó sintácticamente. Queda pendiente descargar las capas, construir MinIO, arrancar los contenedores y comprobar las integraciones. No se instaló software ni se cambió la configuración del sistema durante el diagnóstico.
 
@@ -521,26 +521,123 @@ La consulta inicial debe devolver un documento XML de estado múltiple. Comproba
 
 ### 6.8. CephFS mediante MicroCeph en una máquina virtual
 
-El [constructor de CephFS](services/cephfs/utils.go#L80) todavía produce `panic`. Aplazar la preparación del clúster hasta abordar F5.5 de la auditoría. Para este caso se propone una máquina virtual Ubuntu Server desechable con `snapd`, red privada y espacio para el sistema y tres archivos de 4 GiB. La máquina virtual permite aislar los servicios de almacenamiento, los dispositivos de bucle y los permisos de administración del equipo Debian.
+El laboratorio utiliza [QEMU con KVM en Debian](https://wiki.debian.org/KVM). KVM proporciona la aceleración por hardware, libvirt administra la máquina virtual y su red, y virt-manager permite usar la consola gráfica. El clúster de MicroCeph y sus discos de prueba se preparan dentro de Ubuntu Server. El [adaptador de CephFS](services/cephfs/) utiliza el montaje del kernel en Debian. El [constructor](services/cephfs/utils.go) comprueba que el directorio existe y pertenece a CephFS. El anfitrión se encarga de la autenticación.
 
-Ejecutar **dentro de la máquina virtual nueva** los pasos de [MicroCeph](https://github.com/canonical/microceph) y [creación de volúmenes de CephFS](https://docs.ceph.com/en/latest/cephfs/fs-volumes/). El ejemplo usa archivos de bucle y no requiere entregar discos físicos al clúster.
+**Si se reutiliza este equipo**, pasar directamente a la [comprobación del anfitrión](#comprobar-el-anfitrión-debian). El 21 de diciembre de 2026 se encontró la máquina `cephfs` en ejecución. No hace falta crear otra ni repetir la inicialización de un clúster existente.
+
+#### Preparar un anfitrión Debian nuevo
+
+Ejecutar en Debian con una cuenta que vaya a administrar las máquinas virtuales del sistema.
+
+```bash
+sudo apt update
+sudo apt install qemu-system-x86 qemu-utils libvirt-daemon-system libvirt-clients virt-manager
+sudo adduser "$USER" libvirt
+```
+
+Si la cuenta aún no pertenece al grupo `kvm`, añadirla con `sudo adduser "$USER" kvm`. Tras modificar los grupos, cerrar la sesión de escritorio y volver a entrar. La cuenta del laboratorio ya figura en ambos grupos. Una terminal o un agente iniciado antes del cambio puede conservar los permisos anteriores.
+
+#### Comprobar el anfitrión Debian
+
+```bash
+id -nG
+virt-host-validate qemu
+virsh --readonly -c qemu:///system list --all
+virsh --readonly -c qemu:///system net-list --all
+```
+
+Comprobar que las pruebas de virtualización por hardware y de acceso a `/dev/kvm` indiquen `PASS`. En este equipo con AMD-V se verificaron QEMU 11.1.4, libvirt 12.10.0 y virt-manager 5.1.0. Hubo dos avisos relacionados con el controlador de dispositivos de cgroups para usuarios sin privilegios y las extensiones de virtualización confidencial. La máquina `cephfs` estaba activa con KVM.
+
+La red `default` utiliza NAT. Estaba activa y tenía deshabilitado el arranque automático. Si aparece inactiva tras reiniciar Debian, ejecutar `virsh -c qemu:///system net-start default` antes de arrancar la máquina. Para habilitar su inicio automático de forma opcional, usar `virsh -c qemu:///system net-autostart default`.
+
+#### Crear o reutilizar la máquina de CephFS
+
+Abrir `virt-manager --connect qemu:///system`. Si ya aparece `cephfs`, abrir su consola. Si está apagada, iniciarla desde la interfaz o con `virsh -c qemu:///system start cephfs`. Para crearla en otro equipo, seleccionar **Crear una nueva máquina virtual**, elegir la imagen ISO de Ubuntu Server y personalizar el hardware antes de iniciar la instalación.
+
+| Recurso | Configuración observada en libvirt |
+|---|---|
+| Nombre y perfil del sistema | `cephfs`, Ubuntu 24.04 LTS |
+| Procesador y memoria | 4 CPU virtuales y 8 GiB de RAM |
+| Disco del sistema | `vda` de 40 GiB, formato QCOW2 y bus VirtIO |
+| Red | Adaptador VirtIO en la red NAT `default` |
+
+En una instalación nueva, reservar espacio dentro del sistema de archivos de Ubuntu para los tres archivos de 2 GiB que se usaron en este laboratorio, además del sistema y los registros. Para consultar la dirección que asignó el servidor DHCP de libvirt, ejecutar en Debian `virsh --readonly -c qemu:///system domifaddr cephfs --source lease`. La consola de virt-manager también permite trabajar sin SSH.
+
+#### Preparar y verificar MicroCeph dentro de Ubuntu
+
+Desde la consola de la máquina virtual, comprobar primero el espacio disponible con `df -h /var` y la instalación con `snap list microceph`. Si MicroCeph ya está instalado, consultar `sudo microceph status` y `sudo microceph.ceph fs ls` antes de crear recursos. Si el volumen `gostorage` ya existe, pasar a las comprobaciones finales.
+
+En una máquina nueva con `snapd`, crear el [clúster de un nodo de MicroCeph](https://github.com/canonical/microceph) con dispositivos de bucle. Ejecutar este bloque una sola vez. Repetir `disk add` agregaría otros tres dispositivos.
 
 ```bash
 sudo snap install microceph
 sudo microceph cluster bootstrap
-sudo microceph disk add loop,4G,3
+sudo microceph disk add loop,2G,3
 sudo microceph status
 sudo microceph.ceph status
-sudo microceph.ceph fs volume create gostorage
+```
+
+Cuando los tres servicios de almacenamiento (OSD) estén activos y dentro del clúster, crear el [volumen de CephFS](https://docs.ceph.com/en/latest/cephfs/fs-volumes/) con `sudo microceph.ceph fs volume create gostorage`. Si el nodo carece de un servidor de metadatos (MDS), [habilitarlo](https://canonical.com/ceph/docs/v19.2.0squid/reference/commands/enable/) con `sudo microceph enable mds`.
+
+```bash
+sudo microceph.ceph status
 sudo microceph.ceph fs ls
 sudo microceph.ceph fs status gostorage
 ```
 
-Confirmar que los tres OSD estén activos y que haya un MDS activo para el sistema de archivos. Si falta el MDS, revisar la configuración de los servicios del clúster antes de probar el cliente. El clúster por sí solo no implementa el backend Go. Aún hay que decidir si se accederá mediante una biblioteca nativa o un montaje CephFS y definir la autenticación de prueba. Para pausar el entorno, apagar la máquina virtual de forma ordenada.
+Verificar que aparezcan tres OSD en estado `up` e `in`, el volumen `gostorage` y un MDS activo. Mantener la máquina encendida mientras Debian tenga montado el volumen.
+
+**Verificación del 21 de diciembre de 2026.** En la consola de Ubuntu, Ceph Squid 19.2.3 mostró el volumen `gostorage` con el MDS `cephfs` activo. Durante el arranque solo dos OSD estaban en estado `up` y apareció `HEALTH_WARN`. En la comprobación posterior, el usuario confirmó que el clúster estaba sano y los tres OSD estaban en estado `up`.
+
+Desde Debian se confirmó la dirección de la máquina en la concesión DHCP de libvirt y se recibió el saludo del protocolo Ceph v2 en `192.168.122.147:3300`. La dirección puede cambiar.
+
+#### Montar el volumen en Debian
+
+El laboratorio usa [el cliente del kernel](https://docs.ceph.com/en/squid/cephfs/mount-using-kernel-driver/) y `ceph-common` 20.2.5. La [identidad CephX](https://docs.ceph.com/en/squid/cephfs/client-auth/) `client.gostorage` tiene acceso de lectura y escritura a la raíz del volumen de pruebas `gostorage`. Debian utiliza `/etc/ceph/ceph.conf` y `/etc/ceph/ceph.client.gostorage.keyring`. Mantener este último archivo con permisos `0600`, fuera del repositorio.
+
+En una sesión nueva, comprobar el montaje con `findmnt -M /mnt/gostorage -o TARGET,FSTYPE,SOURCE`. Si ya aparece el volumen correcto con tipo `ceph`, pasar directamente a las pruebas. Para volver a montarlo con la configuración existente, ejecutar en Debian lo siguiente.
+
+```bash
+sudo mkdir -p /mnt/gostorage
+sudo mount -t ceph gostorage@.gostorage=/ /mnt/gostorage
+findmnt -M /mnt/gostorage -o TARGET,FSTYPE,SOURCE
+```
+
+Tras verificar el montaje, si falta el directorio de pruebas, crearlo una sola vez con `sudo install -d -m 700 -o "$USER" /mnt/gostorage/tests` desde la cuenta que ejecutará Go.
+
+#### Probar el adaptador CephFS
+
+Desde la raíz del repositorio, ejecutar las [pruebas de F5.5](#2026-12-21--f55--cephfs). Basta con indicar la ruta absoluta del directorio de trabajo. El proceso de Go utiliza los permisos del usuario sobre el montaje existente. Mantener el volumen montado durante toda la ejecución y cerrar las instancias antes de desmontarlo.
+
+#### Comprobación adicional del montaje con el adaptador FS
+
+Ejecutar desde la raíz del repositorio. El bloque comprueba el volumen y la ubicación del directorio antes de escribir. Se compila el binario en Debian y se dirige únicamente el almacenamiento temporal de las pruebas a CephFS.
+
+```bash
+(
+  set -eu
+  export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+  cd services/fs
+  findmnt -rn -M /mnt/gostorage -t ceph -o SOURCE | grep -E '^gostorage@[^.]+\.gostorage=/$'
+  test "$(realpath /mnt/gostorage/tests)" = /mnt/gostorage/tests
+  test "$(findmnt -rn -T /mnt/gostorage/tests -o TARGET)" = /mnt/gostorage
+  test -w /mnt/gostorage/tests
+  tmp=$(mktemp -d /mnt/gostorage/tests/fs-check.XXXXXXXX)
+  trap 'rmdir -- "$tmp"' EXIT
+  STORAGE_FS_INTEGRATION_TEST=on go test -mod=readonly -race -count=1 -v \
+    -timeout=3m -exec "env TMPDIR=$tmp" ./tests
+)
+```
+
+El 21 de diciembre de 2026, sobre `de6d77d`, pasaron las 32 pruebas y subpruebas de [FS](services/fs/tests/storage_test.go) sin omisiones. Se comprobaron lecturas por rangos, escrituras, metadatos, listados, eliminación, directorios, anexado, copias, movimientos y enlaces. Se verificó que el directorio temporal desapareció al finalizar. Esta comprobación se ejecutó con el adaptador genérico de archivos. La siguiente entrada sobre [F5.5](#2026-12-21--f55--cephfs) recoge la integración del adaptador específico.
+
+Antes de apagar la máquina virtual, cerrar los procesos que utilicen el volumen y ejecutar `sudo umount /mnt/gostorage` en Debian. Una vez desmontado, apagar Ubuntu desde su consola o solicitar el apagado con `virsh -c qemu:///system shutdown cephfs`.
 
 ### 6.9. Red local de Storj con Docker Compose
 
-Para reproducir la prueba de F4.10, usar [TestPlanet y PostgreSQL](#alternativa-local-con-testplanet-y-postgresql).
+**Para ejecutar las pruebas del adaptador**, usar [TestPlanet y PostgreSQL](#alternativa-local-con-testplanet-y-postgresql). La [comprobación del 21 de diciembre](#2026-12-21--storj-con-testplanet-y-storj-up) confirmó que esta opción funciona por TCP. El procedimiento de Docker Compose sigue bloqueado por el registro de imágenes de Storj Up v1.2.11.
+
+Antes de descargar imágenes o solicitar credenciales, comprobar el registro con `getent ahosts img.dev.storj.io`. Si ya existe el proyecto, ejecutar desde su directorio `docker compose -p gostorage-storj config --images` y comparar con `docker image ls`. Si el dominio no se resuelve y faltan las imágenes, pasar a TestPlanet. Una validación correcta de Compose solo confirma la configuración.
 
 **Incidencia del 19 de diciembre de 2026.** Storj Up v1.2.11 generó referencias a `img.dev.storj.io/storjup/` para `storj:1.125.2`, `edge:1.97.0` y `spanner-emulator:1.5.31`. El DNS del laboratorio y Google Public DNS devolvieron `NXDOMAIN` para ese registro. Con esas imágenes ausentes, el satélite no arrancó y `credentials` siguió reintentando en el puerto 7777. El aviso sobre el campo obsoleto `version` es independiente. Antes de repetir la instalación, comprobar que se puede resolver el registro de las imágenes de la versión elegida.
 
@@ -617,7 +714,7 @@ Una vez preparada la caché, ejecutar desde la raíz de go-storage con las desca
 )
 ```
 
-El resultado de la prueba completa se registra en [F4.10](#2026-12-19--f410--azure-files-y-storj).
+Los resultados se registran en [F4.10](#2026-12-19--f410--azure-files-y-storj) y en la [comprobación del 21 de diciembre](#2026-12-21--storj-con-testplanet-y-storj-up).
 
 ## 7. Cobertura prevista y servicios externos
 
@@ -629,7 +726,7 @@ Los 27 servicios quedan repartidos en los siguientes grupos. La disponibilidad d
 | Local parcial comprobada             | `oss`, `obs`, `us3`                                                                                                         | OSS Emulator cubre operaciones básicas de OSS. MinIO permite probar el SDK de OBS y las operaciones de objetos de [US3](#2026-12-21--f54--us3).                                                                             |
 | Local probada con contenedores       | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs`, `webdav`                                            | Véanse las ejecuciones por módulo y los ajustes necesarios de GCS en la bitácora.                                                                                                   |
 | Local con red de desarrollo          | `storj`                                                                                                                | TestPlanet por TCP con PostgreSQL temporal, un satélite y cuatro nodos. Verificado en F4.10.                                                                                          |
-| Pendiente de implementación         | `cephfs`                                                                                                             | Este informe incluye las instrucciones de preparación de CephFS.                                                                                                                  |
+| Local con máquina virtual           | `cephfs` | [MicroCeph en QEMU/KVM](#68-cephfs-mediante-microceph-en-una-máquina-virtual) con montaje del kernel de Linux. Se verificaron las [14 operaciones habilitadas](#2026-12-21--f55--cephfs). |
 | Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `ocios`, `onedrive`, `qingstor`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI tiene una [simulación HTTPS](#2026-12-19--f51--oci-object-storage). |
 
 Para el último grupo, empezar con servidores de prueba de [net/http/httptest](https://pkg.go.dev/net/http/httptest), incluido en Go. Cuando el SDK lo permita, inyectar el endpoint o el transporte HTTP y reproducir respuestas válidas, errores y paginación. Una cuenta específica de pruebas sigue siendo importante para comprobar autenticación, permisos, firmas, límites y particularidades de cada proveedor. Un endpoint compatible con S3 solo ejercita el adaptador nativo del proveedor si ese adaptador utiliza realmente dicho protocolo.
@@ -1325,3 +1422,43 @@ almacen_lab stop minio
 - Pasaron 29 [pruebas y subpruebas de integración](services/us3/tests/storage_test.go) por ronda sobre MinIO. `TestMultipartRoundTrip` comparó los bytes publicados después de reanudar, confirmar las partes en orden inverso y cancelar una segunda carga. `TestFailedCommit` comprobó que se puede reintentar tras enviar un ETag incorrecto y que una escritura incompleta conserva el contenido anterior. El ejemplo de listado terminó sin errores. AWS CLI encontró cero objetos y cero cargas pendientes bajo `audit-`. MinIO volvió a quedar detenido.
 - Hubo dos omisiones por ronda. `TestListEmptyDir` requiere `CreateDir`, que está deshabilitado. `TestBucketLookup` requiere la API de administración de UCloud. La [prueba opcional](docs/README/services/us3.md#integration-tests) consulta un bucket existente. El [código 15014](https://docs.ucloud.cn/api/ufile-api/error_code) impide borrar un bucket durante sus primeros 20 minutos, por lo que la creación y la eliminación se comprobaron solo en la simulación.
 - La regeneración de `generated.go` y de la matriz produjo archivos idénticos en la segunda ejecución. La auditoría raíz con `STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...` registró 221 pruebas y subpruebas satisfactorias. Se omitieron las tres sondas de almacenamiento de FTP, HDFS e IPFS porque sus integraciones estaban desactivadas. No se utilizaron cuentas externas.
+
+### 2026-12-21 · Storj con TestPlanet y Storj Up
+
+En la revisión `de6d77d` se ejecutó el [ensayo de TestPlanet](#alternativa-local-con-testplanet-y-postgresql) con Go 1.27.5, Storj v1.143.2 y PostgreSQL 18.7. Se antepuso `/usr/lib/postgresql/18/bin` a las herramientas de PostgreSQL 19 en `PATH` para ejecutar la versión 18. La prueba usó TCP, un satélite y cuatro nodos locales con las descargas de Go desactivadas.
+
+**TestPlanet funcionó.** Pasaron 29 pruebas y subpruebas del [adaptador de Storj](services/storj/tests/storage_test.go) con el detector de carreras. Se ejecutaron `TestStorager`, `TestServicer`, `TestNonEmptyBucket` y `TestInterruptedWrite`. Solo se omitió `TestListEmptyDir` porque el adaptador carece de `CreateDir`. Después del resultado satisfactorio del adaptador, los nodos registraron mensajes de cancelación al cerrar la red. `TestLocalPlanet/Postgres` terminó correctamente y se comprobó que su proceso temporal de PostgreSQL se había detenido. Quedan pendientes QUIC y un satélite alojado.
+
+**Storj Up siguió bloqueado.** El proyecto existente de la [sección 6.9](#69-red-local-de-storj-con-docker-compose) pasó `docker compose -p gostorage-storj config --quiet` y declaró 18 servicios. El registro `img.dev.storj.io` devolvió `NXDOMAIN`. Faltaban las tres imágenes de ese registro, el proyecto tenía cero contenedores y el puerto 7777 estaba sin escucha. No se intentó arrancar la red ni obtener credenciales.
+
+### 2026-12-21 · F5.5 · CephFS
+
+Sobre `de6d77d`, con Go 1.27.5 en Debian amd64 y el [laboratorio de la sección 6.8](#68-cephfs-mediante-microceph-en-una-máquina-virtual), `TestMountedDirectory` reprodujo el error `cephfs new_storager: []: not implemented` antes de implementar el adaptador. Se reutilizó el volumen `gostorage` de MicroCeph (Ceph Squid 19.2.3, Ubuntu 24.04, un nodo, tres OSD y un MDS activo). El cliente del kernel de Debian ya tenía una sesión con la identidad `client.gostorage`.
+
+Ejecutar desde la raíz del repositorio con la caché de módulos preparada. El bloque verifica el origen y el destino del montaje antes de habilitar la integración. Cada suite que escribe crea y elimina su propio subdirectorio temporal.
+
+```bash
+(
+  set -eu
+  export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+  export STORAGE_CEPHFS_INTEGRATION_TEST=on
+  export STORAGE_CEPHFS_WORK_DIR=/mnt/gostorage/tests
+  findmnt -rn -M /mnt/gostorage -t ceph -o SOURCE | grep -E '^gostorage@[^.]+\.gostorage=/$'
+  test "$(realpath "$STORAGE_CEPHFS_WORK_DIR")" = /mnt/gostorage/tests
+  test "$(findmnt -rn -T "$STORAGE_CEPHFS_WORK_DIR" -o TARGET)" = /mnt/gostorage
+  test -w "$STORAGE_CEPHFS_WORK_DIR"
+  (
+    cd services/cephfs
+    go run -mod=readonly ./examples/basic
+    go test -race -count=1 -mod=readonly -timeout=3m -json ./...
+  )
+  STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+)
+```
+
+- **CephFS**. Pasaron 42 pruebas y subpruebas, sin fallos ni omisiones. Las [ocho pruebas locales](services/cephfs/storage_test.go) cubren la configuración, el rechazo de un directorio local, los límites de acceso, los rangos, los errores de escritura, la cancelación, la reanudación del listado y los desplazamientos de anexado.
+- **Montaje real**. Las otras [34 pruebas y subpruebas](services/cephfs/tests/storage_test.go) abrieron el almacenamiento por pares, mapa y cadena de conexión. Se probaron archivos, directorios, copias, movimientos, enlaces y anexado. Una lectura independiente con `os.ReadFile` confirmó que la escritura incompleta conservó el archivo anterior. El listado se reanudó desde la última ruta entregada y el directorio de pruebas quedó vacío. El ejemplo imprimió `/mnt/gostorage/tests/`.
+- **Módulo principal**. Pasaron 221 pruebas y subpruebas y no hubo fallos. Se omitieron solo las comprobaciones de almacenamiento de FTP, HDFS e IPFS, cuyas integraciones estaban desactivadas. La sonda de CephFS abrió el montaje y contrastó las capacidades con los metadatos.
+- **Reproducibilidad**. Pasaron `go vet`, `go build` y `go mod tidy -diff` en el módulo. También compiló con `CGO_ENABLED=0`. Dos generaciones consecutivas de `generated.go` produjeron el mismo archivo y la segunda generación de la matriz coincidió con la versión guardada.
+
+El ensayo utilizó un solo nodo. Quedan pendientes los límites de cuota y la recuperación ante el relevo del MDS en un clúster con varios nodos.

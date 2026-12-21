@@ -50,12 +50,20 @@ func inspect(kind string, opts []types.Pair) (result interface{}) {
 		return s.Features()
 	}
 	switch backend.Type {
-	case "ftp", "hdfs", "ipfs":
+	case "cephfs", "ftp", "hdfs", "ipfs":
 		// Only the constructor tests opt in. The CSV always uses offline probes.
 		if len(os.Args) < 3 || os.Args[2] != "integration" {
 			return "pending"
 		}
 		prefix := "STORAGE_" + strings.ToUpper(backend.Type) + "_"
+		if backend.Type == "cephfs" {
+			dir := os.Getenv(prefix + "WORK_DIR")
+			if dir == "" {
+				return "missing STORAGE_CEPHFS_WORK_DIR"
+			}
+			opts = append(opts, pairs.WithEndpoint(""), pairs.WithCredential(""), pairs.WithWorkDir(dir))
+			break
+		}
 		endpoint := os.Getenv(prefix + "ENDPOINT")
 		if endpoint == "" {
 			return "missing " + prefix + "ENDPOINT"

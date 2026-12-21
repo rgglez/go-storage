@@ -99,9 +99,7 @@ func TestConstructors(t *testing.T) {
 						}
 					}
 				case "ErrNotImplemented":
-					if kind != "Storage" || name != "cephfs" {
-						t.Errorf("unexpected missing %s", kind)
-					}
+					t.Errorf("unexpected missing %s", kind)
 				case "pending":
 					if integration {
 						t.Fatalf("%s probe skipped with integration enabled", kind)

@@ -11,28 +11,25 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-//
-// Basic example for the cephfs (Ceph Filesystem) service.
-//
-// WARNING: This service is NOT YET IMPLEMENTED.
-// This program exits immediately with an error message.
-// See https://github.com/rgglez/go-storage/issues for implementation status.
-//
-// Intended usage (once implemented):
-//
-//	CEPHFS_ENDPOINT=tcp+addr://ceph-mon.example.com:6789 \
-//	CEPHFS_CREDENTIAL=hmac:ADMIN_ID:ADMIN_KEY \
-//	go run main.go
+
+// Run with STORAGE_CEPHFS_WORK_DIR set to a directory on a kernel CephFS mount.
 package main
 
 import (
 	"fmt"
+	"io"
+	"log"
 	"os"
+
+	"github.com/rgglez/go-storage/services/cephfs"
+	"github.com/rgglez/go-storage/v5/pairs"
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "ERROR: cephfs service is not yet implemented.")
-	fmt.Fprintln(os.Stderr, "The CephFS backend has been defined but the implementation is pending.")
-	fmt.Fprintln(os.Stderr, "See https://github.com/rgglez/go-storage for updates.")
-	os.Exit(1)
+	store, err := cephfs.NewStorager(pairs.WithWorkDir(os.Getenv("STORAGE_CEPHFS_WORK_DIR")))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer store.(io.Closer).Close()
+	fmt.Println(store.Metadata().WorkDir)
 }

@@ -61,7 +61,7 @@ cp "$matriz" docs/README/API-MATRIX.csv &&
 
 La segunda comparación debe quedar limpia. Incluir el CSV generado con los cambios que lo motivaron. La columna `feature` indica qué declara la instancia. La comprobación funcional se registra por separado en [ENTORNO-PRUEBAS.md](ENTORNO-PRUEBAS.md).
 
-El CSV conserva `pending` en el almacenamiento de FTP, HDFS e IPFS porque se genera sin conexión. Cuando esté disponible `almacen_lab`, ejecutar también [las pruebas con los servidores locales](ENTORNO-PRUEBAS.md#2026-12-20--sondas-de-ftp-hdfs-e-ipfs). Cada módulo se activa por separado mediante su variable de integración.
+El CSV conserva `pending` en el almacenamiento de CephFS, FTP, HDFS e IPFS porque se genera sin conexión. La [prueba de CephFS](ENTORNO-PRUEBAS.md#2026-12-21--f55--cephfs) requiere un montaje del kernel de Linux. Cuando esté disponible `almacen_lab`, ejecutar también [las pruebas con los servidores locales](ENTORNO-PRUEBAS.md#2026-12-20--sondas-de-ftp-hdfs-e-ipfs). Cada módulo se activa por separado mediante su variable de integración.
 
 ### 2.2. Actualizar Help wanted en CONTRIBUTING.md
 
@@ -331,7 +331,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F5.2** ZIP. Aprovechar los casos de TAR para las pruebas locales de archivos de solo lectura.
 - [x] **F5.3** WebDAV. Verificar la interoperabilidad contra un servidor de pruebas.
 - [x] **F5.4** US3. Cubrir la administración de buckets y las operaciones de objetos.
-- [ ] **F5.5** CephFS. Resolver las dependencias y preparar un entorno de integración específico.
+- [x] **F5.5** CephFS. Resolver las dependencias y preparar un entorno de integración específico.
 
 **Cierre por servicio.** La configuración documentada permite construir el cliente. Las entradas inválidas producen errores controlados, las operaciones habilitadas pasan sus pruebas de conformidad y queda registrada la integración efectivamente realizada.
 
@@ -807,3 +807,13 @@ Con los tres servidores activos pasaron las 221 pruebas y subpruebas de la raíz
 - En la [matriz](docs/README/API-MATRIX.csv) cambiaron únicamente las 36 filas de US3. Las 15 operaciones habilitadas coinciden con la [ficha](docs/README/services/us3.md), los metadatos y las capacidades de las instancias. US3 queda en **Beta**. La [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-21--f54--us3) distingue las simulaciones de las pruebas contra MinIO. Se solicitan [comprobaciones en cuentas autorizadas](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
 
 **Siguiente paso.** F5.5. Contrastar [el constructor de CephFS](services/cephfs/utils.go) con [la ficha](docs/README/services/cephfs.md) y revisar las dependencias disponibles antes de elegir entre un cliente nativo y un montaje. Verificar los requisitos del [entorno de integración aislado](ENTORNO-PRUEBAS.md#68-cephfs-mediante-microceph-en-una-máquina-virtual).
+
+### 2026-12-21 · F5.5 · CephFS
+
+**Completada con MicroCeph** en `maintenance/api-audit` sobre `de6d77d`. La prueba inicial de [apertura del montaje](services/cephfs/tests/storage_test.go) devolvió `types.ErrNotImplemented` con el volumen disponible. El [constructor](services/cephfs/utils.go) ahora abre un directorio existente y [verifica su sistema de archivos](services/cephfs/mount_linux.go) mediante el descriptor abierto. Si falta el montaje, rechaza el directorio local.
+
+- **Configuración y autenticación.** La [ficha](docs/README/services/cephfs.md) sustituye la propuesta de conexión directa por un `work_dir` absoluto sobre el montaje del kernel de Linux. El anfitrión gestiona la identidad CephX y la conexión. Se rechazan los valores no vacíos de `endpoint` y `credential`. La aplicación debe cerrar el descriptor al terminar. Esta modalidad permite usar Go sin enlazar `libcephfs`. Quedan fuera del alcance el montaje por FUSE y la apertura de sesiones CephX desde el proceso.
+- **Operaciones.** La [implementación](services/cephfs/storage.go) usa `os.Root` para limitar las rutas al directorio de trabajo. Habilita las siete operaciones básicas, directorios, enlaces simbólicos, copia, movimiento y el ciclo de anexado. Las escrituras y copias sustituyen el destino una vez completado el archivo temporal. El anexado admite un escritor por archivo y la confirmación ejecuta `Sync`. El listado carga los hijos inmediatos en memoria y admite reanudación por ruta mientras el directorio permanezca estable.
+- **Verificación.** Pasaron las [pruebas locales y de integración](ENTORNO-PRUEBAS.md#2026-12-21--f55--cephfs) con el detector de carreras. Solo cambiaron las 32 filas de almacenamiento de CephFS en la [matriz](docs/README/API-MATRIX.csv). La sonda con el montaje activo confirmó las 14 operaciones habilitadas en los [metadatos](services/cephfs/internal/cmd/meta.go). CephFS queda en **Beta**. En [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) se solicitan pruebas de cuotas y relevo del servidor de metadatos con acceso autorizado.
+
+**Siguiente paso.** F6.1. Preparar las suites de Block y Page en [tests](tests/) y contrastar el ciclo de bloques con el [SDK de Azure Blob](services/azblob/go.mod), la [implementación multipart](services/azblob/multipart.go) y los [metadatos](services/azblob/internal/cmd/meta.go). F1.3 sigue pendiente para la integración continua por módulo.

@@ -11,29 +11,22 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-//
-// Example code for the cephfs (Ceph Filesystem) service.
-//
-// NOTE: This service is NOT YET IMPLEMENTED. NewStorager will panic at runtime.
 package cephfs_test
 
 import (
 	"fmt"
+	"io"
 
 	"github.com/rgglez/go-storage/services/cephfs"
+	"github.com/rgglez/go-storage/v5/pairs"
 )
 
-// ExampleNewStorager documents the intended initialization API for CephFS.
-//
-// WARNING: This service is not yet implemented. Calling NewStorager will panic.
-//
-// Intended usage once implemented:
-//
-//	_, _ = cephfs.NewStorager(
-//	    pairs.WithEndpoint("tcp+addr://ceph-mon.example.com:6789"),
-//	    pairs.WithCredential("hmac:ADMIN_ID:ADMIN_KEY"),
-//	)
 func ExampleNewStorager() {
-	_ = cephfs.NewStorager // not yet implemented; see examples/basic/main.go
-	fmt.Println("cephfs: not yet implemented")
+	store, err := cephfs.NewStorager(pairs.WithWorkDir("/mnt/gostorage/tests"))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer store.(io.Closer).Close()
+	fmt.Println(store.Metadata().WorkDir)
 }

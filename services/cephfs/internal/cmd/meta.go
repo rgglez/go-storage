@@ -19,23 +19,51 @@ import (
 )
 
 var Metadata = def.Metadata{
-	Name:  "cephfs",
-	Pairs: []def.Pair{},
-	Infos: []def.Info{},
+	Name:    "cephfs",
+	Service: def.Service{},
 	Factory: []def.Pair{
 		def.PairWorkDir,
+		def.PairCredential,
+		def.PairEndpoint,
 	},
-	Service: def.Service{},
 	Storage: def.Storage{
 		Features: types.StorageFeatures{
+			CommitAppend:     true,
+			Copy:             true,
+			Create:           true,
+			CreateAppend:     true,
+			CreateDir:        true,
+			CreateLink:       true,
+			Delete:           true,
 			WriteEmptyObject: true,
-
-			Create:   true,
-			Delete:   true,
-			List:     true,
-			Metadata: true,
-			Read:     true,
-			Write:    true,
+			List:             true,
+			Metadata:         true,
+			Move:             true,
+			Read:             true,
+			Stat:             true,
+			Write:            true,
+			WriteAppend:      true,
 		},
+
+		Create: []def.Pair{
+			def.PairObjectMode,
+		},
+		Delete: []def.Pair{
+			def.PairObjectMode,
+		},
+		List: []def.Pair{
+			def.PairContinuationToken,
+			def.PairListMode,
+		},
+		Read: []def.Pair{
+			def.PairOffset,
+			def.PairIoCallback,
+			def.PairSize,
+		},
+		Stat: []def.Pair{
+			def.PairObjectMode,
+		},
+		Write:       []def.Pair{def.PairIoCallback},
+		WriteAppend: []def.Pair{def.PairIoCallback},
 	},
 }
