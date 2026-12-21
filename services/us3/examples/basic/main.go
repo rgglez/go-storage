@@ -11,29 +11,43 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-//
-// Basic example for the us3 (UCloud Object Storage) service.
-//
-// WARNING: This service is NOT YET IMPLEMENTED.
-// This program exits immediately with an error message.
-// See https://github.com/rgglez/go-storage/issues for implementation status.
-//
-// Intended usage (once implemented):
-//
-//	US3_CREDENTIAL=hmac:PUBLIC_KEY:PRIVATE_KEY \
-//	US3_ENDPOINT=https://cn-bj.ufileos.com \
-//	go run main.go
+
+// List the keys under a prefix in an existing US3 bucket.
 package main
 
 import (
 	"fmt"
+	"log"
 	"os"
+
+	"github.com/rgglez/go-storage/services/us3"
+	"github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/types"
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "ERROR: us3 service is not yet implemented.")
-	fmt.Fprintln(os.Stderr, "The UCloud Object Storage backend has been defined but the implementation")
-	fmt.Fprintln(os.Stderr, "is pending.")
-	fmt.Fprintln(os.Stderr, "See https://github.com/rgglez/go-storage for updates.")
-	os.Exit(1)
+	st, err := us3.NewStorager(
+		pairs.WithCredential(os.Getenv("STORAGE_US3_CREDENTIAL")),
+		pairs.WithEndpoint(os.Getenv("STORAGE_US3_ENDPOINT")),
+		pairs.WithLocation(os.Getenv("STORAGE_US3_LOCATION")),
+		pairs.WithName(os.Getenv("STORAGE_US3_NAME")),
+		pairs.WithWorkDir(os.Getenv("STORAGE_US3_WORK_DIR")),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	it, err := st.List("")
+	if err != nil {
+		log.Fatal(err)
+	}
+	for {
+		o, err := it.Next()
+		if err == types.IterateDone {
+			return
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(o.Path)
+	}
 }

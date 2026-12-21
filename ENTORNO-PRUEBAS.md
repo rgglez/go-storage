@@ -626,11 +626,11 @@ Los 27 servicios quedan repartidos en los siguientes grupos. La disponibilidad d
 | Cobertura                            | Backends                                                                                                                 | Condición                                                                                                                                                                             |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Local comprobada                     | `memory`, `fs`, `tar`, `zip`                                                                                     | Pasaron las suites locales. [ZIP](#2026-12-20--f52--zip) incluye lecturas de archivos ZIP64 y comparaciones con Info-ZIP.                                                               |
-| Local parcial comprobada             | `oss`, `obs`                                                                                                         | OSS Emulator cubre operaciones básicas de OSS. MinIO permite probar el SDK de OBS según la sección 6.1.                                                                             |
+| Local parcial comprobada             | `oss`, `obs`, `us3`                                                                                                         | OSS Emulator cubre operaciones básicas de OSS. MinIO permite probar el SDK de OBS y las operaciones de objetos de [US3](#2026-12-21--f54--us3).                                                                             |
 | Local probada con contenedores       | `s3`, `minio`, `azblob`, `gcs`, `ftp`, `ipfs`, `hdfs`, `webdav`                                            | Véanse las ejecuciones por módulo y los ajustes necesarios de GCS en la bitácora.                                                                                                   |
 | Local con red de desarrollo          | `storj`                                                                                                                | TestPlanet por TCP con PostgreSQL temporal, un satélite y cuatro nodos. Verificado en F4.10.                                                                                          |
 | Pendiente de implementación         | `cephfs`                                                                                                             | Este informe incluye las instrucciones de preparación de CephFS.                                                                                                                  |
-| Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `ocios`, `onedrive`, `qingstor`, `us3`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI tiene una [simulación HTTPS](#2026-12-19--f51--oci-object-storage). US3 sigue pendiente. |
+| Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `ocios`, `onedrive`, `qingstor`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI tiene una [simulación HTTPS](#2026-12-19--f51--oci-object-storage). |
 
 Para el último grupo, empezar con servidores de prueba de [net/http/httptest](https://pkg.go.dev/net/http/httptest), incluido en Go. Cuando el SDK lo permita, inyectar el endpoint o el transporte HTTP y reproducir respuestas válidas, errores y paginación. Una cuenta específica de pruebas sigue siendo importante para comprobar autenticación, permisos, firmas, límites y particularidades de cada proveedor. Un endpoint compatible con S3 solo ejercita el adaptador nativo del proveedor si ese adaptador utiliza realmente dicho protocolo.
 
@@ -1292,3 +1292,36 @@ En cada una de las tres rondas pasaron 8 [pruebas locales](services/webdav/stora
 En rclone se ejecutaron las suites comunes de almacenamiento, directorios, copia y movimiento. `TestNestedFiles` comprobó además los nombres con Unicode y caracteres reservados, los rangos al final del archivo, la creación de padres y la conservación del contenido tras una entrada corta y un intento de borrar un directorio no vacío. El [ejemplo](services/webdav/examples/basic/main.go) enumeró y leyó `niño #.txt`. Se comprobó que las colecciones de prueba se habían eliminado.
 
 El adaptador generado y el CSV se reprodujeron sin diferencias en la segunda ejecución. Pasaron las 221 pruebas y subpruebas de la raíz con [FTP, HDFS e IPFS activados](#2026-12-20--sondas-de-ftp-hdfs-e-ipfs). La sonda de WebDAV valida la fábrica sin conectarse. Las transferencias se verificaron por HTTP local. Quedan por contrastar HTTPS y las particularidades de otros servidores en las [pruebas voluntarias](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
+
+### 2026-12-21 · F5.4 · US3
+
+Se usaron Go 1.27.5 en Linux amd64, la revisión `c0722f4` y los cambios de F5.4. La [prueba de la cadena publicada](services/us3/config_test.go) reprodujo `connection string is invalid` antes de modificar el adaptador. Se reutilizaron la caché de Go, el contenedor `gostorage-lab-minio-1` (imagen local `sha256:d05a230ea76858b8c86ab71fcc1b225ceb4344b1144599bbb966eff21edebadb`) y el bucket `gostorage-test` de la [sección 6.1](#61-minio-server-y-aws-cli-para-s3-y-minio).
+
+Con el laboratorio ya creado y la función `almacen_lab` de la sección 5.2, ejecutar desde la raíz del repositorio. Si MinIO ya estaba en marcha, omitir los pasos de arranque y apagado.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+almacen_lab start minio
+curl --retry 6 --retry-connrefused -fsSI http://127.0.0.1:9000/minio/health/ready
+(
+  cd services/us3 || exit 1
+  export STORAGE_US3_ENDPOINT=http://127.0.0.1:9000 STORAGE_US3_LOCATION=us-east-1
+  export STORAGE_US3_CREDENTIAL=hmac:gostoragelab:local-minio-pruebas
+  export STORAGE_US3_NAME=gostorage-test STORAGE_US3_INTEGRATION_TEST=on
+  export STORAGE_US3_SERVICE_TEST=off
+  go generate -mod=readonly ./... && gofmt -w generated.go &&
+    go mod tidy -diff && go vet -mod=readonly ./... && go build -mod=readonly ./... &&
+    go test -mod=readonly -race -count=3 -timeout=180s -json ./... &&
+    STORAGE_US3_WORK_DIR=/audit-us3-example/ go run -mod=readonly ./examples/basic
+)
+almacen_lab run --rm --pull never aws --endpoint-url http://minio:9000 s3api list-objects-v2 \
+  --bucket gostorage-test --prefix audit- --query 'length(Contents || `[]`)'
+almacen_lab run --rm --pull never aws --endpoint-url http://minio:9000 s3api list-multipart-uploads \
+  --bucket gostorage-test --prefix audit- --query 'length(Uploads || `[]`)'
+almacen_lab stop minio
+```
+
+- En las tres rondas con `-race` pasaron 10 pruebas locales por ronda y Go ejecutó una vez el ejemplo de apertura. El [transporte simulado](services/us3/service_test.go) verificó la firma con el [ejemplo publicado por UCloud](https://www.ucloud-global.com/en/docs/api/summary/signature), las cuatro operaciones de servicio y dos páginas de buckets. Las [pruebas de objetos](services/us3/storage_test.go) comprobaron la selección del dominio S3, los marcadores de objetos, sesiones y partes, la falta de avance, el rechazo de rangos ignorados y los errores de permisos.
+- Pasaron 29 [pruebas y subpruebas de integración](services/us3/tests/storage_test.go) por ronda sobre MinIO. `TestMultipartRoundTrip` comparó los bytes publicados después de reanudar, confirmar las partes en orden inverso y cancelar una segunda carga. `TestFailedCommit` comprobó que se puede reintentar tras enviar un ETag incorrecto y que una escritura incompleta conserva el contenido anterior. El ejemplo de listado terminó sin errores. AWS CLI encontró cero objetos y cero cargas pendientes bajo `audit-`. MinIO volvió a quedar detenido.
+- Hubo dos omisiones por ronda. `TestListEmptyDir` requiere `CreateDir`, que está deshabilitado. `TestBucketLookup` requiere la API de administración de UCloud. La [prueba opcional](docs/README/services/us3.md#integration-tests) consulta un bucket existente. El [código 15014](https://docs.ucloud.cn/api/ufile-api/error_code) impide borrar un bucket durante sus primeros 20 minutos, por lo que la creación y la eliminación se comprobaron solo en la simulación.
+- La regeneración de `generated.go` y de la matriz produjo archivos idénticos en la segunda ejecución. La auditoría raíz con `STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...` registró 221 pruebas y subpruebas satisfactorias. Se omitieron las tres sondas de almacenamiento de FTP, HDFS e IPFS porque sus integraciones estaban desactivadas. No se utilizaron cuentas externas.

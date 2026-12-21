@@ -1,12 +1,14 @@
 # us3 — UCloud Object Storage
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/us3.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/us3)
-[![Status](https://img.shields.io/badge/status-stub-lightgrey)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-beta-yellow)](https://github.com/rgglez/go-storage)
 
 Backend for [UCloud US3 (formerly UFile) Object Storage](https://www.ucloud.cn/site/product/ufile.html).
 
-> **Stub** — `NewStorager` returns an error that matches `types.ErrNotImplemented`.
-> The examples and configuration below describe the planned API.
+The adapter manages private buckets through the [UCloud management API](https://www.ucloud-global.com/en/docs/api/ufile-api).
+For objects and multipart uploads it uses the [US3 S3 interface](https://www.ucloud-global.com/en/docs/ufile/devguide/s3/s3_introduction)
+with path-style requests and Signature Version 4. The constructors validate configuration locally.
+The first operation checks the credentials against the corresponding endpoint.
 
 ## Install
 
@@ -24,11 +26,17 @@ import (
 
 srv, sto, err := us3.New(
     ps.WithCredential("hmac:<public_key>:<private_key>"),
-    ps.WithEndpoint("https://cn-bj.ufileos.com"),
-    ps.WithName("<bucket_name>"),
-    ps.WithWorkDir("/optional/prefix/"),
+    ps.WithEndpoint("https://s3-cn-bj.ufileos.com"),
+    ps.WithName("my-bucket"),
+    ps.WithWorkDir("/data/"),
 )
+if err != nil {
+    return err
+}
 ```
+
+Use `NewStorager` for an existing bucket or `NewServicer` for bucket management.
+Only `New` and `NewStorager` need the bucket name at initialization.
 
 ## Connection String
 
@@ -43,30 +51,62 @@ store, err := services.NewStoragerFromString(
 )
 ```
 
-| Component | Example | Notes |
-|-----------|---------|-------|
-| scheme | `us3` | |
-| name | `my-bucket` | Bucket name — placed right after `://` |
-| work_dir | `/data/` | Optional key prefix |
-| `credential` | `hmac:PK:SK` | UCloud public key and private key |
-| `endpoint` | `https://cn-bj.ufileos.com` | US3 regional endpoint URL |
+Percent-encode query values that contain reserved characters. Keep credentials and connection strings out of logs.
 
 ## Configuration
 
-| Pair | Type | Required | Description |
-|------|------|----------|-------------|
-| `credential` | string | Yes | Authentication. Format: `hmac:<public_key>:<private_key>` |
-| `endpoint` | string | Yes | US3 endpoint URL |
-| `name` | string | Yes | Bucket name |
-| `work_dir` | string | No | Working directory (key prefix). Defaults to `/` |
+| Pair | Description |
+|------|-------------|
+| `credential` | Required. Use `hmac:PUBLIC_KEY:PRIVATE_KEY`. Object operations accept a US3 token key pair or API keys. Bucket management requires authorized UCloud API keys. |
+| `endpoint` | Required. Use a regional public HTTPS endpoint such as `https://s3-cn-bj.ufileos.com`. The adapter also accepts `https://cn-bj.ufileos.com` and converts it to the S3 endpoint for object requests. |
+| `location` | Inferred from the regional host. If set, it must match the region. Loopback addresses require an explicit location, such as `us-east-1` for local MinIO. |
+| `project` | Use `us3.WithProject("org-...")` for a specific project. Omit it for the default project. Subaccounts should specify the project ID. |
+| `name` | Bucket name of 3 to 63 lowercase letters, digits or hyphens, starting and ending with a letter or digit. |
+| `work_dir` | Prefix for relative keys. Defaults to `/`. Absolute paths start at the bucket root. |
+
+## Bucket management
+
+`Create` requests a private bucket. `Get` and `List` use regional `DescribeBucket` requests.
+`Delete` acts on the entire bucket, regardless of the working prefix. Empty it first.
+UCloud can reject deletion during the first 20 minutes after creation (code 15014)
+or while the bucket still contains objects (15023). See the [US3 error codes](https://docs.ucloud.cn/api/ufile-api/error_code).
+For regional endpoints, management requests go to `https://api.ucloud.cn/`.
+For loopback tests both APIs use the supplied local address. MinIO only exercises the object API.
+
+## Objects and multipart uploads
+
+- `Create` builds a local reference. `Write` accepts up to 1 GiB and prepares the declared number of bytes before sending a PUT. Inputs over 8 MiB require temporary disk space. A short source fails before the destination changes.
+- `Read` supports byte ranges. `Stat` returns the available HTTP metadata. Treat ETags as opaque values. US3 does not support S3 MD5 verification.
+- `List` follows pages internally. Use prefix mode for all matching keys, directory mode for immediate children or `types.ListModePart` for pending uploads. There is no public continuation token.
+- Save the key and upload ID from `CreateMultipart`. Part indices start at zero. The adapter accepts at most 10,000 parts of 8 MiB each. Only the last part may be shorter. Supply the parts with their original ETags and sizes to `CompleteMultipart`.
+- Resume with `Stat(key, pairs.WithMultipartID(id))` and `ListMultipart`. Cancel with `Delete(key, pairs.WithMultipartID(id))`. Omitting the ID deletes the published object instead.
 
 ## Supported Interfaces
 
 | Interface | Supported |
 |-----------|-----------|
-| `Storager` | No |
-| `Servicer` | No |
-| `Multiparter` | No |
+| `Storager` | Yes |
+| `Servicer` | Yes |
+| `Multiparter` | Yes |
+
+## Integration tests
+
+The [local tests](../../../services/us3/service_test.go) simulate the management API,
+including bucket creation and deletion. The [integration tests](../../../services/us3/tests/storage_test.go)
+require an existing disposable bucket. Set `STORAGE_US3_ENDPOINT`, `STORAGE_US3_NAME`
+and `STORAGE_US3_CREDENTIAL` privately. Set `STORAGE_US3_LOCATION` and `STORAGE_US3_PROJECT` as needed.
+
+From `services/us3`, run each check separately with the appropriate credentials.
+
+```bash
+STORAGE_US3_SERVICE_TEST=on go test -mod=readonly -race -count=1 -v -run '^TestBucketLookup$' ./tests
+STORAGE_US3_INTEGRATION_TEST=on go test -mod=readonly -race -count=1 -v -run '^Test(Storager|Multiparter|MultipartRoundTrip|FailedCommit)$' ./tests
+```
+
+The first command only reads bucket information. The second writes and deletes test objects
+under random `audit-` prefixes and intentionally tries an incorrect part ETag.
+Check for leftover objects and unfinished uploads after interruptions.
+Requests, storage and transfers can incur charges. See the [local MinIO results](../../../ENTORNO-PRUEBAS.md#2026-12-21--f54--us3).
 
 ## References
 

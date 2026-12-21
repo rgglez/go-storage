@@ -99,7 +99,7 @@ func TestConstructors(t *testing.T) {
 						}
 					}
 				case "ErrNotImplemented":
-					if kind != "Storage" || !(name == "cephfs" || name == "us3") {
+					if kind != "Storage" || name != "cephfs" {
 						t.Errorf("unexpected missing %s", kind)
 					}
 				case "pending":

@@ -120,7 +120,7 @@ Each storage backend has its own reference page covering installation, configura
 | [cephfs](services/cephfs/) | [Ceph Filesystem](https://docs.ceph.com/en/latest/cephfs/) | [docs](docs/README/services/cephfs.md) | Stub |
 | [hdfs](services/hdfs/) | [Hadoop Distributed File System](https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-hdfs/HdfsDesign.html) | [docs](docs/README/services/hdfs.md) | Beta |
 | [tar](services/tar/) | TAR archive files | [docs](docs/README/services/tar.md) | Beta |
-| [us3](services/us3/) | [UCloud Object Storage](https://www.ucloud.cn/site/product/ufile.html) | [docs](docs/README/services/us3.md) | Stub |
+| [us3](services/us3/) | [UCloud Object Storage](https://www.ucloud.cn/site/product/ufile.html) | [docs](docs/README/services/us3.md) | Beta |
 | [uss](services/uss/) | [UPYUN Storage Service](https://www.upyun.com/products/file-storage) | [docs](docs/README/services/uss.md) | Beta |
 | [onedrive](services/onedrive/) | [Microsoft OneDrive](https://www.microsoft.com/en-ww/microsoft-365/onedrive/online-cloud-storage) | [docs](docs/README/services/onedrive.md) | Alpha |
 | [storj](services/storj/) | [Storj Decentralized Cloud Storage](https://www.storj.io/) | [docs](docs/README/services/storj.md) | Alpha |

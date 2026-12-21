@@ -829,42 +829,42 @@ tar,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 tar,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 tar,Storage,WriteMultipart,,false,ErrNotImplemented,absent,,ok,false
 tar,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-us3,Service,Create,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Service,Delete,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Service,Get,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Service,List,Servicer No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,CompleteMultipart,Multiparter No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,Copy,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,Create,Storager No,false,zero,panic,,ErrNotImplemented,
-us3,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,CreateDir,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,CreateLink,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,CreateMultipart,Multiparter No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,CreatePage,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,Delete,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-us3,Storage,Fetch,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,List,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-us3,Storage,ListBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,ListMultipart,Multiparter No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,Metadata,Storager No,false,zero,panic,,ErrNotImplemented,
-us3,Storage,Move,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,Read,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-us3,Storage,Stat,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-us3,Storage,Write,Storager No,false,ErrNotImplemented,panic,,ErrNotImplemented,
-us3,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,WriteMultipart,Multiparter No,false,ErrNotImplemented,absent,,ErrNotImplemented,
-us3,Storage,WritePage,,false,ErrNotImplemented,absent,,ErrNotImplemented,
+us3,Service,Create,Servicer Yes,true,delegate,body,,ok,true
+us3,Service,Delete,Servicer Yes,true,delegate,body,,ok,true
+us3,Service,Get,Servicer Yes,true,delegate,body,,ok,true
+us3,Service,List,Servicer Yes,true,delegate,body,,ok,true
+us3,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,CommitAppend,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,CompleteMultipart,Multiparter Yes,true,delegate,body,,ok,true
+us3,Storage,Copy,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,Create,Storager Yes,true,delegate,body,VirtualDir,ok,true
+us3,Storage,CreateAppend,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,CreateDir,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,CreateMultipart,Multiparter Yes,true,delegate,body,,ok,true
+us3,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,Delete,Storager Yes,true,delegate,body,VirtualDir,ok,true
+us3,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,List,Storager Yes,true,delegate,body,VirtualDir,ok,true
+us3,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,ListMultipart,Multiparter Yes,true,delegate,body,,ok,true
+us3,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
+us3,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,QuerySignHTTPRead,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,Read,Storager Yes,true,delegate,body,,ok,true
+us3,Storage,Stat,Storager Yes,true,delegate,body,VirtualDir,ok,true
+us3,Storage,Write,Storager Yes,true,delegate,body,,ok,true
+us3,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
+us3,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
+us3,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
 uss,Service,Create,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 uss,Service,Delete,,false,ErrNotImplemented,absent,,ErrNotImplemented,
 uss,Service,Get,,false,ErrNotImplemented,absent,,ErrNotImplemented,

@@ -18,17 +18,62 @@ import (
 	"github.com/rgglez/go-storage/v5/types"
 )
 
+var pairProject = def.Pair{Name: "project", Type: def.Type{Name: "string"}}
+
 var Metadata = def.Metadata{
 	Name:  "us3",
+	Pairs: []def.Pair{pairProject},
 	Infos: []def.Info{},
-	Pairs: []def.Pair{},
 	Factory: []def.Pair{
+		def.PairCredential,
+		def.PairName,
+		def.PairLocation,
 		def.PairWorkDir,
+		pairProject,
+		def.PairEndpoint,
 	},
 	Service: def.Service{
-		Features: types.ServiceFeatures{},
+		Features: types.ServiceFeatures{Create: true, Delete: true, Get: true, List: true},
 	},
 	Storage: def.Storage{
-		Features: types.StorageFeatures{},
+		Features: types.StorageFeatures{
+			VirtualDir:        true,
+			WriteEmptyObject:  true,
+			CreateMultipart:   true,
+			WriteMultipart:    true,
+			ListMultipart:     true,
+			CompleteMultipart: true,
+			Create:            true,
+			Delete:            true,
+			List:              true,
+			Metadata:          true,
+			Read:              true,
+			Stat:              true,
+			Write:             true,
+		},
+
+		CreateMultipart: []def.Pair{def.PairContentType},
+		WriteMultipart:  []def.Pair{def.PairIoCallback},
+		Create: []def.Pair{
+			def.PairObjectMode, def.PairMultipartID,
+		},
+		Delete: []def.Pair{
+			def.PairObjectMode, def.PairMultipartID,
+		},
+		List: []def.Pair{
+			def.PairListMode,
+		},
+		Read: []def.Pair{
+			def.PairOffset,
+			def.PairIoCallback,
+			def.PairSize,
+		},
+		Write: []def.Pair{
+			def.PairContentType,
+			def.PairIoCallback,
+		},
+		Stat: []def.Pair{
+			def.PairObjectMode, def.PairMultipartID,
+		},
 	},
 }

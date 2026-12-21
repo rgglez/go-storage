@@ -330,7 +330,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F5.1** OCI Object Storage. Dar prioridad a la discrepancia con su clasificación estable.
 - [x] **F5.2** ZIP. Aprovechar los casos de TAR para las pruebas locales de archivos de solo lectura.
 - [x] **F5.3** WebDAV. Verificar la interoperabilidad contra un servidor de pruebas.
-- [ ] **F5.4** US3. Cubrir la administración de buckets y las operaciones de objetos.
+- [x] **F5.4** US3. Cubrir la administración de buckets y las operaciones de objetos.
 - [ ] **F5.5** CephFS. Resolver las dependencias y preparar un entorno de integración específico.
 
 **Cierre por servicio.** La configuración documentada permite construir el cliente. Las entradas inválidas producen errores controlados, las operaciones habilitadas pasan sus pruebas de conformidad y queda registrada la integración efectivamente realizada.
@@ -796,3 +796,14 @@ Con los tres servidores activos pasaron las 221 pruebas y subpruebas de la raíz
 - La [matriz](docs/README/API-MATRIX.csv) cambió en las 32 filas de almacenamiento de WebDAV. Las diez operaciones habilitadas coinciden con la [ficha](docs/README/services/webdav.md), los metadatos y la instancia. El módulo queda en **Beta**. Las [pruebas](ENTORNO-PRUEBAS.md#2026-12-20--f53--webdav) cubrieron HTTP local con rclone. En [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) se solicita contrastar el comportamiento en Nextcloud, ownCloud y Apache mod_dav con acceso autorizado.
 
 **Siguiente paso.** F5.4. Contrastar [la ficha de US3](docs/README/services/us3.md) con [los metadatos](services/us3/internal/cmd/meta.go) y [los constructores](services/us3/utils.go). Preparar pruebas locales de autenticación, administración de buckets, operaciones de objetos, paginación y multipart.
+
+### 2026-12-21 · F5.4 · US3
+
+**Completada con simulación local y MinIO** en `maintenance/api-audit` sobre `c0722f4`. Se reprodujo el rechazo de la cadena documentada. La [fábrica](services/us3/internal/cmd/meta.go) solo admitía el directorio de trabajo. Ahora se pueden construir el servicio y el almacenamiento por pares, mapa o cadena de conexión.
+
+- La [administración de buckets](services/us3/service.go) usa la [API de UCloud](https://www.ucloud-global.com/en/docs/api/ufile-api). Permite crear buckets privados, consultarlos y enumerarlos por región y proyecto, y eliminarlos. Se conservan los errores por falta de permisos, bucket no vacío y restricción temporal de borrado.
+- El [cliente](services/us3/client.go) convierte el dominio regional publicado al dominio compatible con S3. Las [operaciones de objetos](services/us3/storage.go) usan el SDK de AWS para Go con firma v4. Admiten lectura por rangos, metadatos, escritura de hasta 1 GiB y listados por prefijo o directorio. El adaptador prepara la longitud declarada antes de enviar la escritura y utiliza un archivo temporal si supera 8 MiB.
+- Las [cargas multipart](services/us3/multipart.go) usan partes de 8 MiB salvo la última, según las [restricciones de US3](https://www.ucloud-global.com/en/docs/ufile/devguide/s3/s3_introduction). Se pueden enumerar las cargas, recuperar una sesión por clave e ID, listar las partes, confirmar o cancelar. Los listados avanzan entre páginas sin exponer un token de reanudación.
+- En la [matriz](docs/README/API-MATRIX.csv) cambiaron únicamente las 36 filas de US3. Las 15 operaciones habilitadas coinciden con la [ficha](docs/README/services/us3.md), los metadatos y las capacidades de las instancias. US3 queda en **Beta**. La [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-21--f54--us3) distingue las simulaciones de las pruebas contra MinIO. Se solicitan [comprobaciones en cuentas autorizadas](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
+
+**Siguiente paso.** F5.5. Contrastar [el constructor de CephFS](services/cephfs/utils.go) con [la ficha](docs/README/services/cephfs.md) y revisar las dependencias disponibles antes de elegir entre un cliente nativo y un montaje. Verificar los requisitos del [entorno de integración aislado](ENTORNO-PRUEBAS.md#68-cephfs-mediante-microceph-en-una-máquina-virtual).
