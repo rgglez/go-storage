@@ -22,7 +22,8 @@ import (
 // Connect to a local IPFS node
 sto, err := ipfs.NewStorager(
     ps.WithEndpoint("http:localhost:5001"),
-    ps.WithWorkDir("/ipfs/optional/path/"),
+    ipfs.WithGateway("http:localhost:8081"),
+    ps.WithWorkDir("/optional/path/"),
 )
 ```
 
@@ -34,14 +35,14 @@ import (
     _ "github.com/rgglez/go-storage/services/ipfs" // register ipfs factory
 )
 
-// Local IPFS daemon (default)
+// Local daemon and gateway
 store, err := services.NewStoragerFromString(
-    "ipfs:///",
+    "ipfs:///?endpoint=http:localhost:5001&gateway=http:localhost:8081",
 )
 
 // Remote IPFS node
-store, err := services.NewStoragerFromString(
-    "ipfs:///?endpoint=http:ipfs.example.com:5001",
+store, err = services.NewStoragerFromString(
+    "ipfs:///?endpoint=https:ipfs.example.com&gateway=https:gateway.example.com",
 )
 ```
 
@@ -49,13 +50,15 @@ store, err := services.NewStoragerFromString(
 |-----------|---------|-------|
 | scheme | `ipfs` | |
 | work_dir | `/` | Optional IPFS path prefix |
-| `endpoint` | `http:localhost:5001` | IPFS HTTP API address; defaults to `http://localhost:5001` |
+| `endpoint` | `http:localhost:5001` | IPFS HTTP API address |
+| `gateway` | `http:localhost:8081` | HTTP gateway for CID reads |
 
 ## Configuration
 
 | Pair | Type | Required | Description |
 |------|------|----------|-------------|
-| `endpoint` | string | No | IPFS HTTP API address. Defaults to `http://localhost:5001` |
+| `endpoint` | string | Yes | IPFS HTTP API address |
+| `gateway` | string | Yes | Gateway address, including the protocol |
 | `work_dir` | string | No | Working directory (IPFS path). Defaults to `/` |
 
 ## Supported Interfaces
@@ -63,6 +66,18 @@ store, err := services.NewStoragerFromString(
 | Interface | Supported |
 |-----------|-----------|
 | `Storager` | Yes |
+
+## Public gateway reads
+
+**The URL returned by `QuerySignHTTPRead` has no signature or expiration.**
+This legacy method resolves the file to a CID and returns a GET request to
+`/ipfs/<CID>`. The gateway controls access. Anyone who can reach a public
+gateway and obtain the CID may read the content while it is available.
+Do not use the duration argument to enforce an access deadline.
+
+[The gateway test](../../../services/ipfs/tests/storage_test.go) checks that a
+one-second URL still works after two seconds. Signed writes and deletions
+return `types.ErrNotImplemented`.
 
 ## Notes
 

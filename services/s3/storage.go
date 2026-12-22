@@ -29,8 +29,10 @@ import (
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go/encoding/httpbinding"
 
+	"github.com/rgglez/go-storage/services/s3/v3/internal/presign"
 	ps "github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
+	"github.com/rgglez/go-storage/v5/pkg/multipart"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
@@ -331,6 +333,11 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 	return types.NewObjectIterator(ctx, nextFn, input), nil
 }
 
+func validPartMarker(token string) bool {
+	n, err := strconv.Atoi(token)
+	return err == nil && n >= 1 && n < multipartNumberMaximum && strconv.Itoa(n) == token
+}
+
 func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairStorageListMultipart) (pi *types.PartIterator, err error) {
 	input := &partPageStatus{
 		maxParts: 200,
@@ -338,8 +345,7 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 		uploadId: o.MustGetMultipartID(),
 	}
 	if opt.ContinuationToken != "" {
-		n, err := strconv.Atoi(opt.ContinuationToken)
-		if err != nil || n < 1 || n >= multipartNumberMaximum || strconv.Itoa(n) != opt.ContinuationToken {
+		if !validPartMarker(opt.ContinuationToken) {
 			return nil, types.ErrInvalidContinuationToken
 		}
 		input.partNumberMarker = opt.ContinuationToken
@@ -524,25 +530,68 @@ func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error 
 	return nil
 }
 
-func (s *Storage) querySignHTTPCompleteMultipart(ctx context.Context, o *types.Object, parts []*types.Part, expire time.Duration, opt pairStorageQuerySignHTTPCompleteMultipart) (req *http.Request, err error) {
-	// The pinned SDK has no presigner for this multipart operation.
-	return nil, services.ErrCapabilityInsufficient
+func (s *Storage) querySignHTTPCompleteMultipart(ctx context.Context, o *types.Object, parts []*types.Part, expire time.Duration, opt pairStorageQuerySignHTTPCompleteMultipart) (*http.Request, error) {
+	if _, err := multipart.ID(o); err != nil {
+		return nil, err
+	}
+	// Completion needs only part numbers and ETags. Sizes may be unknown.
+	ordered, err := multipart.Sorted(parts, multipartNumberMaximum, 0, multipartSizeMaximum)
+	if err != nil {
+		return nil, err
+	}
+	options, err := s.parsePairStorageCompleteMultipart(opt.pairs)
+	if err != nil {
+		return nil, err
+	}
+	return presign.Request(ctx, expire, s.service.CompleteMultipartUpload, s.formatCompleteMultipartUploadInput(o, ordered, options))
 }
 
-func (s *Storage) querySignHTTPCreateMultipart(ctx context.Context, path string, expire time.Duration, opt pairStorageQuerySignHTTPCreateMultipart) (req *http.Request, err error) {
-	// The pinned SDK has no presigner for this multipart operation.
-	return nil, services.ErrCapabilityInsufficient
+func (s *Storage) querySignHTTPCreateMultipart(ctx context.Context, path string, expire time.Duration, opt pairStorageQuerySignHTTPCreateMultipart) (*http.Request, error) {
+	options, err := s.parsePairStorageCreateMultipart(opt.pairs)
+	if err != nil {
+		return nil, err
+	}
+	input, err := s.formatCreateMultipartUploadInput(path, options)
+	if err != nil {
+		return nil, err
+	}
+	return presign.Request(ctx, expire, s.service.CreateMultipartUpload, input)
 }
 
-func (s *Storage) querySignHTTPDelete(ctx context.Context, path string, expire time.Duration, opt pairStorageQuerySignHTTPDelete) (req *http.Request, err error) {
-	// PresignDeleteObject alone cannot sign AbortMultipartUpload when
-	// the caller supplies a multipart ID. Keep this operation disabled.
-	return nil, services.ErrCapabilityInsufficient
+func (s *Storage) querySignHTTPDelete(ctx context.Context, path string, expire time.Duration, opt pairStorageQuerySignHTTPDelete) (*http.Request, error) {
+	options, err := s.parsePairStorageDelete(opt.pairs)
+	if err != nil {
+		return nil, err
+	}
+	if options.HasMultipartID {
+		if options.MultipartID == "" {
+			return nil, services.ErrRestrictionDissatisfied
+		}
+		return presign.Request(ctx, expire, s.service.AbortMultipartUpload, s.formatAbortMultipartUploadInput(path, options))
+	}
+	input, err := s.formatDeleteObjectInput(path, options)
+	if err != nil {
+		return nil, err
+	}
+	return presign.Request(ctx, expire, s.service.DeleteObject, input)
 }
 
-func (s *Storage) querySignHTTPListMultipart(ctx context.Context, o *types.Object, expire time.Duration, opt pairStorageQuerySignHTTPListMultipart) (req *http.Request, err error) {
-	// The pinned SDK has no presigner for this multipart operation.
-	return nil, services.ErrCapabilityInsufficient
+func (s *Storage) querySignHTTPListMultipart(ctx context.Context, o *types.Object, expire time.Duration, opt pairStorageQuerySignHTTPListMultipart) (*http.Request, error) {
+	id, err := multipart.ID(o)
+	if err != nil {
+		return nil, err
+	}
+	input := &s3.ListPartsInput{Bucket: &s.name, Key: &o.ID, UploadId: &id, MaxParts: aws.Int32(200)}
+	if opt.HasExpectedBucketOwner {
+		input.ExpectedBucketOwner = &opt.ExpectedBucketOwner
+	}
+	if opt.ContinuationToken != "" {
+		if !validPartMarker(opt.ContinuationToken) {
+			return nil, types.ErrInvalidContinuationToken
+		}
+		input.PartNumberMarker = &opt.ContinuationToken
+	}
+	return presign.Request(ctx, expire, s.service.ListParts, input)
 }
 
 func (s *Storage) querySignHTTPRead(ctx context.Context, path string, expire time.Duration, opt pairStorageQuerySignHTTPRead) (req *http.Request, err error) {
@@ -597,6 +646,12 @@ func (s *Storage) querySignHTTPWrite(ctx context.Context, path string, size int6
 }
 
 func (s *Storage) querySignHTTPWriteMultipart(ctx context.Context, o *types.Object, size int64, index int, expire time.Duration, opt pairStorageQuerySignHTTPWriteMultipart) (req *http.Request, err error) {
+	if _, err := multipart.ID(o); err != nil {
+		return nil, err
+	}
+	if index < 0 || index >= multipartNumberMaximum || size < 0 || size > multipartSizeMaximum || !presign.ValidExpiry(expire) {
+		return nil, services.ErrRestrictionDissatisfied
+	}
 	pairs, err := s.parsePairStorageWriteMultipart(opt.pairs)
 	if err != nil {
 		return nil, err
@@ -609,12 +664,13 @@ func (s *Storage) querySignHTTPWriteMultipart(ctx context.Context, o *types.Obje
 
 	presignClient := s3.NewPresignClient(s.service, func(options *s3.PresignOptions) {
 		options.Expires = expire
+		options.Presigner = presign.NewSigner()
 	})
 	putReq, err := presignClient.PresignUploadPart(ctx, input)
 	if err != nil {
 		return nil, err
 	}
-	req, err = http.NewRequest("PUT", putReq.URL, nil)
+	req, err = http.NewRequestWithContext(ctx, http.MethodPut, putReq.URL, nil)
 	if err != nil {
 		return
 	}

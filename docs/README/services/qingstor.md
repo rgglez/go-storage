@@ -80,6 +80,28 @@ store, err := services.NewStoragerFromString(
 | `Copier` | Yes |
 | `Reacher` | Yes |
 
+## Signed requests
+
+In addition to reads and writes, the adapter signs deletion and multipart
+requests. Use a lifetime of at least one second for these operations.
+The SDK encodes the expiration as a Unix timestamp in seconds.
+
+1. Send the POST from `QuerySignHTTPCreateMultipart` and save the upload ID.
+2. Use `sto.Create(key, ps.WithMultipartID(id))` to refer to the upload.
+3. For each PUT from `QuerySignHTTPWriteMultipart`, attach exactly the declared
+   bytes to `req.Body`. Preserve all headers, including `Content-MD5` when set.
+4. Use `QuerySignHTTPListMultipart` to list the parts before completion.
+
+QingStor receives part number 0 for index 0. Pass the part sizes and ETags
+to `QuerySignHTTPCompleteMultipart` and send its JSON body unchanged.
+
+To abort, use `QuerySignHTTPDelete` with `ps.WithMultipartID(id)`. Omitting
+that option deletes the published object. An empty ID is rejected.
+Keep signed URLs private. [Local tests](../../../services/qingstor/signed_multipart_test.go)
+sent the requests to an HTTP receiver with synthetic credentials.
+[Provider verification](../CONTRIBUTING.md#checks-that-need-provider-access)
+is still pending.
+
 ## References
 
 - [QingStor documentation](https://docsv4.qingcloud.com/user_guide/storage/object_storage/)

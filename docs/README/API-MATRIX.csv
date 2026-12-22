@@ -419,10 +419,10 @@ ipfs,Storage,Metadata,Storager Yes,true,delegate,body,,pending,
 ipfs,Storage,Move,,true,delegate,body,,pending,
 ipfs,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,pending,
 ipfs,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,pending,
-ipfs,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,panic,,pending,
+ipfs,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,pending,
 ipfs,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,pending,
 ipfs,Storage,QuerySignHTTPRead,,true,delegate,body,,pending,
-ipfs,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,panic,,pending,
+ipfs,Storage,QuerySignHTTPWrite,,false,ErrNotImplemented,absent,,pending,
 ipfs,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,pending,
 ipfs,Storage,Read,Storager Yes,true,delegate,body,,pending,
 ipfs,Storage,Stat,Storager Yes,true,delegate,body,,pending,
@@ -669,13 +669,13 @@ oss,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
 oss,Storage,ListMultipart,Multiparter Yes,true,delegate,body,,ok,true
 oss,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
 oss,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
-oss,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
-oss,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ok,false
-oss,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,absent,,ok,false
-oss,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ok,false
+oss,Storage,QuerySignHTTPCompleteMultipart,,true,delegate,body,,ok,true
+oss,Storage,QuerySignHTTPCreateMultipart,,true,delegate,body,,ok,true
+oss,Storage,QuerySignHTTPDelete,,true,delegate,body,VirtualDir,ok,true
+oss,Storage,QuerySignHTTPListMultipart,,true,delegate,body,,ok,true
 oss,Storage,QuerySignHTTPRead,,true,delegate,body,,ok,true
 oss,Storage,QuerySignHTTPWrite,,true,delegate,body,,ok,true
-oss,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ok,false
+oss,Storage,QuerySignHTTPWriteMultipart,,true,delegate,body,,ok,true
 oss,Storage,Read,Storager Yes,true,delegate,body,,ok,true
 oss,Storage,Stat,Storager Yes,true,delegate,body,VirtualDir,ok,true
 oss,Storage,Write,Storager Yes,true,delegate,body,,ok,true
@@ -705,13 +705,13 @@ qingstor,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
 qingstor,Storage,ListMultipart,Multiparter Yes,true,delegate,body,,ok,true
 qingstor,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
 qingstor,Storage,Move,,true,delegate,body,,ok,true
-qingstor,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,absent,,ok,false
-qingstor,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,absent,,ok,false
-qingstor,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,panic,,ok,false
-qingstor,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,absent,,ok,false
+qingstor,Storage,QuerySignHTTPCompleteMultipart,,true,delegate,body,,ok,true
+qingstor,Storage,QuerySignHTTPCreateMultipart,,true,delegate,body,,ok,true
+qingstor,Storage,QuerySignHTTPDelete,,true,delegate,body,VirtualDir,ok,true
+qingstor,Storage,QuerySignHTTPListMultipart,,true,delegate,body,,ok,true
 qingstor,Storage,QuerySignHTTPRead,,true,delegate,body,,ok,true
 qingstor,Storage,QuerySignHTTPWrite,,true,delegate,body,,ok,true
-qingstor,Storage,QuerySignHTTPWriteMultipart,,false,ErrNotImplemented,absent,,ok,false
+qingstor,Storage,QuerySignHTTPWriteMultipart,,true,delegate,body,,ok,true
 qingstor,Storage,Read,Storager Yes,true,delegate,body,,ok,true
 qingstor,Storage,Stat,Storager Yes,true,delegate,body,VirtualDir+VirtualLink,ok,true
 qingstor,Storage,Write,Storager Yes,true,delegate,body,,ok,true
@@ -742,10 +742,10 @@ s3,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
 s3,Storage,ListMultipart,Multiparter Yes,true,delegate,body,,ok,true
 s3,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
 s3,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
-s3,Storage,QuerySignHTTPCompleteMultipart,,false,ErrNotImplemented,ErrCapabilityInsufficient,,ok,false
-s3,Storage,QuerySignHTTPCreateMultipart,,false,ErrNotImplemented,ErrCapabilityInsufficient,,ok,false
-s3,Storage,QuerySignHTTPDelete,,false,ErrNotImplemented,ErrCapabilityInsufficient,,ok,false
-s3,Storage,QuerySignHTTPListMultipart,,false,ErrNotImplemented,ErrCapabilityInsufficient,,ok,false
+s3,Storage,QuerySignHTTPCompleteMultipart,,true,delegate,body,,ok,true
+s3,Storage,QuerySignHTTPCreateMultipart,,true,delegate,body,,ok,true
+s3,Storage,QuerySignHTTPDelete,,true,delegate,body,,ok,true
+s3,Storage,QuerySignHTTPListMultipart,,true,delegate,body,,ok,true
 s3,Storage,QuerySignHTTPRead,,true,delegate,body,,ok,true
 s3,Storage,QuerySignHTTPWrite,,true,delegate,body,,ok,true
 s3,Storage,QuerySignHTTPWriteMultipart,,true,delegate,body,,ok,true

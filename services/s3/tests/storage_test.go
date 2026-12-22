@@ -59,7 +59,8 @@ func TestHTTPSigner(t *testing.T) {
 	}
 	tests.TestStorageHTTPSignerWrite(t, setupTest(t))
 	tests.TestStorageHTTPSignerRead(t, setupTest(t))
-	// The shared suites also require signed abort and initiation, which the pinned SDK lacks.
+	t.Run("Delete", func(t *testing.T) { tests.TestStorageHTTPSignerDelete(t, setupTest(t)) })
+	t.Run("Multipart", func(t *testing.T) { tests.TestMultipartHTTPSigner(t, setupTest(t)) })
 }
 
 // https://github.com/rgglez/go-storage/issues/741
@@ -120,5 +121,50 @@ func TestSignedUploadPart(t *testing.T) {
 	}
 	if part, err := it.Next(); err != nil || part.Index != 0 || part.Size != 4 || part.ETag != resp.Header.Get("ETag") {
 		t.Fatalf("missing or incorrect uploaded part: %v", err)
+	}
+}
+
+func TestExpiredSignedDelete(t *testing.T) {
+	if os.Getenv("STORAGE_S3_INTEGRATION_TEST") != "on" {
+		t.Skip("requires S3 integration")
+	}
+	s := setupTest(t)
+	const key = "expire +ñ.txt"
+	if _, err := s.Write(key, bytes.NewBufferString("keep"), 4); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Delete(key); err != nil {
+			t.Error(err)
+		}
+	})
+	req, err := s.QuerySignHTTPDelete(key, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Second)
+	client := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal("failed to send expired DELETE")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expired DELETE returned %s", resp.Status)
+	}
+	if _, err := s.Stat(key); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := s.QuerySignHTTPDelete(key, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, err := client.Do(fresh)
+	if err != nil {
+		t.Fatal("failed to send fresh DELETE")
+	}
+	defer ok.Body.Close()
+	if ok.StatusCode != http.StatusNoContent {
+		t.Fatalf("fresh DELETE returned %s", ok.Status)
 	}
 }

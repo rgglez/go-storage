@@ -135,11 +135,9 @@ func (s *Storage) move(ctx context.Context, src string, dst string, opt pairStor
 	return s.ipfs.FilesMv(ctx, s.getAbsPath(src), s.getAbsPath(dst))
 }
 
-func (s *Storage) querySignHTTPDelete(ctx context.Context, path string, expire time.Duration, opt pairStorageQuerySignHTTPDelete) (req *http.Request, err error) {
-	panic("not implemented")
-}
-
-func (s *Storage) querySignHTTPRead(ctx context.Context, path string, expire time.Duration, opt pairStorageQuerySignHTTPRead) (req *http.Request, err error) {
+// The gateway serves a CID without a signature or expiration. Keep this legacy
+// read operation for callers that need a public gateway URL.
+func (s *Storage) querySignHTTPRead(ctx context.Context, path string, _ time.Duration, opt pairStorageQuerySignHTTPRead) (req *http.Request, err error) {
 	rp := s.getAbsPath(path)
 	stat, err := s.ipfs.FilesStat(ctx, rp, ipfs.FilesStat.WithLocal(true))
 	if err != nil {
@@ -149,11 +147,7 @@ func (s *Storage) querySignHTTPRead(ctx context.Context, path string, expire tim
 		return nil, errors.New("path not a file")
 	}
 
-	return http.NewRequest(http.MethodGet, s.gateway+"/ipfs/"+stat.Hash, nil)
-}
-
-func (s *Storage) querySignHTTPWrite(ctx context.Context, path string, size int64, expire time.Duration, opt pairStorageQuerySignHTTPWrite) (req *http.Request, err error) {
-	panic("not implemented")
+	return http.NewRequestWithContext(ctx, http.MethodGet, s.gateway+"/ipfs/"+stat.Hash, nil)
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {

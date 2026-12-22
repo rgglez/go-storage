@@ -14,6 +14,7 @@
 package oss
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -201,6 +202,9 @@ func findEnvCredentials() (string, string, string, error) {
 }
 
 func formatError(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
 	if _, ok := err.(services.InternalError); ok {
 		return err
 	}

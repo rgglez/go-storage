@@ -18,6 +18,18 @@ import (
 	"github.com/rgglez/go-storage/v5/types"
 )
 
+var multipartOptions = []def.Pair{
+	def.PairContentType,
+	pairStorageClass,
+	pairExpectedBucketOwner,
+	pairServerSideEncryptionBucketKeyEnable,
+	pairServerSideEncryptionCustomerAlgorithm,
+	pairServerSideEncryptionCustomerKey,
+	pairServerSideEncryptionAwsKmsKeyId,
+	pairServerSideEncryptionContext,
+	pairServerSideEncryption,
+}
+
 var Metadata = def.Metadata{
 	Name: "s3",
 	Pairs: []def.Pair{
@@ -78,23 +90,27 @@ var Metadata = def.Metadata{
 			VirtualLink:      true,
 			WriteEmptyObject: true,
 
-			CompleteMultipart:           true,
-			Copy:                        true,
-			Create:                      true,
-			CreateDir:                   true,
-			CreateLink:                  true,
-			CreateMultipart:             true,
-			Delete:                      true,
-			List:                        true,
-			ListMultipart:               true,
-			Metadata:                    true,
-			QuerySignHTTPRead:           true,
-			QuerySignHTTPWrite:          true,
-			QuerySignHTTPWriteMultipart: true,
-			Read:                        true,
-			Stat:                        true,
-			Write:                       true,
-			WriteMultipart:              true,
+			CompleteMultipart:              true,
+			Copy:                           true,
+			Create:                         true,
+			CreateDir:                      true,
+			CreateLink:                     true,
+			CreateMultipart:                true,
+			Delete:                         true,
+			List:                           true,
+			ListMultipart:                  true,
+			Metadata:                       true,
+			QuerySignHTTPDelete:            true,
+			QuerySignHTTPCreateMultipart:   true,
+			QuerySignHTTPListMultipart:     true,
+			QuerySignHTTPCompleteMultipart: true,
+			QuerySignHTTPRead:              true,
+			QuerySignHTTPWrite:             true,
+			QuerySignHTTPWriteMultipart:    true,
+			Read:                           true,
+			Stat:                           true,
+			Write:                          true,
+			WriteMultipart:                 true,
 		},
 
 		Copy: []def.Pair{
@@ -150,16 +166,14 @@ var Metadata = def.Metadata{
 			pairServerSideEncryptionCustomerAlgorithm,
 			pairServerSideEncryptionCustomerKey,
 		},
-		CreateMultipart: []def.Pair{
-			def.PairContentType,
-			pairStorageClass,
+		CreateMultipart:                multipartOptions,
+		QuerySignHTTPCreateMultipart:   multipartOptions,
+		QuerySignHTTPCompleteMultipart: []def.Pair{pairExpectedBucketOwner},
+		QuerySignHTTPListMultipart:     []def.Pair{def.PairContinuationToken, pairExpectedBucketOwner},
+		QuerySignHTTPWriteMultipart: []def.Pair{
 			pairExpectedBucketOwner,
-			pairServerSideEncryptionBucketKeyEnable,
 			pairServerSideEncryptionCustomerAlgorithm,
 			pairServerSideEncryptionCustomerKey,
-			pairServerSideEncryptionAwsKmsKeyId,
-			pairServerSideEncryptionContext,
-			pairServerSideEncryption,
 		},
 		WriteMultipart: []def.Pair{
 			def.PairIoCallback,

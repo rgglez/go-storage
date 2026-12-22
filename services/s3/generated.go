@@ -356,6 +356,10 @@ func (f *Factory) storageFeatures() (s types.StorageFeatures) {
 	s.List = true
 	s.ListMultipart = true
 	s.Metadata = true
+	s.QuerySignHTTPCompleteMultipart = true
+	s.QuerySignHTTPCreateMultipart = true
+	s.QuerySignHTTPDelete = true
+	s.QuerySignHTTPListMultipart = true
 	s.QuerySignHTTPRead = true
 	s.QuerySignHTTPWrite = true
 	s.QuerySignHTTPWriteMultipart = true
@@ -399,6 +403,15 @@ func (f *Factory) storageDefaults() (d types.DefaultStoragePairs) {
 	}
 	if f.DefaultStorageClass != "" {
 		d.CreateMultipart = append(d.CreateMultipart[:len(d.CreateMultipart):len(d.CreateMultipart)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
+	}
+	if f.DefaultContentType != "" {
+		d.QuerySignHTTPCreateMultipart = append(d.QuerySignHTTPCreateMultipart[:len(d.QuerySignHTTPCreateMultipart):len(d.QuerySignHTTPCreateMultipart)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
+	}
+	if f.DefaultServerSideEncryption != "" {
+		d.QuerySignHTTPCreateMultipart = append(d.QuerySignHTTPCreateMultipart[:len(d.QuerySignHTTPCreateMultipart):len(d.QuerySignHTTPCreateMultipart)], types.Pair{Key: "server_side_encryption", Value: f.DefaultServerSideEncryption})
+	}
+	if f.DefaultStorageClass != "" {
+		d.QuerySignHTTPCreateMultipart = append(d.QuerySignHTTPCreateMultipart[:len(d.QuerySignHTTPCreateMultipart):len(d.QuerySignHTTPCreateMultipart)], types.Pair{Key: "storage_class", Value: f.DefaultStorageClass})
 	}
 	if f.DefaultContentType != "" {
 		d.QuerySignHTTPWrite = append(d.QuerySignHTTPWrite[:len(d.QuerySignHTTPWrite):len(d.QuerySignHTTPWrite)], types.Pair{Key: "content_type", Value: f.DefaultContentType})
@@ -1435,7 +1448,9 @@ func (s *Storage) MoveWithContext(ctx context.Context, src string, dst string, p
 }
 
 type pairStorageQuerySignHTTPCompleteMultipart struct {
-	pairs []types.Pair
+	pairs                  []types.Pair
+	HasExpectedBucketOwner bool
+	ExpectedBucketOwner    string
 }
 
 func (s *Storage) parsePairStorageQuerySignHTTPCompleteMultipart(opts []types.Pair) (pairStorageQuerySignHTTPCompleteMultipart, error) {
@@ -1444,6 +1459,14 @@ func (s *Storage) parsePairStorageQuerySignHTTPCompleteMultipart(opts []types.Pa
 
 	for _, v := range opts {
 		switch v.Key {
+		case "expected_bucket_owner":
+			if result.HasExpectedBucketOwner {
+				continue
+			}
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageQuerySignHTTPCompleteMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageQuerySignHTTPCompleteMultipart{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1451,16 +1474,44 @@ func (s *Storage) parsePairStorageQuerySignHTTPCompleteMultipart(opts []types.Pa
 	return result, nil
 }
 func (s *Storage) QuerySignHTTPCompleteMultipart(o *types.Object, parts []*types.Part, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_complete_multipart")
-	return
+	ctx := context.Background()
+	return s.QuerySignHTTPCompleteMultipartWithContext(ctx, o, parts, expire, pairs...)
 }
 func (s *Storage) QuerySignHTTPCompleteMultipartWithContext(ctx context.Context, o *types.Object, parts []*types.Part, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_complete_multipart")
-	return
+	defer func() {
+		err =
+			s.formatError("query_sign_http_complete_multipart", err)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPCompleteMultipart...)
+	var opt pairStorageQuerySignHTTPCompleteMultipart
+
+	opt, err = s.parsePairStorageQuerySignHTTPCompleteMultipart(pairs)
+	if err != nil {
+		return
+	}
+	return s.querySignHTTPCompleteMultipart(ctx, o, parts, expire, opt)
 }
 
 type pairStorageQuerySignHTTPCreateMultipart struct {
-	pairs []types.Pair
+	pairs                                    []types.Pair
+	HasContentType                           bool
+	ContentType                              string
+	HasExpectedBucketOwner                   bool
+	ExpectedBucketOwner                      string
+	HasServerSideEncryption                  bool
+	ServerSideEncryption                     string
+	HasServerSideEncryptionAwsKmsKeyID       bool
+	ServerSideEncryptionAwsKmsKeyID          string
+	HasServerSideEncryptionBucketKeyEnabled  bool
+	ServerSideEncryptionBucketKeyEnabled     bool
+	HasServerSideEncryptionContext           bool
+	ServerSideEncryptionContext              string
+	HasServerSideEncryptionCustomerAlgorithm bool
+	ServerSideEncryptionCustomerAlgorithm    string
+	HasServerSideEncryptionCustomerKey       bool
+	ServerSideEncryptionCustomerKey          []byte
+	HasStorageClass                          bool
+	StorageClass                             string
 }
 
 func (s *Storage) parsePairStorageQuerySignHTTPCreateMultipart(opts []types.Pair) (pairStorageQuerySignHTTPCreateMultipart, error) {
@@ -1469,6 +1520,78 @@ func (s *Storage) parsePairStorageQuerySignHTTPCreateMultipart(opts []types.Pair
 
 	for _, v := range opts {
 		switch v.Key {
+		case "content_type":
+			if result.HasContentType {
+				continue
+			}
+			result.ContentType, result.HasContentType = v.Value.(string)
+			if !result.HasContentType {
+				return pairStorageQuerySignHTTPCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "expected_bucket_owner":
+			if result.HasExpectedBucketOwner {
+				continue
+			}
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageQuerySignHTTPCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "server_side_encryption":
+			if result.HasServerSideEncryption {
+				continue
+			}
+			result.ServerSideEncryption, result.HasServerSideEncryption = v.Value.(string)
+			if !result.HasServerSideEncryption {
+				return pairStorageQuerySignHTTPCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "server_side_encryption_aws_kms_key_id":
+			if result.HasServerSideEncryptionAwsKmsKeyID {
+				continue
+			}
+			result.ServerSideEncryptionAwsKmsKeyID, result.HasServerSideEncryptionAwsKmsKeyID = v.Value.(string)
+			if !result.HasServerSideEncryptionAwsKmsKeyID {
+				return pairStorageQuerySignHTTPCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "server_side_encryption_bucket_key_enabled":
+			if result.HasServerSideEncryptionBucketKeyEnabled {
+				continue
+			}
+			result.ServerSideEncryptionBucketKeyEnabled, result.HasServerSideEncryptionBucketKeyEnabled = v.Value.(bool)
+			if !result.HasServerSideEncryptionBucketKeyEnabled {
+				return pairStorageQuerySignHTTPCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "server_side_encryption_context":
+			if result.HasServerSideEncryptionContext {
+				continue
+			}
+			result.ServerSideEncryptionContext, result.HasServerSideEncryptionContext = v.Value.(string)
+			if !result.HasServerSideEncryptionContext {
+				return pairStorageQuerySignHTTPCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "server_side_encryption_customer_algorithm":
+			if result.HasServerSideEncryptionCustomerAlgorithm {
+				continue
+			}
+			result.ServerSideEncryptionCustomerAlgorithm, result.HasServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			if !result.HasServerSideEncryptionCustomerAlgorithm {
+				return pairStorageQuerySignHTTPCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "server_side_encryption_customer_key":
+			if result.HasServerSideEncryptionCustomerKey {
+				continue
+			}
+			result.ServerSideEncryptionCustomerKey, result.HasServerSideEncryptionCustomerKey = v.Value.([]byte)
+			if !result.HasServerSideEncryptionCustomerKey {
+				return pairStorageQuerySignHTTPCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "storage_class":
+			if result.HasStorageClass {
+				continue
+			}
+			result.StorageClass, result.HasStorageClass = v.Value.(string)
+			if !result.HasStorageClass {
+				return pairStorageQuerySignHTTPCreateMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageQuerySignHTTPCreateMultipart{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1476,12 +1599,22 @@ func (s *Storage) parsePairStorageQuerySignHTTPCreateMultipart(opts []types.Pair
 	return result, nil
 }
 func (s *Storage) QuerySignHTTPCreateMultipart(path string, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_create_multipart")
-	return
+	ctx := context.Background()
+	return s.QuerySignHTTPCreateMultipartWithContext(ctx, path, expire, pairs...)
 }
 func (s *Storage) QuerySignHTTPCreateMultipartWithContext(ctx context.Context, path string, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_create_multipart")
-	return
+	defer func() {
+		err =
+			s.formatError("query_sign_http_create_multipart", err, path)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPCreateMultipart...)
+	var opt pairStorageQuerySignHTTPCreateMultipart
+
+	opt, err = s.parsePairStorageQuerySignHTTPCreateMultipart(pairs)
+	if err != nil {
+		return
+	}
+	return s.querySignHTTPCreateMultipart(ctx, strings.ReplaceAll(path, "\\", "/"), expire, opt)
 }
 
 type pairStorageQuerySignHTTPDelete struct {
@@ -1531,16 +1664,30 @@ func (s *Storage) parsePairStorageQuerySignHTTPDelete(opts []types.Pair) (pairSt
 	return result, nil
 }
 func (s *Storage) QuerySignHTTPDelete(path string, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_delete")
-	return
+	ctx := context.Background()
+	return s.QuerySignHTTPDeleteWithContext(ctx, path, expire, pairs...)
 }
 func (s *Storage) QuerySignHTTPDeleteWithContext(ctx context.Context, path string, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_delete")
-	return
+	defer func() {
+		err =
+			s.formatError("query_sign_http_delete", err, path)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPDelete...)
+	var opt pairStorageQuerySignHTTPDelete
+
+	opt, err = s.parsePairStorageQuerySignHTTPDelete(pairs)
+	if err != nil {
+		return
+	}
+	return s.querySignHTTPDelete(ctx, strings.ReplaceAll(path, "\\", "/"), expire, opt)
 }
 
 type pairStorageQuerySignHTTPListMultipart struct {
-	pairs []types.Pair
+	pairs                  []types.Pair
+	HasContinuationToken   bool
+	ContinuationToken      string
+	HasExpectedBucketOwner bool
+	ExpectedBucketOwner    string
 }
 
 func (s *Storage) parsePairStorageQuerySignHTTPListMultipart(opts []types.Pair) (pairStorageQuerySignHTTPListMultipart, error) {
@@ -1549,6 +1696,22 @@ func (s *Storage) parsePairStorageQuerySignHTTPListMultipart(opts []types.Pair) 
 
 	for _, v := range opts {
 		switch v.Key {
+		case "continuation_token":
+			if result.HasContinuationToken {
+				continue
+			}
+			result.ContinuationToken, result.HasContinuationToken = v.Value.(string)
+			if !result.HasContinuationToken {
+				return pairStorageQuerySignHTTPListMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "expected_bucket_owner":
+			if result.HasExpectedBucketOwner {
+				continue
+			}
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageQuerySignHTTPListMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageQuerySignHTTPListMultipart{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1556,12 +1719,22 @@ func (s *Storage) parsePairStorageQuerySignHTTPListMultipart(opts []types.Pair) 
 	return result, nil
 }
 func (s *Storage) QuerySignHTTPListMultipart(o *types.Object, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_list_multipart")
-	return
+	ctx := context.Background()
+	return s.QuerySignHTTPListMultipartWithContext(ctx, o, expire, pairs...)
 }
 func (s *Storage) QuerySignHTTPListMultipartWithContext(ctx context.Context, o *types.Object, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_list_multipart")
-	return
+	defer func() {
+		err =
+			s.formatError("query_sign_http_list_multipart", err)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPListMultipart...)
+	var opt pairStorageQuerySignHTTPListMultipart
+
+	opt, err = s.parsePairStorageQuerySignHTTPListMultipart(pairs)
+	if err != nil {
+		return
+	}
+	return s.querySignHTTPListMultipart(ctx, o, expire, opt)
 }
 
 type pairStorageQuerySignHTTPRead struct {
@@ -1785,7 +1958,13 @@ func (s *Storage) QuerySignHTTPWriteWithContext(ctx context.Context, path string
 }
 
 type pairStorageQuerySignHTTPWriteMultipart struct {
-	pairs []types.Pair
+	pairs                                    []types.Pair
+	HasExpectedBucketOwner                   bool
+	ExpectedBucketOwner                      string
+	HasServerSideEncryptionCustomerAlgorithm bool
+	ServerSideEncryptionCustomerAlgorithm    string
+	HasServerSideEncryptionCustomerKey       bool
+	ServerSideEncryptionCustomerKey          []byte
 }
 
 func (s *Storage) parsePairStorageQuerySignHTTPWriteMultipart(opts []types.Pair) (pairStorageQuerySignHTTPWriteMultipart, error) {
@@ -1794,6 +1973,30 @@ func (s *Storage) parsePairStorageQuerySignHTTPWriteMultipart(opts []types.Pair)
 
 	for _, v := range opts {
 		switch v.Key {
+		case "expected_bucket_owner":
+			if result.HasExpectedBucketOwner {
+				continue
+			}
+			result.ExpectedBucketOwner, result.HasExpectedBucketOwner = v.Value.(string)
+			if !result.HasExpectedBucketOwner {
+				return pairStorageQuerySignHTTPWriteMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "server_side_encryption_customer_algorithm":
+			if result.HasServerSideEncryptionCustomerAlgorithm {
+				continue
+			}
+			result.ServerSideEncryptionCustomerAlgorithm, result.HasServerSideEncryptionCustomerAlgorithm = v.Value.(string)
+			if !result.HasServerSideEncryptionCustomerAlgorithm {
+				return pairStorageQuerySignHTTPWriteMultipart{}, services.ErrRestrictionDissatisfied
+			}
+		case "server_side_encryption_customer_key":
+			if result.HasServerSideEncryptionCustomerKey {
+				continue
+			}
+			result.ServerSideEncryptionCustomerKey, result.HasServerSideEncryptionCustomerKey = v.Value.([]byte)
+			if !result.HasServerSideEncryptionCustomerKey {
+				return pairStorageQuerySignHTTPWriteMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageQuerySignHTTPWriteMultipart{}, services.PairUnsupportedError{Pair: v}
 		}

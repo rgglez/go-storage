@@ -1,7 +1,6 @@
 package s3
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -47,16 +46,6 @@ func TestConcurrentFactories(t *testing.T) {
 		}(fmt.Sprint(i))
 	}
 	wg.Wait()
-}
-
-func TestDisabledOperations(t *testing.T) {
-	s := &Storage{}
-	if _, err := s.QuerySignHTTPDelete("a", 0); !errors.Is(err, types.ErrNotImplemented) {
-		t.Error("public signature should be disabled")
-	}
-	if _, err := s.querySignHTTPDelete(context.Background(), "a", 0, pairStorageQuerySignHTTPDelete{}); !errors.Is(err, services.ErrCapabilityInsufficient) {
-		t.Error("unexpected internal capability error")
-	}
 }
 
 func isolateAWSConfig(t *testing.T) {

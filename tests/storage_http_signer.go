@@ -16,7 +16,6 @@ package tests
 import (
 	"bytes"
 	"crypto/sha256"
-	"errors"
 	"io"
 	"math/rand"
 	"net/http"
@@ -25,6 +24,7 @@ import (
 
 	"github.com/google/uuid"
 	. "github.com/smartystreets/goconvey/convey"
+	"github.com/stretchr/testify/require"
 
 	"github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/pkg/randbytes"
@@ -63,21 +63,12 @@ func TestStorageHTTPSignerRead(t *testing.T, store types.Storager) {
 				So(req.URL, ShouldNotBeNil)
 			})
 
-			client := http.Client{}
-			resp, err := client.Do(req)
-			Convey("The request returned error should be nil", func() {
-				So(err, ShouldBeNil)
-				So(resp, ShouldNotBeNil)
-			})
-
-			defer resp.Body.Close()
-
-			buf, err := io.ReadAll(resp.Body)
+			buf := sendSigned(t, req, http.StatusOK)
 			Convey("The content should be match", func() {
 				So(err, ShouldBeNil)
 				So(buf, ShouldNotBeNil)
 
-				So(resp.ContentLength, ShouldEqual, size)
+				So(len(buf), ShouldEqual, size)
 				So(sha256.Sum256(buf), ShouldResemble, sha256.Sum256(content))
 			})
 		})
@@ -105,12 +96,7 @@ func TestStorageHTTPSignerWrite(t *testing.T, store types.Storager) {
 
 			req.Body = io.NopCloser(bytes.NewReader(content))
 
-			client := http.Client{}
-			_, err = client.Do(req)
-			Convey("The request returned error should be nil", func() {
-				So(err, ShouldBeNil)
-			})
-
+			sendSigned(t, req, http.StatusOK, http.StatusCreated)
 			defer func() {
 				err := store.Delete(path)
 				if err != nil {
@@ -134,71 +120,50 @@ func TestStorageHTTPSignerWrite(t *testing.T, store types.Storager) {
 	})
 }
 
+// Do not print transport errors containing a signed URL.
+func sendSigned(t *testing.T, req *http.Request, statuses ...int) []byte {
+	t.Helper()
+	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("signed %s request failed", req.Method)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Contains(t, statuses, resp.StatusCode)
+	return data
+}
+
 func TestStorageHTTPSignerDelete(t *testing.T, store types.Storager) {
-	Convey("Given a basic Storager", t, func() {
+	t.Helper()
+	key := uuid.NewString()
+	_, err := store.Write(key, bytes.NewBufferString("old"), 3)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Delete(key)) })
 
-		Convey("When Delete via QuerySignHTTPDelete", func() {
-			size := rand.Int63n(4 * 1024 * 1024) // Max file size is 4MB
-			r := io.LimitReader(randbytes.NewRand(), size)
+	// Aborting an upload must leave a published object at the same key intact.
+	o, err := store.CreateMultipart(key)
+	require.NoError(t, err)
+	id := pairs.WithMultipartID(o.MustGetMultipartID())
+	t.Cleanup(func() { require.NoError(t, store.Delete(key, id)) })
+	req, err := store.QuerySignHTTPDelete(key, time.Minute, id)
+	require.NoError(t, err)
+	sendSigned(t, req, http.StatusNoContent, http.StatusOK)
+	sendSigned(t, req, http.StatusNoContent, http.StatusOK, http.StatusNotFound)
+	it, err := store.List(key, pairs.WithListMode(types.ListModePart))
+	require.NoError(t, err)
+	_, err = it.Next()
+	require.ErrorIs(t, err, types.IterateDone)
+	var got bytes.Buffer
+	_, err = store.Read(key, &got)
+	require.NoError(t, err)
+	require.Equal(t, "old", got.String())
 
-			path := uuid.New().String()
-			_, err := store.Write(path, r, size)
-			if err != nil {
-				t.Error(err)
-			}
-
-			req, err := store.QuerySignHTTPDelete(path, time.Duration(time.Hour))
-
-			Convey("The error should be nil", func() {
-				So(err, ShouldBeNil)
-
-				So(req, ShouldNotBeNil)
-				So(req.URL, ShouldNotBeNil)
-			})
-
-			client := http.Client{}
-			_, err = client.Do(req)
-
-			Convey("The request returned error should be nil", func() {
-				So(err, ShouldBeNil)
-			})
-
-			Convey("Stat should get nil Object and ObjectNotFound error", func() {
-				o, err := store.Stat(path)
-
-				So(errors.Is(err, services.ErrObjectNotExist), ShouldBeTrue)
-				So(o, ShouldBeNil)
-			})
-		})
-
-		Convey("When Delete with multipart id via QuerySignHTTPDelete", func() {
-			path := uuid.New().String()
-			o, err := store.CreateMultipart(path)
-			if err != nil {
-				t.Error(err)
-			}
-
-			req, err := store.QuerySignHTTPDelete(path, time.Duration(time.Hour), pairs.WithMultipartID(o.MustGetMultipartID()))
-
-			Convey("The error should be nil", func() {
-				So(err, ShouldBeNil)
-
-				So(req, ShouldNotBeNil)
-				So(req.URL, ShouldNotBeNil)
-			})
-
-			client := http.Client{}
-			_, err = client.Do(req)
-
-			Convey("The first request returned error should be nil", func() {
-				So(err, ShouldBeNil)
-			})
-
-			_, err = client.Do(req)
-
-			Convey("The second request returned error should be nil", func() {
-				So(err, ShouldBeNil)
-			})
-		})
-	})
+	req, err = store.QuerySignHTTPDelete(key, time.Minute)
+	require.NoError(t, err)
+	sendSigned(t, req, http.StatusNoContent, http.StatusOK)
+	deleted, err := store.Stat(key)
+	require.ErrorIs(t, err, services.ErrObjectNotExist)
+	require.Nil(t, deleted)
 }

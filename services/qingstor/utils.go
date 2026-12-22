@@ -14,6 +14,7 @@
 package qingstor
 
 import (
+	"context"
 	"crypto/md5"
 	"encoding/base64"
 	"errors"
@@ -236,6 +237,9 @@ func IsBucketNameValid(s string) bool {
 }
 
 func formatError(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
 	if _, ok := err.(services.InternalError); ok {
 		return err
 	}

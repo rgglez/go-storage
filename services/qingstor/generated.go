@@ -281,8 +281,13 @@ func (f *Factory) storageFeatures() (s types.StorageFeatures) {
 	s.ListMultipart = true
 	s.Metadata = true
 	s.Move = true
+	s.QuerySignHTTPCompleteMultipart = true
+	s.QuerySignHTTPCreateMultipart = true
+	s.QuerySignHTTPDelete = true
+	s.QuerySignHTTPListMultipart = true
 	s.QuerySignHTTPRead = true
 	s.QuerySignHTTPWrite = true
+	s.QuerySignHTTPWriteMultipart = true
 	s.Read = true
 	s.Stat = true
 	s.Write = true
@@ -1258,12 +1263,22 @@ func (s *Storage) parsePairStorageQuerySignHTTPCompleteMultipart(opts []types.Pa
 	return result, nil
 }
 func (s *Storage) QuerySignHTTPCompleteMultipart(o *types.Object, parts []*types.Part, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_complete_multipart")
-	return
+	ctx := context.Background()
+	return s.QuerySignHTTPCompleteMultipartWithContext(ctx, o, parts, expire, pairs...)
 }
 func (s *Storage) QuerySignHTTPCompleteMultipartWithContext(ctx context.Context, o *types.Object, parts []*types.Part, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_complete_multipart")
-	return
+	defer func() {
+		err =
+			s.formatError("query_sign_http_complete_multipart", err)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPCompleteMultipart...)
+	var opt pairStorageQuerySignHTTPCompleteMultipart
+
+	opt, err = s.parsePairStorageQuerySignHTTPCompleteMultipart(pairs)
+	if err != nil {
+		return
+	}
+	return s.querySignHTTPCompleteMultipart(ctx, o, parts, expire, opt)
 }
 
 type pairStorageQuerySignHTTPCreateMultipart struct {
@@ -1283,16 +1298,30 @@ func (s *Storage) parsePairStorageQuerySignHTTPCreateMultipart(opts []types.Pair
 	return result, nil
 }
 func (s *Storage) QuerySignHTTPCreateMultipart(path string, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_create_multipart")
-	return
+	ctx := context.Background()
+	return s.QuerySignHTTPCreateMultipartWithContext(ctx, path, expire, pairs...)
 }
 func (s *Storage) QuerySignHTTPCreateMultipartWithContext(ctx context.Context, path string, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_create_multipart")
-	return
+	defer func() {
+		err =
+			s.formatError("query_sign_http_create_multipart", err, path)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPCreateMultipart...)
+	var opt pairStorageQuerySignHTTPCreateMultipart
+
+	opt, err = s.parsePairStorageQuerySignHTTPCreateMultipart(pairs)
+	if err != nil {
+		return
+	}
+	return s.querySignHTTPCreateMultipart(ctx, strings.ReplaceAll(path, "\\", "/"), expire, opt)
 }
 
 type pairStorageQuerySignHTTPDelete struct {
-	pairs []types.Pair
+	pairs          []types.Pair
+	HasMultipartID bool
+	MultipartID    string
+	HasObjectMode  bool
+	ObjectMode     types.ObjectMode
 }
 
 func (s *Storage) parsePairStorageQuerySignHTTPDelete(opts []types.Pair) (pairStorageQuerySignHTTPDelete, error) {
@@ -1301,6 +1330,22 @@ func (s *Storage) parsePairStorageQuerySignHTTPDelete(opts []types.Pair) (pairSt
 
 	for _, v := range opts {
 		switch v.Key {
+		case "multipart_id":
+			if result.HasMultipartID {
+				continue
+			}
+			result.MultipartID, result.HasMultipartID = v.Value.(string)
+			if !result.HasMultipartID {
+				return pairStorageQuerySignHTTPDelete{}, services.ErrRestrictionDissatisfied
+			}
+		case "object_mode":
+			if result.HasObjectMode {
+				continue
+			}
+			result.ObjectMode, result.HasObjectMode = v.Value.(types.ObjectMode)
+			if !result.HasObjectMode {
+				return pairStorageQuerySignHTTPDelete{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageQuerySignHTTPDelete{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1308,12 +1353,22 @@ func (s *Storage) parsePairStorageQuerySignHTTPDelete(opts []types.Pair) (pairSt
 	return result, nil
 }
 func (s *Storage) QuerySignHTTPDelete(path string, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_delete")
-	return
+	ctx := context.Background()
+	return s.QuerySignHTTPDeleteWithContext(ctx, path, expire, pairs...)
 }
 func (s *Storage) QuerySignHTTPDeleteWithContext(ctx context.Context, path string, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_delete")
-	return
+	defer func() {
+		err =
+			s.formatError("query_sign_http_delete", err, path)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPDelete...)
+	var opt pairStorageQuerySignHTTPDelete
+
+	opt, err = s.parsePairStorageQuerySignHTTPDelete(pairs)
+	if err != nil {
+		return
+	}
+	return s.querySignHTTPDelete(ctx, strings.ReplaceAll(path, "\\", "/"), expire, opt)
 }
 
 type pairStorageQuerySignHTTPListMultipart struct {
@@ -1333,12 +1388,22 @@ func (s *Storage) parsePairStorageQuerySignHTTPListMultipart(opts []types.Pair) 
 	return result, nil
 }
 func (s *Storage) QuerySignHTTPListMultipart(o *types.Object, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_list_multipart")
-	return
+	ctx := context.Background()
+	return s.QuerySignHTTPListMultipartWithContext(ctx, o, expire, pairs...)
 }
 func (s *Storage) QuerySignHTTPListMultipartWithContext(ctx context.Context, o *types.Object, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_list_multipart")
-	return
+	defer func() {
+		err =
+			s.formatError("query_sign_http_list_multipart", err)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPListMultipart...)
+	var opt pairStorageQuerySignHTTPListMultipart
+
+	opt, err = s.parsePairStorageQuerySignHTTPListMultipart(pairs)
+	if err != nil {
+		return
+	}
+	return s.querySignHTTPListMultipart(ctx, o, expire, opt)
 }
 
 type pairStorageQuerySignHTTPRead struct {
@@ -1502,7 +1567,9 @@ func (s *Storage) QuerySignHTTPWriteWithContext(ctx context.Context, path string
 }
 
 type pairStorageQuerySignHTTPWriteMultipart struct {
-	pairs []types.Pair
+	pairs         []types.Pair
+	HasContentMd5 bool
+	ContentMd5    string
 }
 
 func (s *Storage) parsePairStorageQuerySignHTTPWriteMultipart(opts []types.Pair) (pairStorageQuerySignHTTPWriteMultipart, error) {
@@ -1511,6 +1578,14 @@ func (s *Storage) parsePairStorageQuerySignHTTPWriteMultipart(opts []types.Pair)
 
 	for _, v := range opts {
 		switch v.Key {
+		case "content_md5":
+			if result.HasContentMd5 {
+				continue
+			}
+			result.ContentMd5, result.HasContentMd5 = v.Value.(string)
+			if !result.HasContentMd5 {
+				return pairStorageQuerySignHTTPWriteMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageQuerySignHTTPWriteMultipart{}, services.PairUnsupportedError{Pair: v}
 		}
@@ -1518,12 +1593,22 @@ func (s *Storage) parsePairStorageQuerySignHTTPWriteMultipart(opts []types.Pair)
 	return result, nil
 }
 func (s *Storage) QuerySignHTTPWriteMultipart(o *types.Object, size int64, index int, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_write_multipart")
-	return
+	ctx := context.Background()
+	return s.QuerySignHTTPWriteMultipartWithContext(ctx, o, size, index, expire, pairs...)
 }
 func (s *Storage) QuerySignHTTPWriteMultipartWithContext(ctx context.Context, o *types.Object, size int64, index int, expire time.Duration, pairs ...types.Pair) (req *http.Request, err error) {
-	err = types.NewOperationNotImplementedError("query_sign_http_write_multipart")
-	return
+	defer func() {
+		err =
+			s.formatError("query_sign_http_write_multipart", err)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.QuerySignHTTPWriteMultipart...)
+	var opt pairStorageQuerySignHTTPWriteMultipart
+
+	opt, err = s.parsePairStorageQuerySignHTTPWriteMultipart(pairs)
+	if err != nil {
+		return
+	}
+	return s.querySignHTTPWriteMultipart(ctx, o, size, index, expire, opt)
 }
 
 type pairStorageRead struct {

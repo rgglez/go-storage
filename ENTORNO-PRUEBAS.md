@@ -1498,3 +1498,40 @@ GOPROXY=off ~/Desarrollo/go-storage_lab/levantar-labs.sh -- bash -ec '
 ```
 
 Pasaron las 222 pruebas y subpruebas del núcleo y las 122 de integración (34 de CephFS, 29 de FTP, 29 de HDFS y 30 de IPFS), sin fallos ni omisiones. El recuento del núcleo se mantiene en 222 porque [TestConstructors](internal/cmd/audit/probe_test.go) comprueba las capacidades dentro de la prueba de cada proveedor. Solo crea una subprueba adicional de almacenamiento cuando debe registrar una omisión.
+
+### 2026-12-22 · F6.2 · Firmas HTTP de eliminación y multipart
+
+Se reutilizaron MinIO, el nodo IPFS, su gateway y los demás servicios del laboratorio. El lanzador habilitó las sondas de los 27 proveedores, incluidos CephFS, FTP, HDFS e IPFS. Las pruebas de OSS y QingStor se ejecutaron por separado con credenciales ficticias y un receptor HTTP local. El emulador de OSS tiene cobertura parcial y las pruebas de aceptación de firmas en ambos proveedores requieren acceso autorizado.
+
+Desde la raíz del repositorio, con Go 1.27.5 y las dependencias en caché, se puede repetir la ejecución local con los siguientes comandos.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+(
+  unset STORAGE_OSS_INTEGRATION_TEST STORAGE_QINGSTOR_INTEGRATION_TEST
+  for modulo in oss qingstor; do
+    (cd "services/$modulo" && go test -mod=readonly -race -count=1 -timeout=4m -json ./...) || exit 1
+  done
+)
+~/Desarrollo/go-storage_lab/levantar-labs.sh -- bash -ec '
+  for modulo in s3 ipfs; do
+    (cd "services/$modulo" && go test -mod=readonly -race -count=1 -timeout=4m -json ./...)
+  done
+  GOFLAGS=-race go test -mod=readonly -count=1 -timeout=4m -json ./...
+'
+```
+
+| Módulo y alcance | Aprobadas | Omitidas | Fallidas |
+|---|---:|---:|---:|
+| Núcleo y sondas de constructores | 222 | 0 | 0 |
+| S3 con MinIO | 71 | 0 | 0 |
+| IPFS con gateway local | 31 | 0 | 0 |
+| OSS con SDK local | 4 | 6 | 0 |
+| QingStor con SDK local | 63 | 7 | 0 |
+| **Total de pruebas y subpruebas** | **391** | **13** | **0** |
+
+- **S3.** [TestHTTPSigner](services/s3/tests/storage_test.go) comprobó la iniciación, la subida de una parte, el ETag del listado, la publicación y la lectura de los bytes. Cancelar dos veces una carga conservó el objeto previo. La eliminación firmada posterior lo retiró. En `TestExpiredSignedDelete`, MinIO respondió con HTTP 403 al enviar después de dos segundos una solicitud con vigencia de un segundo. El objeto seguía presente. Una solicitud nueva sobre la misma clave obtuvo HTTP 204.
+- **IPFS.** [TestGatewayURL](services/ipfs/tests/storage_test.go) obtuvo el mismo enlace por CID con plazos de un segundo y una hora. Después de dos segundos el primer enlace devolvió HTTP 200 y el contenido original. También se abrió el almacenamiento con la cadena de conexión local de la [ficha de IPFS](docs/README/services/ipfs.md#connection-string).
+- **OSS y QingStor.** [TestSignedRequests](tests/signed_requests.go) comprobó método, ruta, identificador de carga, caducidad Unix, presencia de firma, longitud y cabecera `Content-MD5`. El receptor devolvió el cuerpo enviado. Los adaptadores comprobaron el XML de [OSS](services/oss/signed_multipart_test.go) con numeración desde uno y el JSON de [QingStor](services/qingstor/signed_multipart_test.go) desde cero. Se omitieron las 13 pruebas de integración de estos módulos. El receptor local carece de un verificador de firmas del proveedor.
+
+Pasaron `go build -mod=readonly ./...`, `go vet -mod=readonly ./...` y `go mod tidy -diff` en los cinco módulos. En S3, OSS y QingStor se ejecutaron dos veces `GOFLAGS=-mod=readonly go generate -mod=readonly -run 'internal/cmd' ./...` y `gofmt -w generated.go`. El filtro selecciona el generador del adaptador y deja intacto el doble de prueba de QingStor. Coincidieron las dos generaciones y la segunda comparación de la [matriz](docs/README/API-MATRIX.csv). Las comprobaciones en servicios comerciales figuran en [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
