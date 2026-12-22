@@ -9,6 +9,7 @@ require (
 	github.com/rgglez/go-storage/credential v1.0.0
 	github.com/rgglez/go-storage/endpoint v1.2.1
 	github.com/rgglez/go-storage/v5 v5.0.0
+	github.com/stretchr/testify v1.9.0
 )
 
 require (
@@ -23,7 +24,6 @@ require (
 	github.com/sirupsen/logrus v1.9.3 // indirect
 	github.com/smarty/assertions v1.15.0 // indirect
 	github.com/smartystreets/goconvey v1.8.1 // indirect
-	github.com/stretchr/testify v1.9.0 // indirect
 	golang.org/x/net v0.0.0-20191112182307-2180aed22343 // indirect
 	golang.org/x/sys v0.6.0 // indirect
 	golang.org/x/text v0.3.2 // indirect

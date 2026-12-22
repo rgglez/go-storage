@@ -61,7 +61,8 @@ var metadata = def.Metadata{
 	},
 	Storage: def.Storage{
 		Features: types.StorageFeatures{
-			Read: true,
+			Read:         true,
+			CombineBlock: true,
 		},
 
 		Delete: []def.Pair{

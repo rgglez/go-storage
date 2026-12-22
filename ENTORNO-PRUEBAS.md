@@ -361,7 +361,7 @@ Repetir el bloque de S3 con `STORAGE_S3_ENDPOINT=http:127.0.0.1:8333` y verifica
 
 ### 6.2. Azurite para Azure Blob Storage
 
-[Azurite](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azurite) admite blobs, colas y tablas. **Azure Files queda fuera de su cobertura.** Para `azblob` permite preparar las pruebas actuales de almacenamiento, directorios y append, y experimentar más adelante con Block y Page.
+[Azurite](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azurite) admite blobs, colas y tablas. **Azure Files queda fuera de su cobertura.** En `azblob` se comprobaron el almacenamiento, los directorios, el anexado, la [copia y las cargas multipart](#2026-12-18--f43--azure-blob) y los [ciclos de bloques y páginas](#2026-12-22--f61--bloques-y-páginas-de-azure-blob).
 
 **Instalación y creación del contenedor.** El bloque emplea la [cuenta pública para desarrollo de Azurite](https://learn.microsoft.com/en-us/azure/storage/common/storage-connect-azurite) y [Azure CLI en Docker](https://learn.microsoft.com/en-us/cli/azure/run-azure-cli-docker). La CLI comparte el espacio de red de Azurite para que su dirección local llegue al emulador.
 
@@ -1462,3 +1462,39 @@ Ejecutar desde la raíz del repositorio con la caché de módulos preparada. El 
 - **Reproducibilidad**. Pasaron `go vet`, `go build` y `go mod tidy -diff` en el módulo. También compiló con `CGO_ENABLED=0`. Dos generaciones consecutivas de `generated.go` produjeron el mismo archivo y la segunda generación de la matriz coincidió con la versión guardada.
 
 El ensayo utilizó un solo nodo. Quedan pendientes los límites de cuota y la recuperación ante el relevo del MDS en un clúster con varios nodos.
+
+### 2026-12-22 · F6.1 · Bloques y páginas de Azure Blob
+
+Se reutilizaron Azurite 3.35.0 y el contenedor de blobs `gostorage-test` con la cuenta pública de desarrollo y el endpoint de la [sección 6.2](#62-azurite-para-azure-blob-storage). Cada prueba de integración trabaja bajo un prefijo aleatorio. El contenedor de Docker estaba detenido al inicio y volvió a quedar detenido al terminar. Se usaron Go 1.27.5 en Linux amd64 y el SDK de Azure Blob v0.14.0.
+
+Para repetir la verificación desde la raíz, iniciar Azurite y exportar las cuatro variables `STORAGE_AZBLOB_*` de la sección 6.2 en la misma sesión. Ejecutar la auditoría del núcleo por separado, con las integraciones externas desactivadas.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+(
+  cd services/azblob || exit 1
+  go test -mod=readonly -race -count=1 -timeout=4m -json ./...
+)
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+```
+
+- **Azure Blob.** Pasaron 54 pruebas y subpruebas sin omisiones. Las 14 locales incluyen [validaciones y solicitudes simuladas](services/azblob/block_page_test.go). Se verificaron el rechazo de parámetros inválidos, la cancelación, las cabeceras, la selección de la versión pendiente de un bloque y el rechazo de una lista con un identificador mal codificado. La capacidad de 8 TiB se comprobó en la cabecera de una solicitud simulada.
+- **Integración.** Las otras 40 pasaron en Azurite. Las [pruebas de transferencia](services/azblob/tests/transfer_test.go) comprobaron que una publicación fallida conserva el contenido anterior y que repetir un identificador al publicar repite sus bytes. Se combinaron un bloque de 8 MiB más un byte, preparado en disco, y otro vacío. Una actualización de 4 MiB a partir del byte 512 dejó intacta la primera página. También se comprobó que volver a crear el blob sustituye los datos y que una lectura corta de la fuente impide la escritura.
+- **Núcleo.** Pasaron 222 pruebas y subpruebas. Solo se omitieron las cuatro sondas de almacenamiento de CephFS, FTP, HDFS e IPFS. Pasaron `go vet` en ambos módulos, `go build` y `go mod tidy -diff` en Azure Blob y la segunda comparación de la [matriz](docs/README/API-MATRIX.csv).
+
+La ejecución se limitó al emulador y las simulaciones locales. En [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) se indican las pruebas que pueden repetir los colaboradores con acceso autorizado a Azure.
+
+#### Segunda ejecución con los cuatro servicios activos
+
+El 22 de diciembre se repitió la auditoría con las cuatro integraciones habilitadas a la vez. El lanzador local reutilizó los siete contenedores de Compose, OSS y el volumen CephFS `gostorage` ya montado en `/mnt/gostorage`. Desde la raíz del repositorio se puede repetir la comprobación con el siguiente comando.
+
+```bash
+GOPROXY=off ~/Desarrollo/go-storage_lab/levantar-labs.sh -- bash -ec '
+  GOFLAGS=-race go test -mod=readonly -count=1 -timeout=4m -json ./...
+  for modulo in cephfs ftp hdfs ipfs; do
+    (cd "services/$modulo" && go test -mod=readonly -race -count=1 -timeout=3m -json ./tests)
+  done
+'
+```
+
+Pasaron las 222 pruebas y subpruebas del núcleo y las 122 de integración (34 de CephFS, 29 de FTP, 29 de HDFS y 30 de IPFS), sin fallos ni omisiones. El recuento del núcleo se mantiene en 222 porque [TestConstructors](internal/cmd/audit/probe_test.go) comprueba las capacidades dentro de la prueba de cada proveedor. Solo crea una subprueba adicional de almacenamiento cuando debe registrar una omisión.

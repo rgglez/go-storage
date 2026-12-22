@@ -51,6 +51,12 @@ var Metadata = def.Metadata{
 			WriteEmptyObject: true,
 
 			Copy:              true,
+			CreateBlock:       true,
+			WriteBlock:        true,
+			ListBlock:         true,
+			CombineBlock:      true,
+			CreatePage:        true,
+			WritePage:         true,
 			CreateMultipart:   true,
 			WriteMultipart:    true,
 			ListMultipart:     true,
@@ -68,7 +74,11 @@ var Metadata = def.Metadata{
 			CommitAppend:      true,
 		},
 
-		Copy: []def.Pair{pairAccessTier},
+		Copy:         []def.Pair{pairAccessTier},
+		WriteBlock:   []def.Pair{def.PairIoCallback, def.PairContentMD5},
+		CombineBlock: []def.Pair{def.PairContentType, pairAccessTier},
+		CreatePage:   []def.Pair{def.PairSize, def.PairContentType},
+		WritePage:    []def.Pair{def.PairIoCallback, def.PairContentMD5},
 		Create: []def.Pair{
 			def.PairObjectMode,
 			def.PairMultipartID,

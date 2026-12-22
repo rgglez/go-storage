@@ -339,7 +339,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 
 **P2 · Esfuerzo alto · 8 a 15 días-persona adicionales.**
 
-- [ ] **F6.1** Crear las suites Block y Page e implementar los ciclos de la sección 6.1 comenzando por Azure Blob.
+- [x] **F6.1** Crear las suites Block y Page e implementar los ciclos de la sección 6.1 comenzando por Azure Blob.
 - [ ] **F6.2** Completar las firmas HTTP de eliminación y multipart donde sean viables. Comprobar método, URL, cabeceras, caducidad y ejecución de la solicitud.
 - [ ] **F6.3** Resolver el futuro de `Reach` y actualizar los ejemplos y las fichas afectadas.
 - [ ] **F6.4** Ampliar la reanudación de listados a los proveedores que puedan respetar el contrato establecido en F2.5.
@@ -817,3 +817,14 @@ Con los tres servidores activos pasaron las 221 pruebas y subpruebas de la raíz
 - **Verificación.** Pasaron las [pruebas locales y de integración](ENTORNO-PRUEBAS.md#2026-12-21--f55--cephfs) con el detector de carreras. Solo cambiaron las 32 filas de almacenamiento de CephFS en la [matriz](docs/README/API-MATRIX.csv). La sonda con el montaje activo confirmó las 14 operaciones habilitadas en los [metadatos](services/cephfs/internal/cmd/meta.go). CephFS queda en **Beta**. En [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) se solicitan pruebas de cuotas y relevo del servidor de metadatos con acceso autorizado.
 
 **Siguiente paso.** F6.1. Preparar las suites de Block y Page en [tests](tests/) y contrastar el ciclo de bloques con el [SDK de Azure Blob](services/azblob/go.mod), la [implementación multipart](services/azblob/multipart.go) y los [metadatos](services/azblob/internal/cmd/meta.go). F1.3 sigue pendiente para la integración continua por módulo.
+
+### 2026-12-22 · F6.1 · Bloques y páginas de Azure Blob
+
+**Completada con Azurite** en `maintenance/api-audit` sobre `0c349d4`. Se retomaron la implementación y las pruebas locales en curso. Azure Blob es el primer proveedor que habilita las seis operaciones de la sección 6.1. La [ficha del servicio](docs/README/services/azblob.md#block-blobs) documenta sus opciones y límites.
+
+- **Generación.** Al habilitar `CombineBlock` en el [adaptador de prueba](definitions/tests/main.go) con el generador anterior, la compilación falló porque `formatError` recibía `bids` de tipo `[]string` donde esperaba una cadena. El [generador](definitions/gen_service.go) comprueba ahora el tipo completo. [TestCombineBlockArguments](definitions/tests/storage_test.go) confirma que se preservan el orden y las repeticiones. Las suites compartidas usan un contexto compatible con Go 1.21, la versión declarada en el módulo raíz.
+- **Bloques.** [TestBlocker](tests/blocker.go) comprueba la escritura, la sustitución, el listado y la publicación ordenada. [CreateBlock](services/azblob/block.go) abre una referencia local sin truncar el destino. Los bloques pendientes se comparten por clave. Si un identificador tiene dos versiones, el listado devuelve la pendiente, que es la que selecciona la publicación. Para aislar sesiones simultáneas se mantiene [multipart](services/azblob/multipart.go).
+- **Páginas.** [TestPager](tests/pager.go) comprueba escrituras fuera de orden, sobrescritura y lectura a través de una zona sin escribir. [CreatePage](services/azblob/page.go) exige una capacidad y reemplaza el contenido previo. Para actualizar un blob existente se usa `Stat` y después `WritePage`. El adaptador comprueba la alineación a 512 bytes y los límites del intervalo antes de enviar los datos.
+- **Verificación.** Pasaron las [pruebas con el detector de carreras](ENTORNO-PRUEBAS.md#2026-12-22--f61--bloques-y-páginas-de-azure-blob). En una copia temporal se regeneraron los 27 adaptadores y el ejemplo. Los resultados coincidieron con los archivos de trabajo tras normalizar el formato de OSS en la copia. El [comando de auditoría](internal/cmd/audit/main.go) reconoce ambos grupos y sus archivos. Solo cambiaron las seis filas esperadas de `azblob` en la [matriz](docs/README/API-MATRIX.csv). La validación en una cuenta de Azure queda en [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
+
+**Siguiente paso.** F6.2. Empezar por las cuatro firmas HTTP deshabilitadas en [S3](services/s3/storage.go) y contrastar sus [metadatos](services/s3/internal/cmd/meta.go) con las pruebas de [eliminación](tests/storage_http_signer.go) y [multipart](tests/multipart_http_signer.go). Verificar las solicitudes firmadas contra el MinIO local. F1.3 sigue pendiente para la integración continua por módulo.

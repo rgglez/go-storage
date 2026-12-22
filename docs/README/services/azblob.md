@@ -72,6 +72,8 @@ store, err := services.NewStoragerFromString(
 | `Storager` | Yes |
 | `Servicer` | Yes |
 | `Appender` | Yes |
+| `Blocker` | Yes |
+| `Pager` | Yes |
 | `Multiparter` | Yes |
 | `Copier` | Yes |
 
@@ -92,7 +94,7 @@ n, err := sto.Write("path/to/blob", r, size,
 )
 ```
 
-`Write`, `CreateDir`, `Copy` and `CompleteMultipart` accept `WithAccessTier`.
+`Write`, `CreateDir`, `Copy`, `CombineBlock` and `CompleteMultipart` accept `WithAccessTier`.
 
 ## Server-Side Encryption
 
@@ -107,7 +109,7 @@ n, err := sto.Write("path", r, size,
 
 The adapter always sends the `AES256` algorithm. It applies the scope only together
 with a key. `Read`, `Write`, `Stat`, `CreateAppend` and `WriteAppend` accept both
-pairs. `Copy` and the multipart operations do not accept them.
+pairs. The copy, multipart, block and page operations do not accept these pairs.
 
 ## Server-side copy
 
@@ -120,6 +122,46 @@ Pass `azblob.WithAccessTier(...)` to set the destination tier.
 Cancelling the context stops the wait, but the adapter does not abort the copy.
 The service can still complete it afterwards. A copy that ends in any state other
 than `success` returns an error.
+
+## Block blobs
+
+Call `sto.CreateBlock(path)` to open a local handle. This leaves any published
+content intact. Use `sto.WriteBlock(obj, reader, size, id)` to stage a block.
+Pass the original ID as a string of 1 to 64 bytes. Use the same byte length
+for every ID on a blob. The adapter handles [Base64 encoding](https://learn.microsoft.com/en-us/rest/api/storageservices/put-block).
+
+`sto.ListBlock(obj)` returns an iterator over the IDs and sizes available for
+publication, sorted by ID. When both a committed and a staged version exist,
+the staged version wins. If the blob does not exist and no blocks have been
+staged, the iterator is empty. Use `CreateBlock` to reopen a staging handle
+or `Stat` to open a published block blob. All writers to a key share the same
+staged blocks. For independent sessions, use [multipart uploads](#multipart-uploads).
+
+`sto.CombineBlock(obj, []string{"02", "01", "02"})` publishes the selected
+blocks in that order. Repeating an ID repeats its bytes. Azure's
+[Put Block List](https://learn.microsoft.com/en-us/rest/api/storageservices/put-block-list)
+discards unselected blocks. Supply `ps.WithContentType` and
+`azblob.WithAccessTier` at publication time if needed. Call `Stat` for fresh
+metadata after publishing.
+
+## Page blobs
+
+`sto.CreatePage(path, ps.WithSize(4096))` creates a zero-filled 4 KiB page
+blob. **Creating it again replaces its contents.** Pass `ps.WithContentType`
+at creation time. To update an existing page blob, retrieve its handle with
+`sto.Stat(path)` and check `obj.Mode.IsPage()`.
+
+`sto.WritePage(obj, reader, 1024, 2048)` updates bytes 2048 through 3071.
+The size and offset must be multiples of 512 bytes and fit within the
+[allocated capacity](https://learn.microsoft.com/en-us/rest/api/storageservices/put-blob).
+A [page update](https://learn.microsoft.com/en-us/rest/api/storageservices/put-page)
+is immediately readable. Use `Read` with `ps.WithOffset` and `ps.WithSize` to
+retrieve any byte range.
+
+Both `WritePage` and `WriteBlock` accept `ps.WithIoCallback` and
+`ps.WithContentMd5` (Base64). They prepare exactly the requested byte count
+before sending the request. A short reader fails with `io.ErrUnexpectedEOF`.
+Blocks over 8 MiB require temporary disk space on the client.
 
 ## Multipart uploads
 
@@ -169,18 +211,26 @@ Take the following into account:
 | Single write (`Write`) | 5 000 MB |
 | Single append chunk (`WriteAppend`) | 4 MB |
 | Max append operations | 50 000 |
+| Block ID length | 1 to 64 bytes before encoding |
+| Block size (`WriteBlock`) | 0 to 2 147 483 647 bytes |
+| IDs per `CombineBlock` | 1 to 50 000, including repeated IDs |
+| Page blob capacity (`CreatePage`) | 512 bytes to 8 TiB, in multiples of 512 |
+| Page update (`WritePage`) | 512 bytes to 4 MiB, in multiples of 512 |
 | Multipart part (`WriteMultipart`) | 0 to 2 147 483 647 bytes |
 | Max multipart parts | 50 000 |
 | Multipart key length | 721 bytes in UTF-8 |
 
 Azure accepts blocks of up to 4 000 MiB. The pinned SDK decodes block sizes
-into signed 32-bit integers, which limits each part. `sto.Metadata()` reports
+into signed 32-bit integers, which limits both native blocks and multipart parts. `sto.Metadata()` reports
 these multipart limits.
 
 The [integration tests](../../../services/azblob/tests/) ran against Azurite 3.35.0.
-Empty parts and empty uploads were verified only there. Azure authentication,
-customer-provided keys, tiers, lifecycle rules and the service's block limits
-still require verification against a test account.
+The [block and page tests](../../../services/azblob/tests/transfer_test.go)
+cover publication, listing, replacement, sparse writes and range reads.
+Azurite also accepted a 4 MiB page update, an empty block and an 8 MiB + 1 byte
+block prepared on disk. These cases, empty multipart parts and empty uploads
+still need confirmation on Azure. Use a test account to verify authentication,
+customer-provided keys, tiers, lifecycle rules and service limits.
 
 ## References
 

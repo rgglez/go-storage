@@ -15,15 +15,19 @@ package main
 
 import (
 	"context"
-	"github.com/rgglez/go-storage/v5/types"
 	"io"
+	"slices"
+	"testing"
+
+	"github.com/rgglez/go-storage/v5/types"
 )
 
 type Storage struct {
 	defaultPairs types.DefaultStoragePairs
 	features     types.StorageFeatures
 
-	Pairs []types.Pair
+	Pairs  []types.Pair
+	blocks []string
 
 	types.UnimplementedStorager
 }
@@ -31,4 +35,18 @@ type Storage struct {
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {
 	s.Pairs = opt.pairs
 	return opt.Size, nil
+}
+
+// The generated wrapper must delegate the slice without passing it as a path to formatError.
+func (s *Storage) combineBlock(ctx context.Context, o *types.Object, bids []string, opt pairStorageCombineBlock) error {
+	s.blocks = bids
+	return nil
+}
+
+func TestCombineBlockArguments(t *testing.T) {
+	var s Storage
+	want := []string{"b", "a", "b"}
+	if err := s.CombineBlock(nil, want); err != nil || !slices.Equal(s.blocks, want) {
+		t.Fatalf("CombineBlock received %v, error %v", s.blocks, err)
+	}
 }

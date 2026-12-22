@@ -1,6 +1,17 @@
 # Storage Integration Test
 
-This package designed for integration test.
+This package contains shared integration suites for storage adapters. Run them
+against a disposable working directory. The suites create and delete objects.
+
+- [TestBlocker](blocker.go) stages named blocks, replaces one, checks the
+  listing and publishes a different order. It requires `CreateBlock`,
+  `WriteBlock`, `ListBlock` and `CombineBlock`.
+- [TestPager](pager.go) takes the provider's page size in bytes. It checks
+  out-of-order updates, overwrites, sparse reads and an unaligned read range.
+  It requires `CreatePage` with `pairs.WithSize` and `WritePage`.
+
+Both suites use `types.Storager` directly. See the [Azure Blob integration
+tests](../services/azblob/tests/transfer_test.go) for an example.
 
 
 ## License

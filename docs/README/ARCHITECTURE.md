@@ -535,7 +535,7 @@ Restart listings that used tokens from the older implementation.
 | `ObjectIterator` | `ObjectPage` | Listing objects/files |
 | `StoragerIterator` | `StoragerPage` | Listing buckets/containers |
 | `PartIterator` | `PartPage` | Listing multipart upload parts |
-| `BlockIterator` | `BlockPage` | Listing committed blocks |
+| `BlockIterator` | `BlockPage` | Listing blocks available for combination |
 
 ### 7.4 Usage Example
 

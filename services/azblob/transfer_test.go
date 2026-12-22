@@ -23,6 +23,9 @@ func TestTransferFeatures(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := s.Features()
+	if !f.CreateBlock || !f.WriteBlock || !f.ListBlock || !f.CombineBlock || !f.CreatePage || !f.WritePage {
+		t.Fatal("missing block or page operations")
+	}
 	if !f.Copy || !f.CreateMultipart || !f.WriteMultipart || !f.ListMultipart || !f.CompleteMultipart {
 		t.Fatal("missing copy or multipart operations")
 	}

@@ -3,21 +3,21 @@ azblob,Service,Create,Servicer Yes,true,delegate,body,,ok,true
 azblob,Service,Delete,Servicer Yes,true,delegate,body,,ok,true
 azblob,Service,Get,Servicer Yes,true,delegate,body,,ok,true
 azblob,Service,List,Servicer Yes,true,delegate,body,,ok,true
-azblob,Storage,CombineBlock,,false,ErrNotImplemented,absent,,ok,false
+azblob,Storage,CombineBlock,Blocker Yes,true,delegate,body,,ok,true
 azblob,Storage,CommitAppend,Appender Yes,true,delegate,empty,,ok,true
 azblob,Storage,CompleteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 azblob,Storage,Copy,Copier Yes,true,delegate,body,,ok,true
 azblob,Storage,Create,Storager Yes,true,delegate,body,VirtualDir,ok,true
 azblob,Storage,CreateAppend,Appender Yes,true,delegate,body,,ok,true
-azblob,Storage,CreateBlock,,false,ErrNotImplemented,absent,,ok,false
+azblob,Storage,CreateBlock,Blocker Yes,true,delegate,body,,ok,true
 azblob,Storage,CreateDir,,true,delegate,body,VirtualDir,ok,true
 azblob,Storage,CreateLink,,false,ErrNotImplemented,absent,,ok,false
 azblob,Storage,CreateMultipart,Multiparter Yes,true,delegate,body,,ok,true
-azblob,Storage,CreatePage,,false,ErrNotImplemented,absent,,ok,false
+azblob,Storage,CreatePage,Pager Yes,true,delegate,body,,ok,true
 azblob,Storage,Delete,Storager Yes,true,delegate,body,VirtualDir,ok,true
 azblob,Storage,Fetch,,false,ErrNotImplemented,absent,,ok,false
 azblob,Storage,List,Storager Yes,true,delegate,body,,ok,true
-azblob,Storage,ListBlock,,false,ErrNotImplemented,absent,,ok,false
+azblob,Storage,ListBlock,Blocker Yes,true,delegate,body,,ok,true
 azblob,Storage,ListMultipart,Multiparter Yes,true,delegate,body,,ok,true
 azblob,Storage,Metadata,Storager Yes,true,delegate,body,,ok,true
 azblob,Storage,Move,,false,ErrNotImplemented,absent,,ok,false
@@ -32,9 +32,9 @@ azblob,Storage,Read,Storager Yes,true,delegate,body,,ok,true
 azblob,Storage,Stat,Storager Yes,true,delegate,body,VirtualDir,ok,true
 azblob,Storage,Write,Storager Yes,true,delegate,body,,ok,true
 azblob,Storage,WriteAppend,Appender Yes,true,delegate,body,,ok,true
-azblob,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
+azblob,Storage,WriteBlock,Blocker Yes,true,delegate,body,,ok,true
 azblob,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
-azblob,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
+azblob,Storage,WritePage,Pager Yes,true,delegate,body,,ok,true
 azfile,Service,Create,Servicer Yes,true,delegate,body,,ok,true
 azfile,Service,Delete,Servicer Yes,true,delegate,body,,ok,true
 azfile,Service,Get,Servicer Yes,true,delegate,body,,ok,true

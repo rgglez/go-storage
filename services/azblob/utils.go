@@ -280,11 +280,22 @@ func (s *Storage) formatError(op string, err error, path ...string) error {
 	}
 }
 
+func blobMode(kind azblob.BlobType) typ.ObjectMode {
+	switch kind {
+	case azblob.BlobBlockBlob:
+		return typ.ModeRead | typ.ModeBlock
+	case azblob.BlobPageBlob:
+		return typ.ModeRead | typ.ModePage
+	default:
+		return typ.ModeRead
+	}
+}
+
 func (s *Storage) formatFileObject(v azblob.BlobItemInternal) (o *typ.Object, err error) {
 	o = s.newObject(false)
 	o.ID = v.Name
 	o.Path = s.getRelPath(v.Name)
-	o.Mode |= typ.ModeRead
+	o.Mode = blobMode(v.Properties.BlobType)
 
 	o.SetLastModified(v.Properties.LastModified)
 	o.SetEtag(string(v.Properties.Etag))

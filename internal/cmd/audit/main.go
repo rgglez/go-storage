@@ -42,6 +42,8 @@ func operations() []operation {
 
 var groups = map[string]string{
 	"Create": "Storager", "Delete": "Storager", "List": "Storager", "Metadata": "Storager", "Read": "Storager", "Stat": "Storager", "Write": "Storager",
+	"CreateBlock": "Blocker", "WriteBlock": "Blocker", "ListBlock": "Blocker", "CombineBlock": "Blocker",
+	"CreatePage": "Pager", "WritePage": "Pager",
 	"CreateAppend": "Appender", "WriteAppend": "Appender", "CommitAppend": "Appender",
 	"CreateMultipart": "Multiparter", "WriteMultipart": "Multiparter", "CompleteMultipart": "Multiparter", "ListMultipart": "Multiparter",
 	"Copy": "Copier", "Move": "Mover", "CreateDir": "Direr", "CreateLink": "Linker", "Fetch": "Fetcher", "Reach": "Reacher",
@@ -82,9 +84,9 @@ type source struct {
 
 func readSource(dir string) (source, error) {
 	s := source{map[operation]bool{}, map[operation]*ast.BlockStmt{}, map[operation]*ast.BlockStmt{}}
-	for _, name := range []string{"internal/cmd/meta.go", "generated.go", "service.go", "storage.go", "multipart.go"} {
+	for _, name := range []string{"internal/cmd/meta.go", "generated.go", "service.go", "storage.go", "multipart.go", "block.go", "page.go"} {
 		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, name), nil, parser.SkipObjectResolution)
-		if os.IsNotExist(err) && (name == "service.go" || name == "multipart.go") {
+		if os.IsNotExist(err) && (name == "service.go" || name == "multipart.go" || name == "block.go" || name == "page.go") {
 			continue
 		}
 		if err != nil {

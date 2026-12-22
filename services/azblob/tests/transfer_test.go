@@ -3,9 +3,12 @@ package tests
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/services"
@@ -212,4 +215,137 @@ func TestEmptyPart(t *testing.T) {
 	if err != nil || result.MustGetContentLength() != 0 {
 		t.Fatalf("expected empty blob: %v", err)
 	}
+}
+
+func TestBlocker(t *testing.T) {
+	tests.TestBlocker(t, transferStore(t))
+}
+
+func TestPager(t *testing.T) {
+	tests.TestPager(t, transferStore(t), 512)
+}
+
+func TestBlockTransferSizes(t *testing.T) {
+	s := transferStore(t)
+	o, err := s.CreateBlock("sizes.bin")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Delete(o.Path)) })
+
+	// Cross the in-memory limit so the SDK also reads a disk-backed body.
+	data := bytes.Repeat([]byte{'x'}, (8<<20)+1)
+	n, err := s.WriteBlock(o, bytes.NewReader(data), int64(len(data)), "01")
+	require.NoError(t, err)
+	require.Equal(t, int64(len(data)), n)
+	n, err = s.WriteBlock(o, nil, 0, "02")
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.NoError(t, s.CombineBlock(o, []string{"01", "02"}))
+	var buf bytes.Buffer
+	_, err = s.Read(o.Path, &buf)
+	require.NoError(t, err)
+	require.True(t, bytes.Equal(data, buf.Bytes()))
+}
+
+func TestPageMaxUpdate(t *testing.T) {
+	s := transferStore(t)
+	const size = 4 << 20
+	o, err := s.CreatePage("max-update.bin", pairs.WithSize(size+512))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Delete(o.Path)) })
+	data := bytes.Repeat([]byte{'p'}, size)
+	n, err := s.WritePage(o, bytes.NewReader(data), size, 512)
+	require.NoError(t, err)
+	require.Equal(t, int64(size), n)
+	var buf bytes.Buffer
+	_, err = s.Read(o.Path, &buf)
+	require.NoError(t, err)
+	require.Equal(t, size+512, buf.Len())
+	require.Equal(t, make([]byte, 512), buf.Bytes()[:512])
+	require.True(t, bytes.Equal(data, buf.Bytes()[512:]))
+}
+
+// Azure keeps the published bytes readable while new versions are staged.
+func TestBlockPublication(t *testing.T) {
+	s := transferStore(t)
+	const key = "block/á +%?#.bin"
+	o, err := s.CreateBlock(key)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Delete(key)) })
+	it, err := s.ListBlock(o)
+	require.NoError(t, err)
+	_, err = it.Next()
+	require.ErrorIs(t, err, types.IterateDone)
+
+	for _, id := range []string{"01", "02"} {
+		_, err = s.WriteBlock(o, strings.NewReader(id), 2, id)
+		require.NoError(t, err)
+	}
+	require.NoError(t, s.CombineBlock(o, []string{"01", "02"}))
+	o, err = s.CreateBlock(key)
+	require.NoError(t, err)
+	_, err = s.WriteBlock(o, strings.NewReader("new"), 3, "01")
+	require.NoError(t, err)
+	_, err = s.WriteBlock(o, strings.NewReader("x"), 3, "01")
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	require.Error(t, s.CombineBlock(o, []string{"03"}))
+	var buf bytes.Buffer
+	_, err = s.Read(key, &buf)
+	require.NoError(t, err)
+	require.Equal(t, "0102", buf.String())
+
+	current, err := s.Stat(key, pairs.WithObjectMode(types.ModeBlock))
+	require.NoError(t, err)
+	require.True(t, current.Mode.IsBlock())
+	it, err = s.ListBlock(current)
+	require.NoError(t, err)
+	for _, want := range []types.Block{{ID: "01", Size: 3}, {ID: "02", Size: 2}} {
+		b, err := it.Next()
+		require.NoError(t, err)
+		require.Equal(t, &want, b)
+	}
+	_, err = it.Next()
+	require.ErrorIs(t, err, types.IterateDone)
+	require.NoError(t, s.CombineBlock(current, []string{"01", "02", "01"}, pairs.WithContentType("text/plain")))
+	buf.Reset()
+	_, err = s.Read(key, &buf)
+	require.NoError(t, err)
+	require.Equal(t, "new02new", buf.String())
+	result, err := s.Stat(key)
+	require.NoError(t, err)
+	require.Equal(t, "text/plain", result.MustGetContentType())
+	_, err = s.Stat(key, pairs.WithObjectMode(types.ModePage))
+	require.ErrorIs(t, err, services.ErrObjectModeInvalid)
+}
+
+func TestPageReplacement(t *testing.T) {
+	s := transferStore(t)
+	const key = "page.bin"
+	o, err := s.CreatePage(key, pairs.WithSize(1024))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Delete(key)) })
+	_, err = s.WritePage(o, bytes.NewReader(bytes.Repeat([]byte{'a'}, 1024)), 1024, 0)
+	require.NoError(t, err)
+	_, err = s.CreatePage(key, pairs.WithSize(512), pairs.WithContentType("application/octet-stream"))
+	require.NoError(t, err)
+	var buf bytes.Buffer
+	_, err = s.Read(key, &buf)
+	require.NoError(t, err)
+	require.Equal(t, make([]byte, 512), buf.Bytes())
+	current, err := s.Stat(key, pairs.WithObjectMode(types.ModePage))
+	require.NoError(t, err)
+	require.True(t, current.Mode.IsPage())
+	require.Equal(t, int64(512), current.MustGetContentLength())
+	_, err = s.WritePage(current, bytes.NewReader(bytes.Repeat([]byte{'x'}, 512)), 512, 0)
+	require.NoError(t, err)
+	_, err = s.WritePage(current, strings.NewReader("short"), 512, 0)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	it, err := s.List("")
+	require.NoError(t, err)
+	listed, err := it.Next()
+	require.NoError(t, err)
+	require.True(t, listed.Mode.IsPage())
+	buf.Reset()
+	_, err = s.Read(key, &buf)
+	require.NoError(t, err)
+	require.Equal(t, bytes.Repeat([]byte{'x'}, 512), buf.Bytes())
 }

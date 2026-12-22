@@ -401,7 +401,10 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 	if opt.HasObjectMode && opt.ObjectMode.IsDir() {
 		o.Mode |= types.ModeDir
 	} else {
-		o.Mode |= types.ModeRead
+		o.Mode = blobMode(output.BlobType())
+		if opt.HasObjectMode && (opt.ObjectMode.IsBlock() || opt.ObjectMode.IsPage()) && o.Mode&opt.ObjectMode != opt.ObjectMode {
+			return nil, services.ErrObjectModeInvalid
+		}
 	}
 
 	o.SetContentLength(output.ContentLength())

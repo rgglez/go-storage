@@ -298,25 +298,32 @@ n, err := as.WriteAppend(o, r, 1024)
 // Commit an append object.
 err = as.CommitAppend(o)
 ```
-- Block: allow combining an object with block ids
-```go
-bs := store.(Blocker)
+- [Block blobs](docs/README/services/azblob.md#block-blobs) let you stage blocks by ID and publish them in a chosen order. Check the corresponding flags in `store.Features()` before using these optional methods.
 
-// Create a block object.
-o, err := bs.CreateBlock("path")
-// Write 1024 bytes from io.Reader with block id "id-abc"
-n, err := bs.WriteBlock(o, r, 1024, "id-abc")
-// Combine block via block ids.
-err := bs.CombineBlock(o, []string{"id-abc"})
+```go
+func publish(store types.Storager, r io.Reader) error {
+    o, err := store.CreateBlock("report")
+    if err != nil {
+        return err
+    }
+    if _, err = store.WriteBlock(o, r, 1024, "0001"); err != nil {
+        return err
+    }
+    return store.CombineBlock(o, []string{"0001"})
+}
 ```
-- Page: allow doing random writes
-```go
-ps := store.(Pager)
 
-// Create a page object.
-o, err := ps.CreatePage("path")
-// Write 1024 bytes from io.Reader at offset 2048
-n, err := ps.WritePage(o, r, 1024, 2048)
+- [Page blobs](docs/README/services/azblob.md#page-blobs) support random writes. On Azure Blob, set the capacity in bytes when creating the blob and align writes to 512 bytes.
+
+```go
+func writeRange(store types.Storager, r io.Reader) error {
+    o, err := store.CreatePage("disk", pairs.WithSize(4096))
+    if err != nil {
+        return err
+    }
+    _, err = store.WritePage(o, r, 1024, 2048)
+    return err
+}
 ```
 
 ### 🧾 Comprehensive metadata

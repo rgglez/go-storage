@@ -717,8 +717,8 @@ func (gs *genService) generateFunction(ns Namespace, op Operation) {
 				caller.AddParameter(gg.Lit(op.Name)).AddParameter("err")
 				isEmpty := true
 				for _, v := range op.Params {
-					// formatError only accept string as input.
-					if v.Type.Name != "string" {
+					// Only scalar strings are valid path arguments (bids is []string).
+					if v.Type.FullName() != "string" {
 						continue
 					}
 					caller.AddParameter(v.Name)

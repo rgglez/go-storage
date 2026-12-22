@@ -226,6 +226,7 @@ func (f *Factory) serviceFeatures() (s types.ServiceFeatures) {
 	return
 }
 func (f *Factory) storageFeatures() (s types.StorageFeatures) {
+	s.CombineBlock = true
 	s.Read = true
 	return
 }
@@ -436,12 +437,22 @@ func (s *Storage) parsePairStorageCombineBlock(opts []types.Pair) (pairStorageCo
 	return result, nil
 }
 func (s *Storage) CombineBlock(o *types.Object, bids []string, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("combine_block")
-	return
+	ctx := context.Background()
+	return s.CombineBlockWithContext(ctx, o, bids, pairs...)
 }
 func (s *Storage) CombineBlockWithContext(ctx context.Context, o *types.Object, bids []string, pairs ...types.Pair) (err error) {
-	err = types.NewOperationNotImplementedError("combine_block")
-	return
+	defer func() {
+		err =
+			s.formatError("combine_block", err)
+	}()
+	pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.CombineBlock...)
+	var opt pairStorageCombineBlock
+
+	opt, err = s.parsePairStorageCombineBlock(pairs)
+	if err != nil {
+		return
+	}
+	return s.combineBlock(ctx, o, bids, opt)
 }
 
 type pairStorageCommitAppend struct {
