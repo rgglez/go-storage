@@ -719,7 +719,6 @@ qingstor,Storage,WriteAppend,Appender Yes,true,delegate,body,,ok,true
 qingstor,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 qingstor,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 qingstor,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-qingstor,Storage,Reach,Reacher Yes,false,absent,absent,,ok,
 s3,Service,Create,Servicer Yes,true,delegate,body,,ok,true
 s3,Service,Delete,Servicer Yes,true,delegate,body,,ok,true
 s3,Service,Get,Servicer Yes,true,delegate,body,,ok,true
@@ -756,7 +755,6 @@ s3,Storage,WriteAppend,,false,ErrNotImplemented,absent,,ok,false
 s3,Storage,WriteBlock,,false,ErrNotImplemented,absent,,ok,false
 s3,Storage,WriteMultipart,Multiparter Yes,true,delegate,body,,ok,true
 s3,Storage,WritePage,,false,ErrNotImplemented,absent,,ok,false
-s3,Storage,Reach,Reacher Yes,false,absent,absent,,ok,
 storj,Service,Create,Servicer Yes,true,delegate,body,,ok,true
 storj,Service,Delete,Servicer Yes,true,delegate,body,,ok,true
 storj,Service,Get,Servicer Yes,true,delegate,body,,ok,true

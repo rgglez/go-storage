@@ -341,7 +341,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 
 - [x] **F6.1** Crear las suites Block y Page e implementar los ciclos de la sección 6.1 comenzando por Azure Blob.
 - [x] **F6.2** Completar las firmas HTTP de eliminación y multipart donde sean viables. Comprobar método, URL, cabeceras, caducidad y ejecución de la solicitud.
-- [ ] **F6.3** Resolver el futuro de `Reach` y actualizar los ejemplos y las fichas afectadas.
+- [x] **F6.3** Resolver el futuro de `Reach` y actualizar los ejemplos y las fichas afectadas.
 - [ ] **F6.4** Ampliar la reanudación de listados a los proveedores que puedan respetar el contrato establecido en F2.5.
 - [ ] **F6.5** Revisar los `CommitAppend` vacíos en Azure Blob, FS, Memory, OSS y QingStor. Verificar si la escritura se confirma inmediatamente y documentar cuándo es válido que la confirmación no haga trabajo adicional.
 - [ ] **F6.6** Revisar [types/interceptor.go](types/interceptor.go), actualmente sin integración con los métodos generados. Definir el alcance y probar el aislamiento de las llamadas concurrentes antes de incorporarlo.
@@ -839,3 +839,13 @@ Con los tres servidores activos pasaron las 221 pruebas y subpruebas de la raíz
 - **Verificación.** Los [resultados por módulo](ENTORNO-PRUEBAS.md#2026-12-22--f62--firmas-http-de-eliminación-y-multipart) suman 391 pruebas y subpruebas aprobadas, 13 omitidas y ningún fallo. El [comando de auditoría](internal/cmd/audit/main.go) incluye ahora `sign.go`. Cambiaron 16 filas en la [matriz](docs/README/API-MATRIX.csv), cuatro de S3, cinco de OSS, cinco de QingStor y dos de IPFS. La regeneración aplicó también `gofmt` al archivo generado de OSS, que conservaba el formato original del generador.
 
 **Siguiente paso.** F6.3. Revisar el ejemplo de `Reach` en el [README](README.md) y las fichas de [S3](docs/README/services/s3.md) y [QingStor](docs/README/services/qingstor.md). Decidir cómo representar los enlaces públicos teniendo en cuenta el caso del gateway de IPFS. F1.3 sigue pendiente para la integración continua por módulo.
+
+### 2026-12-22 · F6.3 · Retirada de Reach de la documentación vigente
+
+**Completada** en `maintenance/api-audit` sobre `3f333f1`. Se decidió mantener retirada la interfaz `Reacher`. La [propuesta de firma HTTP](docs/rfcs/706-support-http-signer.md#compatibility) anticipaba su retirada y el [historial de v4.7.0](docs/README/CHANGELOG.md#v470---2021-09-02) registra su deprecación. La [API actual](types/operation.generated.go) permite preparar solicitudes HTTP por operación. Publicar un objeto con acceso anónimo depende de la configuración del proveedor.
+
+- **Documentación.** El [ejemplo de lectura](README.md#http-read-requests) comprueba `Features().QuerySignHTTPRead` y conserva la solicitud completa. Las fichas de [S3](docs/README/services/s3.md#signed-requests) y [QingStor](docs/README/services/qingstor.md#signed-requests) explican el acceso temporal. La excepción de [IPFS](docs/README/services/ipfs.md#public-gateway-reads) queda explícita en el ejemplo. Se conservaron los RFC y los registros históricos.
+- **Regresión.** [TestDocumentedOperationGroups](internal/cmd/audit/probe_test.go) falló inicialmente en el README y en las dos fichas. Ahora verifica que las interfaces citadas en las aserciones de tipo del ejemplo y en las tablas de proveedores tengan operaciones asociadas en la API pública. El [comando de auditoría](internal/cmd/audit/main.go) dejó de añadir filas especiales para `Reach`. La [matriz](docs/README/API-MATRIX.csv) contiene las 972 combinaciones de 27 proveedores y 36 operaciones. Solo desaparecieron las dos filas obsoletas.
+- **Verificación.** Pasaron las [pruebas del núcleo y del ejemplo](ENTORNO-PRUEBAS.md#2026-12-22--f63--solicitudes-http-de-lectura). Se mantienen las solicitudes de comprobación con cuentas reales en [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access). La decisión conserva las capacidades de los adaptadores.
+
+**Siguiente paso.** F6.4. Contrastar los marcadores de [listados de OSS](services/oss/storage.go) con el [contrato de reanudación](docs/README/ARCHITECTURE.md#72-continuable-interface). Probar el límite entre páginas y las cargas simultáneas de una misma clave antes de exponer un token. F1.3 sigue pendiente para la integración continua por módulo.

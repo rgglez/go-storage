@@ -3,9 +3,41 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// Match the interface groups used in examples and provider tables against
+// operations that still exist in the public API.
+func TestDocumentedOperationGroups(t *testing.T) {
+	known := map[string]bool{"Servicer": true}
+	for _, op := range operations() {
+		if op.kind == "Storage" && groups[op.name] != "" {
+			known[groups[op.name]] = true
+		}
+	}
+	check := func(file string, pattern *regexp.Regexp) {
+		t.Helper()
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range pattern.FindAllSubmatch(data, -1) {
+			if !known[string(match[1])] {
+				t.Errorf("%s: no public operations mapped to %s", file, match[1])
+			}
+		}
+	}
+	check("../../../README.md", regexp.MustCompile(`store\.\((\w+)\)`))
+	files, err := filepath.Glob("../../../docs/README/services/*.md")
+	if err != nil || len(files) == 0 {
+		t.Fatal("provider documentation not found", err)
+	}
+	for _, file := range files {
+		check(file, docRow)
+	}
+}
 
 func TestReadOnlyDocumentation(t *testing.T) {
 	for _, tc := range []struct {

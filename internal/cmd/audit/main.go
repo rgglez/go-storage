@@ -46,7 +46,7 @@ var groups = map[string]string{
 	"CreatePage": "Pager", "WritePage": "Pager",
 	"CreateAppend": "Appender", "WriteAppend": "Appender", "CommitAppend": "Appender",
 	"CreateMultipart": "Multiparter", "WriteMultipart": "Multiparter", "CompleteMultipart": "Multiparter", "ListMultipart": "Multiparter",
-	"Copy": "Copier", "Move": "Mover", "CreateDir": "Direr", "CreateLink": "Linker", "Fetch": "Fetcher", "Reach": "Reacher",
+	"Copy": "Copier", "Move": "Mover", "CreateDir": "Direr", "CreateLink": "Linker", "Fetch": "Fetcher",
 }
 
 var docRow = regexp.MustCompile("(?m)^\\| `(\\w+er)` \\| ([^|]+)\\|")
@@ -237,12 +237,7 @@ func report(w *csv.Writer, dir string) error {
 	if err != nil {
 		return err
 	}
-	ops := operations()
-	reach := operation{"Storage", "Reach"}
-	if documentation(doc, reach) != "" {
-		ops = append(ops, reach)
-	}
-	for _, op := range ops {
+	for _, op := range operations() {
 		o := obs[op.kind]
 		impl, flags := s.implementation(op)
 		feature := ""

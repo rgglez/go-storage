@@ -78,9 +78,12 @@ store, err := services.NewStoragerFromString(
 | `Multiparter` | Yes |
 | `Appender` | Yes |
 | `Copier` | Yes |
-| `Reacher` | Yes |
 
 ## Signed requests
+
+Use `sto.QuerySignHTTPRead(key, 5*time.Minute)` to prepare a signed GET.
+The request grants temporary access under the signer's permissions. The
+object's public access settings stay unchanged. See the [read example](../../../README.md#http-read-requests).
 
 In addition to reads and writes, the adapter signs deletion and multipart
 requests. Use a lifetime of at least one second for these operations.

@@ -1535,3 +1535,20 @@ export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
 - **OSS y QingStor.** [TestSignedRequests](tests/signed_requests.go) comprobó método, ruta, identificador de carga, caducidad Unix, presencia de firma, longitud y cabecera `Content-MD5`. El receptor devolvió el cuerpo enviado. Los adaptadores comprobaron el XML de [OSS](services/oss/signed_multipart_test.go) con numeración desde uno y el JSON de [QingStor](services/qingstor/signed_multipart_test.go) desde cero. Se omitieron las 13 pruebas de integración de estos módulos. El receptor local carece de un verificador de firmas del proveedor.
 
 Pasaron `go build -mod=readonly ./...`, `go vet -mod=readonly ./...` y `go mod tidy -diff` en los cinco módulos. En S3, OSS y QingStor se ejecutaron dos veces `GOFLAGS=-mod=readonly go generate -mod=readonly -run 'internal/cmd' ./...` y `gofmt -w generated.go`. El filtro selecciona el generador del adaptador y deja intacto el doble de prueba de QingStor. Coincidieron las dos generaciones y la segunda comparación de la [matriz](docs/README/API-MATRIX.csv). Las comprobaciones en servicios comerciales figuran en [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
+
+### 2026-12-22 · F6.3 · Solicitudes HTTP de lectura
+
+La [prueba de las interfaces documentadas](internal/cmd/audit/probe_test.go) detectó tres menciones de `Reacher` sin operaciones públicas asociadas. Tras actualizar el README y las fichas de S3 y QingStor, pasaron las 223 pruebas y subpruebas del núcleo sin omisiones, incluidas las sondas de los 27 proveedores con los laboratorios activos. También pasaron `go vet` y la segunda comparación de la matriz. Para repetir la verificación del núcleo desde la raíz se usó el lanzador local.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+~/Desarrollo/go-storage_lab/levantar-labs.sh -- bash -ec '
+  GOFLAGS=-race go test -mod=readonly -count=1 -timeout=4m -json ./...
+'
+```
+
+Por separado se extrajo la función [`readRequest`](README.md#http-read-requests) sin modificarla y se compiló en cinco pruebas temporales con el detector de carreras. Pasaron los cinco casos.
+
+- **S3 e IPFS.** Se escribió un objeto de prueba con una clave aleatoria en cada servicio y se envió el GET devuelto por la función. MinIO recibió una solicitud firmada con `X-Amz-Expires=300`. El gateway de IPFS recibió una ruta `/ipfs/<CID>` sin parámetros. Ambos devolvieron HTTP 200 y los bytes originales. Las pruebas eliminaron los objetos al terminar.
+- **OSS y QingStor.** Con credenciales ficticias se comprobó que los SDK prepararon un GET con la clave esperada, firma y caducidad de cinco minutos. Al comprobar QingStor se corrigió la expectativa de la prueba temporal, ya que el SDK incluyó el bucket en la ruta. La aceptación por ambos proveedores sigue pendiente.
+- **Operación deshabilitada.** Con `types.UnimplementedStorager` la función devolvió una solicitud nula y `types.ErrNotImplemented`.

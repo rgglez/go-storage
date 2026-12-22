@@ -265,14 +265,33 @@ err := store.(Copier).Copy(src, dst) // Copy an object from src to dst.
 ```go
 err := store.(Mover).Move(src, dst) // Move an object from src to dst.
 ```
-- Reach: generate a public accessible url to an `Object`
-```go
-url, err := store.(Reacher).Reach("path") // Generate an url to the object.
-```
 - Dir: Dir `Object` support
 ```go
 o, err := store.(Direr).CreateDir("path") // Create a dir object.
 ```
+
+#### HTTP read requests
+
+[S3](docs/README/services/s3.md#signed-requests), [OSS](docs/README/services/oss.md#signed-requests)
+and [QingStor](docs/README/services/qingstor.md#signed-requests) can sign a GET
+request for temporary access to an object. Signing leaves the object's access
+policy unchanged. Keep the full request private and preserve its headers when
+sending it with `http.Client.Do`.
+
+```go
+func readRequest(store types.Storager, path string) (*http.Request, error) {
+    if !store.Features().QuerySignHTTPRead {
+        return nil, types.ErrNotImplemented
+    }
+    return store.QuerySignHTTPRead(path, 5*time.Minute)
+}
+```
+
+The feature flag indicates that the adapter can build a request. Check the
+provider's access rules before relying on expiration. In particular,
+[IPFS](docs/README/services/ipfs.md#public-gateway-reads) returns a public
+gateway URL for the CID and ignores the duration. The API has no portable
+method for publishing an object at a public URL.
 
 #### Large file manipulation
 
