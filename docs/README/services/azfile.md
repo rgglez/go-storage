@@ -82,6 +82,18 @@ with `NewStorager`, which prepares a configured working directory.
 when a working directory was configured. The adapter omits the option to
 [delete snapshots](https://learn.microsoft.com/en-us/rest/api/storageservices/delete-share).
 
+## Resuming a listing
+
+`sto.List("reports")` lists files and subdirectories directly under `reports/`.
+Directory mode is now the default, so the path selects a directory. For a file
+name prefix, use `sto.List("reports/inv", ps.WithListMode(types.ListModePrefix))`.
+This lists files whose names start with `inv` in that directory only.
+
+Both modes and `srv.List()` for shares support resumption. Save a nonempty
+`it.ContinuationToken()` after processing a page and repeat the same call
+with `ps.WithContinuationToken(token)`. Keep the share, working directory,
+path and listing mode unchanged when listing files.
+
 ## Appending to files
 
 Use one writer per file. `CreateAppend` creates a zero-length file,

@@ -342,7 +342,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F6.1** Crear las suites Block y Page e implementar los ciclos de la sección 6.1 comenzando por Azure Blob.
 - [x] **F6.2** Completar las firmas HTTP de eliminación y multipart donde sean viables. Comprobar método, URL, cabeceras, caducidad y ejecución de la solicitud.
 - [x] **F6.3** Resolver el futuro de `Reach` y actualizar los ejemplos y las fichas afectadas.
-- [ ] **F6.4** Ampliar la reanudación de listados a los proveedores que puedan respetar el contrato establecido en F2.5.
+- [ ] **F6.4** Ampliar la reanudación de listados a los proveedores que puedan respetar el contrato establecido en F2.5. [OSS, OBS y Azure Blob verificados en local](#2026-12-22--f64--reanudación-en-oss-obs-y-azure-blob). [GCS, Google Drive, Dropbox y Azure Files verificados en local](#2026-12-22--f64--reanudación-en-gcs-google-drive-dropbox-y-azure-files). [Dropbox verificado también con cuenta real](ENTORNO-PRUEBAS.md#2026-12-22--f64--integración-con-dropbox). Pendiente la revisión de los demás adaptadores con paginación interna.
 - [ ] **F6.5** Revisar los `CommitAppend` vacíos en Azure Blob, FS, Memory, OSS y QingStor. Verificar si la escritura se confirma inmediatamente y documentar cuándo es válido que la confirmación no haga trabajo adicional.
 - [ ] **F6.6** Revisar [types/interceptor.go](types/interceptor.go), actualmente sin integración con los métodos generados. Definir el alcance y probar el aislamiento de las llamadas concurrentes antes de incorporarlo.
 
@@ -849,3 +849,38 @@ Con los tres servidores activos pasaron las 221 pruebas y subpruebas de la raíz
 - **Verificación.** Pasaron las [pruebas del núcleo y del ejemplo](ENTORNO-PRUEBAS.md#2026-12-22--f63--solicitudes-http-de-lectura). Se mantienen las solicitudes de comprobación con cuentas reales en [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access). La decisión conserva las capacidades de los adaptadores.
 
 **Siguiente paso.** F6.4. Contrastar los marcadores de [listados de OSS](services/oss/storage.go) con el [contrato de reanudación](docs/README/ARCHITECTURE.md#72-continuable-interface). Probar el límite entre páginas y las cargas simultáneas de una misma clave antes de exponer un token. F1.3 sigue pendiente para la integración continua por módulo.
+
+### 2026-12-22 · F6.4 · Reanudación en OSS, OBS y Azure Blob
+
+Sobre `5264aec`, se retomó el trabajo en curso de OSS y se reprodujo la falta de puntos de reanudación en OBS y Azure Blob. La [prueba compartida](tests/continuation.go) escribe 201 claves en un directorio de trabajo desechable. Reabre el listado por prefijo y por directorio a partir del token, comprueba el orden de las 201 claves y verifica el fin de la iteración. Pasó con OSS Emulator, con el SDK de Huawei y el de AWS contra MinIO, y con Azurite.
+
+| Adaptador | Listados que admiten reanudación al terminar una página con más resultados |
+|---|---|
+| [OSS](docs/README/services/oss.md#resuming-a-listing) | Buckets, objetos por prefijo o directorio, cargas pendientes y partes de una carga. La petición firmada de listado de partes también acepta el marcador. |
+| [OBS](docs/README/services/obs.md#resuming-a-listing) | Objetos por prefijo o directorio, cargas pendientes y partes de una carga. La operación de buckets del SDK devuelve una sola respuesta. |
+| [Azure Blob](docs/README/services/azblob.md#resuming-a-listing) | Contenedores, blobs por prefijo o directorio y sesiones multipart. El servicio devuelve los bloques de un blob en una sola respuesta. |
+
+Las [pruebas de OSS](services/oss/continuation_test.go) y [OBS](services/obs/multipart_test.go) comprueban que se puede continuar entre dos cargas pendientes de la misma clave. El token conserva tanto la clave como el ID de carga. S3 reutiliza la [codificación común](pkg/continuation/marker.go) y conserva el formato de sus tokens anteriores. En [Azure Blob](services/azblob/continuation_test.go) se verificó que una página intermedia descartada por el filtro de sesiones se recorre hasta encontrar la siguiente carga válida.
+
+**Verificación.** La [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-22--f64--reanudación-en-oss-obs-y-azure-blob) identifica qué casos pasaron con cada emulador y cuáles se comprobaron con respuestas HTTP simuladas. El [contrato](docs/README/ARCHITECTURE.md#72-continuable-interface) recoge los modos y los iteradores compatibles. Las comprobaciones en los servicios comerciales figuran en [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
+
+**Siguiente paso.** Continuar F6.4 con [GCS](services/gcs/iterator.go). El adaptador entrega hasta 200 entradas leídas del iterador del SDK. Antes de exponer su token, comprobar que el límite visible coincide con el de la página del proveedor, incluso al filtrar objetos temporales. F1.3 sigue pendiente para la integración continua por módulo.
+
+### 2026-12-22 · F6.4 · Reanudación en GCS, Google Drive, Dropbox y Azure Files
+
+**En curso** en `maintenance/api-audit` sobre `5264aec`, con los cambios locales de la entrada anterior. Los cuatro adaptadores ya aceptan `WithContinuationToken`. El [iterador común](docs/README/ARCHITECTURE.md#72-continuable-interface) solo expone el marcador tras entregar la última entrada visible de una página cuando el proveedor indica que hay otra.
+
+| Adaptador | Cambios y regresiones comprobadas |
+|---|---|
+| [GCS](docs/README/services/gcs.md#resuming-a-listing) | El [lector de páginas](services/gcs/iterator.go) consume el búfer del SDK hasta que `PageInfo.Remaining()` llega a cero. El corte anterior de 200 entradas podía dividir una respuesta o juntar varias. Se probaron buckets, objetos por prefijo y directorio, dos cargas de la misma clave y partes de una carga. Los objetos temporales ocultos también se consumen antes de guardar el token. |
+| [Google Drive](docs/README/services/gdrive.md#resuming-a-listing) | Una nueva llamada a `List` acepta el token del directorio y conserva la consulta del padre. Se comprobó una respuesta intermedia vacía con otro token. |
+| [Dropbox](docs/README/services/dropbox.md#resuming-a-listing) | Los listados de carpeta y los recursivos se reanudan mediante `ListFolderContinue`. Se conservan las rutas de las subcarpetas y sus archivos. El cursor de la respuesta final con `has_more=false` queda reservado al proveedor. |
+| [Azure Files](docs/README/services/azfile.md#resuming-a-listing) | Se reanudan los listados de recursos compartidos, directorios y archivos por prefijo. Antes, el modo prefijo ignoraba la ruta y algunas entradas se devolvían sin ella. Ahora `List` usa el directorio indicado por defecto, de acuerdo con la [suite compartida](tests/storager_list.go). Para filtrar nombres de archivo en un directorio se indica `ListModePrefix`. |
+
+**Verificación.** La [bitácora del laboratorio](ENTORNO-PRUEBAS.md#2026-12-22--f64--reanudación-en-gcs-google-drive-dropbox-y-azure-files) distingue las pruebas HTTP de la integración con fake-gcs-server. La matriz no cambió. Se actualizaron las cuatro filas de [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) con las comprobaciones pendientes en los servicios reales.
+
+En la [repetición con CephFS](ENTORNO-PRUEBAS.md#repetición-de-f64-con-cephfs) pasaron las 42 pruebas y subpruebas del adaptador y las 223 del núcleo sin omisiones. Se verificó la reanudación del listado sobre el volumen de MicroCeph.
+
+**Dropbox con cuenta real.** En la [ejecución de integración](ENTORNO-PRUEBAS.md#2026-12-22--f64--integración-con-dropbox) se verificaron la reanudación por directorio y recursiva, las rutas anidadas y la conservación de los identificadores. También pasaron las cinco suites de almacenamiento, incluida una repetición aislada de `TestDir` tras dos errores de creación de directorios en la primera ejecución. Se comprobó que las nueve carpetas temporales ya no existían.
+
+**Siguiente paso.** Continuar F6.4 con [COS](services/cos/storage.go). Comprobar los marcadores de objetos y partes y separar dos cargas de una misma clave mediante el [par de marcadores](pkg/continuation/marker.go). Revisar después QingStor, BOS, Kodo, US3, MinIO, OCI y Storj. Distinguir los modos en los que el SDK permite guardar una posición de aquellos en los que solo ofrece un iterador interno. F1.3 sigue pendiente para la integración continua por módulo.

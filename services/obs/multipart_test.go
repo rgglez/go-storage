@@ -111,6 +111,18 @@ func TestMultipartPages(t *testing.T) {
 		if err != nil || o.Path != "dir/a" || o.ID != "work/dir/a" || !o.Mode.IsPart() || o.MustGetMultipartID() != id {
 			t.Fatalf("upload %s: %v", id, err)
 		}
+		if id == "first" {
+			token := it.ContinuationToken()
+			if token == "" {
+				t.Fatal("missing checkpoint")
+			}
+			it, err = s.List("dir/", pairs.WithListMode(types.ListModePart), pairs.WithContinuationToken(token))
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else if it.ContinuationToken() != "" {
+			t.Fatal("unexpected checkpoint on final page")
+		}
 	}
 	if _, err := it.Next(); !errors.Is(err, types.IterateDone) {
 		t.Fatal(err)
@@ -123,6 +135,18 @@ func TestMultipartPages(t *testing.T) {
 		p, err := parts.Next()
 		if err != nil || p.Index != i+1 || p.Size != int64(10+i) || p.ETag != tag {
 			t.Fatalf("part %d: %v", i, err)
+		}
+		if i == 0 {
+			token := parts.ContinuationToken()
+			if token == "" {
+				t.Fatal("missing checkpoint")
+			}
+			parts, err = s.ListMultipart(o, pairs.WithContinuationToken(token))
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else if parts.ContinuationToken() != "" {
+			t.Fatal("unexpected checkpoint on final page")
 		}
 	}
 	if _, err := parts.Next(); !errors.Is(err, types.IterateDone) {

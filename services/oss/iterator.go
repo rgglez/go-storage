@@ -13,16 +13,26 @@
 // limitations under the License.
 package oss
 
+import (
+	"strconv"
+
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
+)
+
 type objectPageStatus struct {
 	delimiter    string
 	maxKeys      int
 	prefix       string
 	marker       string
 	partIdMarker string
+	uploads      bool
 }
 
 func (i *objectPageStatus) ContinuationToken() string {
-	return ""
+	if i.uploads {
+		return continuation.UploadToken(i.marker, i.partIdMarker)
+	}
+	return i.marker
 }
 
 type storagePageStatus struct {
@@ -31,7 +41,7 @@ type storagePageStatus struct {
 }
 
 func (i *storagePageStatus) ContinuationToken() string {
-	return ""
+	return i.marker
 }
 
 type partPageStatus struct {
@@ -42,5 +52,8 @@ type partPageStatus struct {
 }
 
 func (i *partPageStatus) ContinuationToken() string {
-	return ""
+	if i.partNumberMarker == 0 {
+		return ""
+	}
+	return strconv.Itoa(i.partNumberMarker)
 }

@@ -58,6 +58,7 @@ var Metadata = def.Metadata{
 		},
 		List: []def.Pair{
 			def.PairListMode,
+			def.PairContinuationToken,
 		},
 		Read: []def.Pair{
 			def.PairOffset,

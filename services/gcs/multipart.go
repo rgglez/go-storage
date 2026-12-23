@@ -117,21 +117,20 @@ func decodeMD5(v string) ([]byte, error) {
 }
 
 // parts lists the uploaded parts in index order, as zero-padded names sort.
-func (s *Storage) parts(ctx context.Context, stage string) ([]*types.Part, error) {
-	var parts []*types.Part
-	it := s.bucket.Objects(ctx, &gs.Query{Prefix: stage + "/"})
-	for {
-		attrs, err := it.Next()
-		if errors.Is(err, iterator.Done) {
-			return parts, nil
-		}
+func (s *Storage) parts(ctx context.Context, stage string, token pageToken) *types.PartIterator {
+	return types.NewPartIterator(ctx, func(ctx context.Context, page *types.PartPage) error {
+		q := &gs.Query{Prefix: stage + "/"}
+		objects, next, err := readPage(s.bucket.Objects(ctx, q), token)
 		if err != nil {
-			return nil, err
+			return formatError(err)
 		}
-		if i, ok := partIndex(stage, attrs.Name); ok {
-			parts = append(parts, &types.Part{Index: i, Size: attrs.Size, ETag: strconv.FormatInt(attrs.Generation, 10)})
+		for _, attrs := range objects {
+			if i, ok := partIndex(stage, attrs.Name); ok {
+				page.Data = append(page.Data, &types.Part{Index: i, Size: attrs.Size, ETag: strconv.FormatInt(attrs.Generation, 10)})
+			}
 		}
-	}
+		return token.advance(next)
+	}, &token)
 }
 
 // removeStage deletes the parts before the marker, so an interrupted abort
@@ -161,7 +160,7 @@ func (s *Storage) nextUploadPage(ctx context.Context, page *types.ObjectPage) er
 	// Only the complete six-bit groups are common to every matching key.
 	prefix := base64.RawURLEncoding.EncodeToString([]byte(input.prefix))
 	query := &gs.Query{Prefix: stagingPrefix + prefix[:len(input.prefix)*8/6], Delimiter: "/"}
-	objects, done, err := s.nextPage(ctx, query, input)
+	objects, next, err := readPage(s.bucket.Objects(ctx, query), input.pageToken)
 	if err != nil {
 		return formatError(err)
 	}
@@ -171,5 +170,5 @@ func (s *Storage) nextUploadPage(ctx context.Context, page *types.ObjectPage) er
 			page.Data = append(page.Data, s.multipartObject(s.getRelPath(key), key, id))
 		}
 	}
-	return pageEnd(done)
+	return input.advance(next)
 }

@@ -121,7 +121,8 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 	}
 
 	input := &objectPageStatus{
-		prefix: s.getAbsPath(path),
+		pageToken: pageToken(opt.ContinuationToken),
+		prefix:    s.getAbsPath(path),
 	}
 
 	var nextFn types.NextObjectFunc
@@ -133,9 +134,9 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 			input.prefix += "/"
 		}
 		input.delimiter = "/"
-		nextFn = s.nextObjectPageByDir
+		nextFn = s.nextObjectPage
 	case opt.ListMode.IsPrefix():
-		nextFn = s.nextObjectPageByPrefix
+		nextFn = s.nextObjectPage
 	default:
 		return nil, services.ListModeInvalidError{Actual: opt.ListMode}
 	}
@@ -152,9 +153,10 @@ func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 	return
 }
 
-func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPage) error {
+func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) error {
 	input := page.Status.(*objectPageStatus)
-	objects, done, err := s.nextPage(ctx, &gs.Query{Prefix: input.prefix, Delimiter: input.delimiter}, input)
+	q := &gs.Query{Prefix: input.prefix, Delimiter: input.delimiter}
+	objects, next, err := readPage(s.bucket.Objects(ctx, q), input.pageToken)
 	if err != nil {
 		return err
 	}
@@ -180,26 +182,7 @@ func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPag
 		}
 		page.Data = append(page.Data, o)
 	}
-	return pageEnd(done)
-}
-
-func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
-	input := page.Status.(*objectPageStatus)
-	objects, done, err := s.nextPage(ctx, &gs.Query{Prefix: input.prefix}, input)
-	if err != nil {
-		return err
-	}
-	for _, object := range objects {
-		if strings.HasPrefix(object.Name, stagingPrefix) {
-			continue
-		}
-		o, err := s.formatFileObject(object)
-		if err != nil {
-			return err
-		}
-		page.Data = append(page.Data, o)
-	}
-	return pageEnd(done)
+	return input.advance(next)
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {
@@ -362,14 +345,7 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 	if err != nil {
 		return nil, err
 	}
-	return types.NewPartIterator(ctx, func(ctx context.Context, page *types.PartPage) error {
-		parts, err := s.parts(ctx, stage)
-		if err != nil {
-			return formatError(err)
-		}
-		page.Data = parts
-		return types.IterateDone
-	}, nil), nil
+	return s.parts(ctx, stage, pageToken(opt.ContinuationToken)), nil
 }
 
 func (s *Storage) completeMultipart(ctx context.Context, o *types.Object, parts []*types.Part, opt pairStorageCompleteMultipart) error {
@@ -406,12 +382,16 @@ func (s *Storage) completeMultipart(ctx context.Context, o *types.Object, parts 
 	}
 	// Reject parts from another upload or replaced since they were written.
 	// The generation on each source also makes GCS refuse later replacements.
-	current, err := s.parts(ctx, stage)
-	if err != nil {
-		return err
-	}
-	etags := make(map[int]string, len(current))
-	for _, p := range current {
+	current := s.parts(ctx, stage, "")
+	etags := make(map[int]string)
+	for {
+		p, err := current.Next()
+		if errors.Is(err, types.IterateDone) {
+			break
+		}
+		if err != nil {
+			return err
+		}
 		etags[p.Index] = p.ETag
 	}
 	for _, p := range ordered {

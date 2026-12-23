@@ -60,6 +60,17 @@ store, err := services.NewStoragerFromString(
 | `Copier` | Yes |
 | `Mover` | Yes |
 
+## Resuming a listing
+
+`List` reads one folder by default. Pass `ps.WithListMode(types.ListModePrefix)`
+to include descendants. A recursive response can also include the requested
+folder itself. After processing the last entry on a page, save a nonempty
+`it.ContinuationToken()`. Repeat the same call with the same folder
+and mode and add `ps.WithContinuationToken(token)`. Dropbox resumes using the
+cursor from the original folder listing. The adapter exposes it only while
+`has_more` is true. The final cursor used for tracking later changes stays
+private.
+
 ## Copying and moving files
 
 `sto.Copy("reports/a.txt", "reports/b.txt")` keeps the source.
@@ -80,8 +91,14 @@ in the error and inspect both files before retrying.
 ## Getting a Dropbox Access Token
 
 1. Go to [Dropbox App Console](https://www.dropbox.com/developers/apps).
-2. Create a new app with **Full Dropbox** access.
-3. Under **Settings → OAuth 2**, generate an access token.
+2. For integration tests, choose **App folder** to restrict the app to its own folder.
+3. Under **Permissions**, enable `files.metadata.read`, `files.content.read` and
+   `files.content.write`, then submit the changes.
+4. Under **Settings → OAuth 2**, generate an access token for your account.
+
+See the [Dropbox OAuth guide](https://developers.dropbox.com/oauth-guide) and
+the [integration test instructions](../../../services/dropbox/tests/README.md).
+Keep the token outside the repository.
 
 ## References
 

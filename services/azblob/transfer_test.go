@@ -31,13 +31,16 @@ func TestTransferFeatures(t *testing.T) {
 	}
 }
 
-func fakeStore(fn pipeline.PolicyFunc) *Storage {
+func fakePipeline(fn pipeline.PolicyFunc) pipeline.Pipeline {
 	sender := pipeline.FactoryFunc(func(pipeline.Policy, *pipeline.PolicyOptions) pipeline.PolicyFunc { return fn })
-	p := azblob.NewPipeline(azblob.NewAnonymousCredential(), azblob.PipelineOptions{
+	return azblob.NewPipeline(azblob.NewAnonymousCredential(), azblob.PipelineOptions{
 		HTTPSender: sender, Retry: azblob.RetryOptions{MaxTries: 1},
 	})
+}
+
+func fakeStore(fn pipeline.PolicyFunc) *Storage {
 	u := url.URL{Scheme: "https", Host: "test.invalid", Path: "/bucket"}
-	return &Storage{bucket: azblob.NewContainerURL(u, p), workDir: "/work/"}
+	return &Storage{bucket: azblob.NewContainerURL(u, fakePipeline(fn)), workDir: "/work/"}
 }
 
 func response(code int, h http.Header, body string) pipeline.Response {

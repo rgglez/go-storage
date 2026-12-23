@@ -100,9 +100,5 @@ func (s *Storage) nextUploadPage(ctx context.Context, page *types.ObjectPage) er
 			page.Data = append(page.Data, s.multipartObject(s.getRelPath(key), key, id))
 		}
 	}
-	if !result.NextMarker.NotDone() {
-		return types.IterateDone
-	}
-	input.marker = result.NextMarker
-	return nil
+	return input.advance(result.NextMarker)
 }

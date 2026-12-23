@@ -15,7 +15,6 @@ package azfile
 
 import (
 	"context"
-	"io"
 	"strings"
 
 	"github.com/Azure/azure-storage-file-go/azfile"
@@ -66,22 +65,15 @@ func (s *Service) list(ctx context.Context, opt pairServiceList) (*types.Storage
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	var marker azfile.Marker
+	status := &pageMarker{token: opt.ContinuationToken}
 	return types.NewStoragerIterator(ctx, func(ctx context.Context, page *types.StoragerPage) error {
-		result, err := s.client.ListSharesSegment(ctx, marker, azfile.ListSharesOptions{MaxResults: 200})
+		result, err := s.client.ListSharesSegment(ctx, status.marker(), azfile.ListSharesOptions{MaxResults: 200})
 		if err != nil {
 			return s.formatError("list", err, "")
-		}
-		if marker.Val != nil && result.NextMarker.Val != nil && *marker.Val == *result.NextMarker.Val {
-			return s.formatError("list", io.ErrNoProgress, "")
 		}
 		for _, share := range result.ShareItems {
 			page.Data = append(page.Data, s.storageFor(share.Name))
 		}
-		marker = result.NextMarker
-		if marker.Val == nil || !marker.NotDone() {
-			return types.IterateDone
-		}
-		return nil
-	}, nil), nil
+		return status.advance(result.NextMarker)
+	}, status), nil
 }

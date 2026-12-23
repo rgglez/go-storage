@@ -74,6 +74,32 @@ func fixture(t *testing.T) *Service {
 			}
 		}
 		switch {
+		case q.Get("comp") == "list" && q.Get("restype") == "directory":
+			if strings.TrimSuffix(key, "/") != "share/work/nested" {
+				t.Errorf("unexpected directory %s", key)
+			}
+			prefix := q.Get("prefix")
+			if prefix != "" && prefix != "file" {
+				t.Errorf("unexpected prefix %q", prefix)
+			}
+			fmt.Fprint(w, "<EnumerationResults><Entries>")
+			next := ""
+			switch q.Get("marker") {
+			case "":
+				next = "next+/="
+				if prefix == "" {
+					fmt.Fprint(w, "<Directory><Name>child</Name></Directory>")
+				} else {
+					fmt.Fprint(w, "<File><Name>file1</Name><Properties><Content-Length>1</Content-Length></Properties></File>")
+				}
+				fmt.Fprint(w, "<File><Name>file2</Name><Properties><Content-Length>1</Content-Length></Properties></File>")
+			case "next+/=":
+				fmt.Fprint(w, "<File><Name>file3</Name></File>")
+			default:
+				t.Errorf("unexpected marker %v", q)
+			}
+			fmt.Fprintf(w, "</Entries><NextMarker>%s</NextMarker></EnumerationResults>", next)
+			return
 		case q.Get("comp") == "list":
 			if key != "" || r.Method != "GET" {
 				t.Errorf("unexpected list %v", r.URL)
@@ -323,4 +349,50 @@ func TestExistingWorkDir(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestResumeShares(t *testing.T) {
+	s := fixture(t)
+	if _, err := s.Create("second"); err != nil {
+		t.Fatal(err)
+	}
+	it, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	share, err := it.Next()
+	if err != nil || share.Metadata().Name != "share" || it.ContinuationToken() != "page2" {
+		t.Fatalf("first share: %v, %v", share, err)
+	}
+	it, err = s.List(pairs.WithContinuationToken(it.ContinuationToken()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	share, err = it.Next()
+	if err != nil || share.Metadata().Name != "second" || it.ContinuationToken() != "" {
+		t.Fatalf("second share: %v, %v", share, err)
+	}
+	if _, err := it.Next(); !errors.Is(err, types.IterateDone) {
+		t.Fatal(err)
+	}
+}
+
+func TestResumeFiles(t *testing.T) {
+	s := fixture(t).storageFor("share")
+	t.Run("default", func(t *testing.T) {
+		it, err := s.List("nested")
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, err := it.Next()
+		if err != nil || !o.Mode.IsDir() || o.Path != "nested/child/" || o.ID != "work/nested/child/" {
+			t.Fatalf("directory entry: %v, %v", o, err)
+		}
+	})
+	t.Run("dir", func(t *testing.T) {
+		tests.TestResumeObjectPage(t, s, "nested", types.ListModeDir, [3]string{"nested/child/", "nested/file2", "nested/file3"})
+	})
+	t.Run("prefix", func(t *testing.T) {
+		tests.TestResumeObjectPage(t, s, "nested/file", types.ListModePrefix, [3]string{"nested/file1", "nested/file2", "nested/file3"})
+	})
 }

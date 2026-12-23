@@ -13,13 +13,7 @@
 // limitations under the License.
 package s3
 
-import (
-	"io"
-	"net/url"
-	"strings"
-
-	"github.com/rgglez/go-storage/v5/types"
-)
+import "github.com/rgglez/go-storage/v5/pkg/continuation"
 
 type objectPageStatus struct {
 	delimiter string
@@ -49,35 +43,12 @@ func (i objectPageStatus) getServiceContinuationToken() *string {
 	return &i.continuationToken
 }
 
-func (i *objectPageStatus) advance(next string) error {
-	if next == "" || next == i.continuationToken {
-		return io.ErrNoProgress
-	}
-	i.continuationToken = next
-	return nil
-}
-
 // A key alone cannot distinguish concurrent uploads of the same object.
 func (i *objectPageStatus) ContinuationToken() string {
 	if i.keyMarker != "" {
-		return url.QueryEscape(i.keyMarker) + "&" + url.QueryEscape(i.uploadIdMarker)
+		return continuation.UploadToken(i.keyMarker, i.uploadIdMarker)
 	}
 	return i.continuationToken
-}
-
-func (i *objectPageStatus) resumeUploads(token string) error {
-	key, upload, ok := strings.Cut(token, "&")
-	if !ok || key == "" || strings.Contains(upload, "&") {
-		return types.ErrInvalidContinuationToken
-	}
-	var err error
-	if i.keyMarker, err = url.QueryUnescape(key); err != nil {
-		return types.ErrInvalidContinuationToken
-	}
-	if i.uploadIdMarker, err = url.QueryUnescape(upload); err != nil {
-		return types.ErrInvalidContinuationToken
-	}
-	return nil
 }
 
 type storagePageStatus struct {

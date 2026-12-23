@@ -38,6 +38,7 @@ var Metadata = def.Metadata{
 		def.PairWorkDir,
 	},
 	Service: def.Service{
+		List: []def.Pair{def.PairContinuationToken},
 		Features: types.ServiceFeatures{
 			Create: true,
 			Delete: true,
@@ -98,8 +99,10 @@ var Metadata = def.Metadata{
 			def.PairMultipartID,
 			def.PairObjectMode,
 		},
+		ListMultipart: []def.Pair{def.PairContinuationToken},
 		List: []def.Pair{
 			def.PairListMode,
+			def.PairContinuationToken,
 		},
 		Read: []def.Pair{
 			def.PairOffset,
@@ -130,6 +133,7 @@ var Metadata = def.Metadata{
 			def.PairMultipartID,
 			def.PairObjectMode,
 		},
+		QuerySignHTTPListMultipart:   []def.Pair{def.PairContinuationToken},
 		QuerySignHTTPCreateMultipart: []def.Pair{def.PairContentType, pairStorageClass},
 		QuerySignHTTPDelete:          []def.Pair{def.PairMultipartID, def.PairObjectMode},
 		QuerySignHTTPWriteMultipart:  []def.Pair{def.PairContentMD5},

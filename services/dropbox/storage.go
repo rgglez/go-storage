@@ -26,6 +26,7 @@ import (
 	"github.com/dropbox/dropbox-sdk-go-unofficial/v6/dropbox/files"
 	"github.com/google/uuid"
 
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
@@ -244,19 +245,15 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 }
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
-	if !strings.HasSuffix(path, "/") {
-		path += "/"
+	if opt.HasListMode && !opt.ListMode.IsDir() && !opt.ListMode.IsPrefix() {
+		return nil, services.ListModeInvalidError{Actual: opt.ListMode}
 	}
-
 	input := &objectPageStatus{
-		limit: 200,
-		path:  s.getAbsPath(path),
+		limit:     200,
+		path:      strings.TrimRight(s.getAbsPath(path), "/"),
+		recursive: opt.ListMode.IsPrefix(),
+		cursor:    opt.ContinuationToken,
 	}
-
-	if opt.ListMode.IsPrefix() {
-		input.recursive = true
-	}
-
 	return types.NewObjectIterator(ctx, s.nextObjectPage, input), nil
 }
 
@@ -281,6 +278,7 @@ func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) er
 		output, err = s.client(ctx).ListFolder(&files.ListFolderArg{
 			Path:      input.path,
 			Recursive: input.recursive,
+			Limit:     input.limit,
 		})
 	} else {
 		output, err = s.client(ctx).ListFolderContinue(&files.ListFolderContinueArg{
@@ -293,13 +291,29 @@ func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) er
 
 	for _, v := range output.Entries {
 		var o *types.Object
+		var entry files.Metadata
 		switch meta := v.(type) {
 		case *files.FolderMetadata:
+			entry = meta.Metadata
 			o = s.formatFolderObject(input.path, meta)
 		case *files.FileMetadata:
+			entry = meta.Metadata
 			o = s.formatFileObject(input.path, meta)
+		default:
+			continue
 		}
-
+		// Recursive pages may contain files from several subdirectories.
+		name := entry.PathDisplay
+		if name == "" {
+			name = entry.PathLower
+		}
+		if name == "" {
+			name = input.path + "/" + entry.Name
+		}
+		o.Path = s.getRelPath(name)
+		if o.Mode.IsDir() {
+			o.Path += "/"
+		}
 		page.Data = append(page.Data, o)
 	}
 
@@ -307,8 +321,7 @@ func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) er
 		return types.IterateDone
 	}
 
-	input.cursor = output.Cursor
-	return nil
+	return continuation.Advance(&input.cursor, output.Cursor)
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {

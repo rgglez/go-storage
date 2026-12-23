@@ -15,13 +15,18 @@ import (
 	"github.com/rgglez/go-storage/v5/types"
 )
 
-// fakeStore points the SDK at handler through the emulator variable.
-func fakeStore(t *testing.T, handler http.HandlerFunc) *Storage {
+// fakeServer points the SDK at handler through the emulator variable.
+func fakeServer(t *testing.T, handler http.HandlerFunc) {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	t.Setenv("STORAGE_USE_GRPC", "")
 	t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
+}
+
+func fakeStore(t *testing.T, handler http.HandlerFunc) *Storage {
+	t.Helper()
+	fakeServer(t, handler)
 	s, err := NewStorager(pairs.WithName("bucket"), pairs.WithWorkDir("/work/"))
 	if err != nil {
 		t.Fatal(err)
@@ -117,10 +122,20 @@ func TestListPaging(t *testing.T) {
 		if errors.Is(err, types.IterateDone) {
 			break
 		}
-		if err != nil || seen[o.Path] || strings.HasPrefix(o.ID, stagingPrefix) {
-			t.Fatalf("%v, unexpected %q", err, o.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if seen[o.Path] || strings.HasPrefix(o.ID, stagingPrefix) {
+			t.Fatalf("unexpected %q", o.Path)
 		}
 		seen[o.Path] = true
+		want := ""
+		if len(seen) == 150 {
+			want = "next"
+		}
+		if got := it.ContinuationToken(); got != want {
+			t.Fatalf("checkpoint after %d items: got %q, want %q", len(seen), got, want)
+		}
 	}
 	if len(seen) != 250 {
 		t.Fatalf("listed %d of 250 objects", len(seen))

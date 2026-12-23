@@ -33,3 +33,10 @@ func TestMultiparter(t *testing.T) {
 	}
 	tests.TestMultiparter(t, setupTest(t))
 }
+
+func TestResumeListing(t *testing.T) {
+	if os.Getenv("STORAGE_OBS_INTEGRATION_TEST") != "on" {
+		t.Skip("integration disabled")
+	}
+	tests.TestResumeListing(t, setupTest(t))
+}

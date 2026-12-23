@@ -13,14 +13,33 @@
 // limitations under the License.
 package azfile
 
-import "github.com/Azure/azure-storage-file-go/azfile"
+import (
+	"github.com/Azure/azure-storage-file-go/azfile"
 
-type objectPageStatus struct {
-	maxResults int32
-	prefix     string
-	marker     azfile.Marker
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
+	"github.com/rgglez/go-storage/v5/types"
+)
+
+type pageMarker struct{ token string }
+
+func (m *pageMarker) ContinuationToken() string { return m.token }
+
+func (m *pageMarker) marker() azfile.Marker {
+	if m.token == "" {
+		return azfile.Marker{}
+	}
+	return azfile.Marker{Val: &m.token}
 }
 
-func (i *objectPageStatus) ContinuationToken() string {
-	return ""
+func (m *pageMarker) advance(next azfile.Marker) error {
+	if next.Val == nil || *next.Val == "" {
+		return types.IterateDone
+	}
+	return continuation.Advance(&m.token, *next.Val)
+}
+
+type objectPageStatus struct {
+	pageMarker
+	dir, prefix string
+	includeDirs bool
 }

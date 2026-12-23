@@ -285,7 +285,7 @@ func (s *Storage) formatFileObject(v azfile.FileItem) (o *types.Object, err erro
 	o.ID = v.Name
 	o.Mode |= types.ModeRead
 
-	if v.Properties.ContentLength != 0 {
+	if v.Properties != nil && v.Properties.ContentLength != 0 {
 		o.SetContentLength(v.Properties.ContentLength)
 	}
 

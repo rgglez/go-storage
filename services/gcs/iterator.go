@@ -14,49 +14,56 @@
 package gcs
 
 import (
-	"context"
 	"errors"
+	"io"
 
-	gs "cloud.google.com/go/storage"
 	"google.golang.org/api/iterator"
 
 	"github.com/rgglez/go-storage/v5/types"
 )
 
-type objectPageStatus struct {
-	delimiter string
-	prefix    string
-	// The SDK iterator fetches further pages itself. It stays bound to the
-	// context of the List call.
-	it *gs.ObjectIterator
-}
+type pageToken string
 
-func (i *objectPageStatus) ContinuationToken() string {
-	return ""
-}
+func (t *pageToken) ContinuationToken() string { return string(*t) }
 
-// nextPage returns up to 200 entries. The iterator is kept between calls, so
-// each call continues after the previous one. done reports the last entry.
-func (s *Storage) nextPage(ctx context.Context, q *gs.Query, input *objectPageStatus) (attrs []*gs.ObjectAttrs, done bool, err error) {
-	if input.it == nil {
-		input.it = s.bucket.Objects(ctx, q)
-	}
-	for len(attrs) < 200 {
-		v, err := input.it.Next()
-		if errors.Is(err, iterator.Done) {
-			return attrs, true, nil
-		}
-		if err != nil {
-			return nil, false, err
-		}
-		attrs = append(attrs, v)
-	}
-	return attrs, false, nil
-}
-
-func pageEnd(done bool) error {
-	if done {
+func (t *pageToken) advance(next string) error {
+	if next == "" {
 		return types.IterateDone
 	}
+	if next == string(*t) {
+		return io.ErrNoProgress
+	}
+	*t = pageToken(next)
 	return nil
+}
+
+type objectPageStatus struct {
+	pageToken
+	delimiter string
+	prefix    string
+}
+
+// readPage drains precisely the SDK buffer for one response. PageInfo.Token
+// points past every buffered item, including synthetic directory entries.
+// Leave MaxSize unset: some emulators truncate without returning a token.
+func readPage[T any](it interface {
+	iterator.Pageable
+	Next() (*T, error)
+}, token pageToken) ([]*T, string, error) {
+	info := it.PageInfo()
+	info.Token = string(token)
+	var items []*T
+	for {
+		v, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			return nil, "", nil
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		items = append(items, v)
+		if info.Remaining() == 0 {
+			return items, info.Token, nil
+		}
+	}
 }

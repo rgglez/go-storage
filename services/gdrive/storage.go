@@ -24,6 +24,7 @@ import (
 	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/googleapi"
 
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
@@ -164,8 +165,9 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
 	input := &objectPageStatus{
-		limit: 200,
-		path:  path,
+		limit:     200,
+		pageToken: opt.ContinuationToken,
+		path:      path,
 	}
 
 	if !opt.HasListMode || opt.ListMode.IsDir() {
@@ -225,7 +227,9 @@ func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) (e
 		return types.IterateDone
 	}
 
-	q := s.service.Files.List().Q(fmt.Sprintf("'%s' in parents and trashed = false", dirId)).Context(ctx).Fields("*")
+	q := s.service.Files.List().PageSize(int64(input.limit)).
+		Q(fmt.Sprintf("'%s' in parents and trashed = false", dirId)).
+		Context(ctx).Fields("*")
 
 	if input.pageToken != "" {
 		q = q.PageToken(input.pageToken)
@@ -253,8 +257,7 @@ func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) (e
 		return types.IterateDone
 	}
 
-	input.pageToken = r.NextPageToken
-	return nil
+	return continuation.Advance(&input.pageToken, r.NextPageToken)
 }
 
 func (s *Storage) pathToId(ctx context.Context, path string) (string, error) {

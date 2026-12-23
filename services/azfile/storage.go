@@ -110,36 +110,22 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 	return nil
 }
 
-func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
-	if !opt.HasListMode {
-		// Support `ListModePrefix` as the default `ListMode`.
-		opt.ListMode = types.ListModePrefix
-	}
-
-	if opt.ListMode.IsDir() {
-		// If ListMode is dir, we need to add suffix for it.
-		if !strings.HasSuffix(path, "/") {
-			path += "/"
-		}
-	}
-
-	input := &objectPageStatus{
-		maxResults: 200,
-		prefix:     s.getRelativePath(path),
-	}
-
-	var nextFn types.NextObjectFunc
-
+func (s *Storage) list(ctx context.Context, name string, opt pairStorageList) (*types.ObjectIterator, error) {
+	input := &objectPageStatus{pageMarker: pageMarker{token: opt.ContinuationToken}}
+	relative := strings.TrimLeft(s.getRelativePath(name), "/")
 	switch {
-	case opt.ListMode.IsDir():
-		nextFn = s.nextObjectPageByDir
+	case !opt.HasListMode || opt.ListMode.IsDir():
+		input.includeDirs = true
+		if relative != "" {
+			input.dir = strings.TrimRight(relative, "/") + "/"
+		}
 	case opt.ListMode.IsPrefix():
-		nextFn = s.nextObjectPageByPrefix
+		// FileREST applies a name prefix to one directory at a time.
+		input.dir, input.prefix = path.Split(relative)
 	default:
 		return nil, services.ListModeInvalidError{Actual: opt.ListMode}
 	}
-
-	return types.NewObjectIterator(ctx, nextFn, input), nil
+	return types.NewObjectIterator(ctx, s.nextObjectPage, input), nil
 }
 
 func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
@@ -150,75 +136,38 @@ func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 	return meta
 }
 
-func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPage) error {
+func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) error {
 	input := page.Status.(*objectPageStatus)
-
-	options := azfile.ListFilesAndDirectoriesOptions{
-		MaxResults: input.maxResults,
+	dir := s.client
+	if input.dir != "" {
+		dir = dir.NewDirectoryURL(strings.TrimSuffix(input.dir, "/"))
 	}
-
-	output, err := s.client.NewDirectoryURL(s.getRelativePath(input.prefix)).ListFilesAndDirectoriesSegment(ctx, input.marker, options)
-
+	options := azfile.ListFilesAndDirectoriesOptions{MaxResults: 200, Prefix: input.prefix}
+	output, err := dir.ListFilesAndDirectoriesSegment(ctx, input.marker(), options)
 	if err != nil {
 		return err
 	}
-
-	for _, v := range output.DirectoryItems {
-		o, err := s.formatDirObject(v)
-		if err != nil {
-			return err
+	if input.includeDirs {
+		for _, v := range output.DirectoryItems {
+			o, err := s.formatDirObject(v)
+			if err != nil {
+				return err
+			}
+			o.Path = input.dir + v.Name + "/"
+			o.ID = s.getAbsPath(o.Path)
+			page.Data = append(page.Data, o)
 		}
-
-		page.Data = append(page.Data, o)
 	}
-
-	for _, v := range output.FileItems {
-		o, err := s.formatFileObject(v)
-		o.Path = input.prefix + v.Name
-		if err != nil {
-			return err
-		}
-
-		page.Data = append(page.Data, o)
-	}
-
-	if !output.NextMarker.NotDone() {
-		return types.IterateDone
-	}
-
-	input.marker = output.NextMarker
-
-	return nil
-}
-
-func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
-	input := page.Status.(*objectPageStatus)
-
-	options := azfile.ListFilesAndDirectoriesOptions{
-		MaxResults: input.maxResults,
-	}
-
-	output, err := s.client.ListFilesAndDirectoriesSegment(ctx, input.marker, options)
-	if err != nil {
-		return err
-	}
-
 	for _, v := range output.FileItems {
 		o, err := s.formatFileObject(v)
 		if err != nil {
 			return err
 		}
-
+		o.Path = input.dir + v.Name
+		o.ID = s.getAbsPath(o.Path)
 		page.Data = append(page.Data, o)
 	}
-
-	if !output.NextMarker.NotDone() {
-		return types.IterateDone
-	}
-
-	input.marker = output.NextMarker
-
-	return nil
+	return input.advance(output.NextMarker)
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {

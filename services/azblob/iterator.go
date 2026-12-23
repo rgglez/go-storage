@@ -13,24 +13,51 @@
 // limitations under the License.
 package azblob
 
-import "github.com/Azure/azure-storage-blob-go/azblob"
+import (
+	"io"
+
+	"github.com/Azure/azure-storage-blob-go/azblob"
+	"github.com/rgglez/go-storage/v5/types"
+)
+
+// pageMarker holds the opaque marker for both blob and container listings.
+type pageMarker struct {
+	marker azblob.Marker
+}
+
+func (p *pageMarker) ContinuationToken() string {
+	if p.marker.Val == nil {
+		return ""
+	}
+	return *p.marker.Val
+}
+
+func (p *pageMarker) advance(next azblob.Marker) error {
+	if next.Val == nil || *next.Val == "" {
+		return types.IterateDone
+	}
+	if *next.Val == p.ContinuationToken() {
+		return io.ErrNoProgress
+	}
+	p.marker = next
+	return nil
+}
+
+func resumeMarker(token string) pageMarker {
+	if token == "" {
+		return pageMarker{}
+	}
+	return pageMarker{marker: azblob.Marker{Val: &token}}
+}
 
 type objectPageStatus struct {
 	delimiter  string
 	maxResults int32
 	prefix     string
-	marker     azblob.Marker
-}
-
-func (i *objectPageStatus) ContinuationToken() string {
-	return ""
+	pageMarker
 }
 
 type storagePageStatus struct {
-	marker     azblob.Marker
+	pageMarker
 	maxResults int32
-}
-
-func (i *storagePageStatus) ContinuationToken() string {
-	return ""
 }

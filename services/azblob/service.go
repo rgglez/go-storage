@@ -58,6 +58,7 @@ func (s *Service) get(ctx context.Context, name string, opt pairServiceGet) (sto
 func (s *Service) list(ctx context.Context, opt pairServiceList) (it *typ.StoragerIterator, err error) {
 	input := &storagePageStatus{
 		maxResults: 200,
+		pageMarker: resumeMarker(opt.ContinuationToken),
 	}
 
 	return typ.NewStoragerIterator(ctx, s.nextStoragePage, input), nil
@@ -84,10 +85,5 @@ func (s *Service) nextStoragePage(ctx context.Context, page *typ.StoragerPage) e
 		page.Data = append(page.Data, store)
 	}
 
-	if !output.NextMarker.NotDone() {
-		return typ.IterateDone
-	}
-
-	input.marker = output.NextMarker
-	return nil
+	return input.advance(output.NextMarker)
 }

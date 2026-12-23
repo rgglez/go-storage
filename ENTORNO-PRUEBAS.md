@@ -1552,3 +1552,87 @@ Por separado se extrajo la función [`readRequest`](README.md#http-read-requests
 - **S3 e IPFS.** Se escribió un objeto de prueba con una clave aleatoria en cada servicio y se envió el GET devuelto por la función. MinIO recibió una solicitud firmada con `X-Amz-Expires=300`. El gateway de IPFS recibió una ruta `/ipfs/<CID>` sin parámetros. Ambos devolvieron HTTP 200 y los bytes originales. Las pruebas eliminaron los objetos al terminar.
 - **OSS y QingStor.** Con credenciales ficticias se comprobó que los SDK prepararon un GET con la clave esperada, firma y caducidad de cinco minutos. Al comprobar QingStor se corrigió la expectativa de la prueba temporal, ya que el SDK incluyó el bucket en la ruta. La aceptación por ambos proveedores sigue pendiente.
 - **Operación deshabilitada.** Con `types.UnimplementedStorager` la función devolvió una solicitud nula y `types.ErrNotImplemented`.
+
+### 2026-12-22 · F6.4 · Reanudación en OSS, OBS y Azure Blob
+
+Se usaron Go 1.27.5, los contenedores existentes de MinIO y Azurite, y una instancia temporal de OSS Emulator en loopback. La [prueba de 201 objetos](tests/continuation.go) comprueba los modos prefijo y directorio. En la primera ejecución, OBS y Azure Blob llegaron al final del listado sin proporcionar un punto de reanudación. Tras habilitar el marcador en cada adaptador, ambos entregaron en orden todas las claves al reabrir el listado. La misma prueba pasó en S3 contra MinIO.
+
+OSS Emulator devolvió `IsTruncated=true` sin `NextMarker` y el primer intento terminó con `io.ErrNoProgress`. En páginas que contienen únicamente objetos, el adaptador puede usar la última clave entregada como marcador. Con ese cambio la prueba pasó en ambos modos. Un [caso HTTP simulado](services/oss/continuation_test.go) comprueba que una página truncada con archivos y prefijos comunes devuelve un error si falta el marcador del servicio.
+
+| Ejecución con `-race -count=1` | Pruebas y subpruebas aprobadas | Omitidas |
+|---|---:|---:|
+| Raíz, con `STORAGE_AUDIT_TEST=on` | 223 | 4 |
+| Azure Blob, con Azurite | 58 | 0 |
+| OBS, con MinIO | 48 | 1 |
+| S3, con MinIO | 71 | 0 |
+| OSS, sin integración, incluidas las pruebas HTTP locales | 10 | 7 |
+| OSS Emulator, selección de operaciones compatibles y reanudación | 26 | 0 |
+
+La raíz omitió las sondas de CephFS, FTP, HDFS e IPFS. OBS omitió la prueba de directorio vacío porque carece de `CreateDir`. En OSS, las siete entradas de integración estaban desactivadas durante la ejecución sin emulador. La última fila corresponde a una ejecución separada con el emulador, un bucket temporal y la integración activada.
+
+Para repetir las integraciones, usar las variables y la preparación de buckets de las secciones de [OSS Emulator](#4-oss-emulator-instalado), [MinIO](#61-minio-server-y-aws-cli-para-s3-y-minio) y [Azurite](#62-azurite-para-azure-blob-storage). Ejecutar la suite desde el módulo correspondiente. La selección de OSS evita operaciones que el emulador instalado no admite.
+
+```bash
+# services/azblob, services/obs y services/s3, con su integración activada
+go test -mod=readonly -race -count=1 -timeout=5m ./...
+
+# services/oss, con OSS Emulator activo y STORAGE_OSS_INTEGRATION_TEST=on
+go test -mod=readonly -race -count=1 ./tests \
+  -run '^TestResumeListing$|^TestStorage$/^Test(Delete|List|Metadata|Path|Read|String|Write)$'
+```
+
+Las pruebas locales de [OSS](services/oss/continuation_test.go), [OBS](services/obs/multipart_test.go) y [Azure Blob](services/azblob/continuation_test.go) separan dos cargas de la misma clave entre páginas. En OSS se inspeccionó el marcador de una solicitud firmada de listado de partes. Las pruebas de buckets de OSS y contenedores de Azure usaron respuestas simuladas. Se solicitan [comprobaciones con cuentas autorizadas](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
+
+Pasó `go vet -mod=readonly ./...` en los cuatro módulos de servicio. La regeneración de OSS, OBS y Azure Blob con `go generate -mod=readonly -run internal/cmd .` y `gofmt -w generated.go` reprodujo los tres adaptadores. La [matriz](docs/README/API-MATRIX.csv) conservó sus 972 filas de operaciones. Los cambios amplían las opciones de operaciones ya habilitadas.
+
+### 2026-12-22 · F6.4 · Reanudación en GCS, Google Drive, Dropbox y Azure Files
+
+Con Go 1.27.5 se reutilizó el contenedor `gostorage-lab-gcs-1` de fake-gcs-server 1.52.3, configurado en memoria con `-public-host 127.0.0.1:4443` y el bucket existente `gostorage-test`. [TestListPages](services/gcs/tests/transfer_test.go) escribió 201 objetos en un directorio aleatorio, comprobó el orden en ambos modos y eliminó los objetos. El emulador los devuelve en una sola respuesta cuando se omite `maxResults`. Con ese parámetro puede truncar la respuesta sin entregar un token.
+
+Las [pruebas HTTP de GCS](services/gcs/continuation_test.go) detectaron que el código anterior devolvía un marcador vacío y rechazaba la opción de reanudación. Se simuló una página de 203 objetos visibles y un prefijo oculto. El token apareció al entregar el objeto 203. El [listado por prefijo](services/gcs/transfer_test.go) también comprobó una página corta con 150 objetos visibles. Se verificaron la reanudación de buckets, dos cargas distintas de la misma clave, una página de partes descartada por el filtro de resultados intermedios de Compose y el rechazo de un token repetido.
+
+La [prueba compartida](tests/continuation.go) comprueba el estado inicial, el límite de la primera página, la reapertura y el fin del listado. Se ejecutó con los SDK de [Drive](services/gdrive/transfer_test.go), [Dropbox](services/dropbox/transfer_test.go) y [Azure Files](services/azfile/service_test.go) contra servidores HTTP locales. Antes de los cambios, Drive y el listado de recursos compartidos de Azure no entregaban un marcador. Dropbox devolvía la ruta del padre para una subcarpeta y Azure Files omitía la ruta de varias entradas. Las pruebas verifican además el cursor final de Dropbox, una página vacía de Drive y la conservación del directorio y el prefijo en FileREST.
+
+| Ejecución con `-race -count=1` | Pruebas y subpruebas aprobadas | Omitidas |
+|---|---:|---:|
+| Núcleo y sondas con FTP, HDFS e IPFS activos | 223 | 1 |
+| GCS, incluidas 36 pruebas y subpruebas de integración con el emulador | 47 | 0 |
+| Google Drive | 6 | 3 |
+| Dropbox | 7 | 5 |
+| Azure Files | 10 | 4 |
+
+La sonda de CephFS se omitió porque el volumen no estaba montado. Las otras doce omisiones corresponden a integraciones que requieren acceso externo. Las pruebas de paginación usaron respuestas simuladas. Las verificaciones con cuentas autorizadas se describen en [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access).
+
+Para repetir la ejecución, usar las variables de [GCS](#63-fake-gcs-server-para-google-cloud-storage) solo dentro de su módulo y las de las [sondas de FTP, HDFS e IPFS](#2026-12-20--sondas-de-ftp-hdfs-e-ipfs) en la raíz. Mantener desactivadas las integraciones comerciales.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+# Desde services/gcs, services/gdrive, services/dropbox y services/azfile
+go generate -mod=readonly ./... && gofmt -w generated.go
+go vet -mod=readonly ./...
+go test -mod=readonly -race -count=1 -timeout=4m -json ./...
+
+# Desde la raíz
+go vet -mod=readonly ./...
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -timeout=4m -json ./...
+```
+
+Pasaron `go vet` y la comparación de los cuatro archivos generados tras repetir la generación. La [matriz](docs/README/API-MATRIX.csv) conservó las 972 combinaciones de proveedor y operación. La reanudación amplía las opciones de operaciones que ya estaban habilitadas.
+
+#### Repetición de F6.4 con CephFS
+
+Con la máquina virtual `cephfs` activa y el monitor de MicroCeph accesible, se montó el volumen `gostorage` en `/mnt/gostorage`. Se comprobó el origen del montaje, el tipo `ceph` y la ubicación de `/mnt/gostorage/tests` antes de ejecutar los [comandos de F5.5](#2026-12-21--f55--cephfs). El directorio estaba vacío al comenzar y al terminar.
+
+Pasaron `go vet` y las 42 pruebas y subpruebas del módulo con `-race -count=1`, incluidas 8 locales y 34 de integración. [TestMountedReplacement](services/cephfs/tests/storage_test.go) confirmó que una escritura incompleta conservó el contenido original y que, tras guardar la posición de `a`, el listado se reanudó en `b` y llegó al final.
+
+Se repitió la auditoría del núcleo con las variables de CephFS y las de [FTP, HDFS e IPFS](#2026-12-20--sondas-de-ftp-hdfs-e-ipfs). Pasaron las 223 pruebas y subpruebas sin fallos ni omisiones. La sonda de almacenamiento de CephFS quedó cubierta dentro de `TestConstructors/cephfs`. Las doce integraciones comerciales de la tabla anterior siguen pendientes.
+
+### 2026-12-22 · F6.4 · Integración con Dropbox
+
+Se ejecutaron las [cinco suites de integración](services/dropbox/tests/storage_test.go) y la [prueba de reanudación](services/dropbox/continuation_test.go) con una cuenta autorizada, el SDK v6.0.5 y el detector de carreras. La [preparación de las pruebas](services/dropbox/tests/utils_test.go) añade una barra al final de `WorkDir` porque la prueba de rutas absolutas concatena el nombre directamente. Cada suite elimina su directorio UUID y comprueba su ausencia mediante `Stat`.
+
+- En la primera ejecución de `./tests` pasaron 30 pruebas y subpruebas. Se verificaron la lectura por rangos, las escrituras, los listados, el anexado en dos segmentos con comprobación del contenido, las copias, los movimientos y la sustitución de archivos existentes. `TestDir` falló en dos llamadas a `CreateDir` mientras también se probaba la paginación. El error `unexpected` carecía de detalle. La misma prueba pasó al repetirla por separado con el mismo binario. El resultado no permite atribuir los fallos a un límite de Dropbox.
+- `TestResumeListing` utilizó cinco archivos pequeños y solicitó dos entradas en la primera página en lugar de las 200 habituales. En modo directorio se verificaron cinco rutas e identificadores tras dos reanudaciones. En modo recursivo se esperaban inicialmente seis entradas. Dropbox incluyó también la carpeta consultada. Se corrigió la expectativa de la prueba y se verificaron las siete entradas tras tres reanudaciones. Ambos recorridos coincidieron con sus respectivos listados sin interrupciones, sin pérdidas ni duplicados.
+- Sumando las ejecuciones, pasaron 34 pruebas y subpruebas distintas contra Dropbox. Por separado pasaron las siete pruebas y subpruebas HTTP simuladas y `go vet`. Tras las pruebas y sus repeticiones, una consulta independiente a `files/get_metadata` devolvió `path/not_found` para cada uno de los nueve directorios temporales.
+
+Para [repetir la integración](services/dropbox/tests/README.md) se recomienda ejecutar los paquetes en serie con `-p 1`. La recuperación del destino anterior tras una transferencia interrumpida sigue cubierta por la [simulación local](services/dropbox/transfer_test.go). Las pruebas reales de sustitución verificaron el contenido final tras operaciones satisfactorias.

@@ -94,33 +94,37 @@ func TestListPages(t *testing.T) {
 	s := transferStore(t)
 	const n = 201
 	for i := 0; i < n; i++ {
-		if _, err := s.Write(fmt.Sprintf("many/%03d", i), nil, 0); err != nil {
+		key := fmt.Sprintf("many/%03d", i)
+		if _, err := s.Write(key, nil, 0); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() {
+			if err := s.Delete(key); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 	for _, mode := range []types.ListMode{types.ListModePrefix, types.ListModeDir} {
 		it, err := s.List("many/", pairs.WithListMode(mode))
 		if err != nil {
 			t.Fatal(err)
 		}
-		seen := map[string]bool{}
-		for {
+		for i := 0; i < n; i++ {
 			o, err := it.Next()
-			if errors.Is(err, types.IterateDone) {
-				break
+			if err != nil || o.Path != fmt.Sprintf("many/%03d", i) {
+				t.Fatalf("mode %v, item %d: %v, %v", mode, i, o, err)
 			}
-			if err != nil || seen[o.Path] {
-				t.Fatalf("mode %v: %v, repeated %q", mode, err, o.Path)
+			// The emulator returns all objects in one page. Reopen whenever
+			// the service supplies a checkpoint, regardless of page size.
+			if token := it.ContinuationToken(); token != "" {
+				it, err = s.List("many/", pairs.WithListMode(mode), pairs.WithContinuationToken(token))
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
-			seen[o.Path] = true
 		}
-		if len(seen) != n {
-			t.Fatalf("mode %v: listed %d of %d objects", mode, len(seen), n)
-		}
-	}
-	for i := 0; i < n; i++ {
-		if err := s.Delete(fmt.Sprintf("many/%03d", i)); err != nil {
-			t.Error(err)
+		if _, err := it.Next(); !errors.Is(err, types.IterateDone) {
+			t.Fatalf("mode %v: expected end, got %v", mode, err)
 		}
 	}
 }

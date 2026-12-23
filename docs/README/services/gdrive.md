@@ -61,6 +61,14 @@ store, err := services.NewStoragerFromString(
 | `Mover` | Yes |
 | `Direr` | Yes |
 
+## Resuming a listing
+
+`List` enumerates one directory. After processing the last file or folder on a
+page, save the nonempty `it.ContinuationToken()`. Repeat the same directory
+listing with `ps.WithContinuationToken(token)` to resume. The adapter follows
+empty pages that carry a next-page token. Keep the directory and its contents
+stable during the listing.
+
 ## Copying and moving files
 
 `sto.Copy("reports/a.txt", "archive/b.txt")` creates a copy in the selected

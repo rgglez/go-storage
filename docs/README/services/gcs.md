@@ -106,6 +106,19 @@ store, err := services.NewStoragerFromString(
 | `Multiparter` | Yes |
 | `Copier` | Yes |
 
+## Resuming a listing
+
+Save a nonempty `ContinuationToken()` after processing the last visible item
+on a page. Repeat the same call with `ps.WithContinuationToken(token)` to
+resume. This works for buckets, objects by prefix or directory, pending uploads
+and the parts of a particular upload. Keep the same project, bucket, working
+directory, path, mode and upload ID as applicable.
+
+GCS determines the page size. The adapter drains the SDK buffer before exposing
+a token, even when it contains more than 200 entries. Temporary objects and
+intermediate compose results can leave a page with no visible entries. The
+iterator follows the next token automatically in that case.
+
 ## Storage Classes
 
 | Constant | GCS Class |
@@ -218,7 +231,8 @@ That emulator does not verify MD5 hashes or the generation of compose sources. I
 also returns no page token when it truncates a listing, and it keeps the previous
 content type when a compose replaces an object. The
 [package tests](../../../services/gcs/transfer_test.go) check the MD5 value sent and
-the listing pages against a local HTTP server. Authentication, storage classes,
+the [pagination tests](../../../services/gcs/continuation_test.go) check resumption
+against a local HTTP server. Authentication, storage classes,
 lifecycle rules and compose behaviour still require verification against a test
 project.
 

@@ -37,6 +37,7 @@ var Metadata = def.Metadata{
 		pairProjectId,
 	},
 	Service: def.Service{
+		List: []def.Pair{def.PairContinuationToken},
 		Features: types.ServiceFeatures{
 			Create: true,
 			Delete: true,
@@ -72,6 +73,7 @@ var Metadata = def.Metadata{
 			pairStorageClass,
 		},
 		CreateMultipart: []def.Pair{def.PairContentType},
+		ListMultipart:   []def.Pair{def.PairContinuationToken},
 		WriteMultipart:  []def.Pair{def.PairIoCallback, def.PairContentMD5},
 		Delete: []def.Pair{
 			def.PairObjectMode,
@@ -79,6 +81,7 @@ var Metadata = def.Metadata{
 		},
 		List: []def.Pair{
 			def.PairListMode,
+			def.PairContinuationToken,
 		},
 		Read: []def.Pair{
 			def.PairOffset,

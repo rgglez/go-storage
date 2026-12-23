@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +30,7 @@ import (
 
 	"github.com/rgglez/go-storage/services/s3/v3/internal/presign"
 	ps "github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/pkg/multipart"
 	"github.com/rgglez/go-storage/v5/services"
@@ -304,8 +304,9 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 		input.prefix += "/"
 	}
 
-	if opt.ListMode.IsPart() && opt.ContinuationToken != "" {
-		if err := input.resumeUploads(opt.ContinuationToken); err != nil {
+	if opt.ListMode.IsPart() {
+		input.keyMarker, input.uploadIdMarker, err = continuation.UploadMarkers(opt.ContinuationToken)
+		if err != nil {
 			return nil, err
 		}
 	} else {
@@ -333,11 +334,6 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 	return types.NewObjectIterator(ctx, nextFn, input), nil
 }
 
-func validPartMarker(token string) bool {
-	n, err := strconv.Atoi(token)
-	return err == nil && n >= 1 && n < multipartNumberMaximum && strconv.Itoa(n) == token
-}
-
 func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairStorageListMultipart) (pi *types.PartIterator, err error) {
 	input := &partPageStatus{
 		maxParts: 200,
@@ -345,8 +341,8 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 		uploadId: o.MustGetMultipartID(),
 	}
 	if opt.ContinuationToken != "" {
-		if !validPartMarker(opt.ContinuationToken) {
-			return nil, types.ErrInvalidContinuationToken
+		if _, err := continuation.PartNumber(opt.ContinuationToken, multipartNumberMaximum); err != nil {
+			return nil, err
 		}
 		input.partNumberMarker = opt.ContinuationToken
 	}
@@ -411,7 +407,7 @@ func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPag
 		return types.IterateDone
 	}
 
-	return input.advance(aws.ToString(output.NextContinuationToken))
+	return continuation.Advance(&input.continuationToken, aws.ToString(output.NextContinuationToken))
 }
 
 func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -443,7 +439,7 @@ func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.Object
 	if !aws.ToBool(output.IsTruncated) {
 		return types.IterateDone
 	}
-	return input.advance(aws.ToString(output.NextContinuationToken))
+	return continuation.Advance(&input.continuationToken, aws.ToString(output.NextContinuationToken))
 }
 
 func (s *Storage) nextPartObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -586,8 +582,8 @@ func (s *Storage) querySignHTTPListMultipart(ctx context.Context, o *types.Objec
 		input.ExpectedBucketOwner = &opt.ExpectedBucketOwner
 	}
 	if opt.ContinuationToken != "" {
-		if !validPartMarker(opt.ContinuationToken) {
-			return nil, types.ErrInvalidContinuationToken
+		if _, err := continuation.PartNumber(opt.ContinuationToken, multipartNumberMaximum); err != nil {
+			return nil, err
 		}
 		input.PartNumberMarker = &opt.ContinuationToken
 	}

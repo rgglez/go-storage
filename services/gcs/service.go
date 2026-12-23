@@ -16,8 +16,6 @@ package gcs
 import (
 	"context"
 
-	"google.golang.org/api/iterator"
-
 	typ "github.com/rgglez/go-storage/v5/types"
 )
 
@@ -60,19 +58,17 @@ func (s *Service) get(ctx context.Context, name string, opt pairServiceGet) (sto
 }
 
 func (s *Service) list(ctx context.Context, opt pairServiceList) (it *typ.StoragerIterator, err error) {
-	return typ.NewStoragerIterator(ctx, s.nextStoragePage, nil), nil
+	token := pageToken(opt.ContinuationToken)
+	return typ.NewStoragerIterator(ctx, s.nextStoragePage, &token), nil
 }
 
 func (s *Service) nextStoragePage(ctx context.Context, page *typ.StoragerPage) error {
-	it := s.service.Buckets(ctx, s.projectID)
-	for {
-		bucket, err := it.Next()
-		if err == iterator.Done {
-			return typ.IterateDone
-		}
-		if err != nil {
-			return err
-		}
+	token := page.Status.(*pageToken)
+	buckets, next, err := readPage(s.service.Buckets(ctx, s.projectID), *token)
+	if err != nil {
+		return err
+	}
+	for _, bucket := range buckets {
 		f := s.f
 		f.Name = bucket.Name
 		st, err := f.newStorage()
@@ -81,4 +77,5 @@ func (s *Service) nextStoragePage(ctx context.Context, page *typ.StoragerPage) e
 		}
 		page.Data = append(page.Data, st)
 	}
+	return token.advance(next)
 }

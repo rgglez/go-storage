@@ -200,6 +200,7 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
 	input := &objectPageStatus{
 		maxResults: 200,
+		pageMarker: resumeMarker(opt.ContinuationToken),
 		prefix:     s.getAbsPath(path),
 	}
 
@@ -277,12 +278,7 @@ func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPag
 		page.Data = append(page.Data, o)
 	}
 
-	if !output.NextMarker.NotDone() {
-		return types.IterateDone
-	}
-
-	input.marker = output.NextMarker
-	return nil
+	return input.advance(output.NextMarker)
 }
 
 func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -308,12 +304,7 @@ func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.Object
 		page.Data = append(page.Data, o)
 	}
 
-	if !output.NextMarker.NotDone() {
-		return types.IterateDone
-	}
-
-	input.marker = output.NextMarker
-	return nil
+	return input.advance(output.NextMarker)
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {

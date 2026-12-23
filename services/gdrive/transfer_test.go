@@ -178,6 +178,11 @@ func testDrive(t *testing.T, workDir string) *Storage {
 			w.WriteHeader(400)
 		}
 	}))
+	return driveStore(t, workDir, server)
+}
+
+func driveStore(t *testing.T, workDir string, server *httptest.Server) *Storage {
+	t.Helper()
 	t.Cleanup(server.Close)
 	svc, err := drive.NewService(t.Context(), option.WithEndpoint(server.URL+"/drive/v3/"), option.WithHTTPClient(server.Client()))
 	if err != nil {
@@ -309,4 +314,25 @@ func TestListAfterMove(t *testing.T) {
 	if _, err := it.Next(); !errors.Is(err, types.IterateDone) {
 		t.Fatalf("expected end, got %v", err)
 	}
+}
+
+func TestResumeDirectory(t *testing.T) {
+	s := driveStore(t, "/", httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("q") != "'root' in parents and trashed = false" {
+			t.Errorf("unexpected query %v", q)
+		}
+		switch q.Get("pageToken") {
+		case "":
+			fmt.Fprint(w, `{"files":[{"name":"a"},{"name":"b"}],"nextPageToken":"next+/="}`)
+		case "next+/=":
+			fmt.Fprint(w, `{"nextPageToken":"last"}`)
+		case "last":
+			fmt.Fprint(w, `{"files":[{"name":"c"}]}`)
+		default:
+			t.Errorf("unexpected page token %v", q)
+			http.Error(w, "bad token", 400)
+		}
+	})))
+	tests.TestResumeObjectPage(t, s, "", types.ListModeDir, [3]string{"a", "b", "c"})
 }

@@ -258,3 +258,49 @@ func TestCancelDuringReplacement(t *testing.T) {
 		t.Fatalf("destination after cancel = %q, %v", buf.String(), err)
 	}
 }
+
+func TestResumeFolder(t *testing.T) {
+	for _, mode := range []types.ListMode{types.ListModeDir, types.ListModePrefix} {
+		t.Run(mode.String(), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var arg struct {
+					Path, Cursor string
+					Recursive    bool
+				}
+				if err := json.NewDecoder(r.Body).Decode(&arg); err != nil {
+					t.Error(err)
+				}
+				switch r.URL.Path {
+				case "/list_folder":
+					if arg.Path != "/work/dir" || arg.Recursive != mode.IsPrefix() {
+						t.Errorf("unexpected listing %+v", arg)
+					}
+					fmt.Fprint(w, `{"entries":[{".tag":"folder","name":"child","id":"id:a"},{".tag":"file","name":"b","id":"id:b"}],"cursor":"next+/=","has_more":true}`)
+				case "/list_folder/continue":
+					if arg.Cursor != "next+/=" {
+						t.Errorf("unexpected cursor %q", arg.Cursor)
+					}
+					dir := "/work/dir"
+					if mode.IsPrefix() {
+						dir += "/child"
+					}
+					fmt.Fprintf(w, `{"entries":[{".tag":"file","name":"c","id":"id:c","path_display":"%s/c"}],"cursor":"future","has_more":false}`, dir)
+				default:
+					t.Errorf("unexpected route %v", r.URL)
+					http.Error(w, "bad route", 400)
+				}
+			}))
+			t.Cleanup(server.Close)
+			sto, err := NewStorager(pairs.WithCredential("apikey:test"), pairs.WithWorkDir("/work/"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			sto.(*Storage).config.URLGenerator = func(_, _, route string) string { return server.URL + "/" + route }
+			last := "dir/c"
+			if mode.IsPrefix() {
+				last = "dir/child/c"
+			}
+			tests.TestResumeObjectPage(t, sto, "dir", mode, [3]string{"dir/child/", "dir/b", last})
+		})
+	}
+}

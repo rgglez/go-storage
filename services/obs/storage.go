@@ -24,6 +24,7 @@ import (
 	"github.com/huaweicloud/huaweicloud-sdk-go-obs/obs"
 
 	ps "github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/headers"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
@@ -107,6 +108,7 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
 	input := &objectPageStatus{
 		maxKeys: 200,
+		marker:  opt.ContinuationToken,
 		prefix:  s.getAbsPath(path),
 	}
 
@@ -120,6 +122,11 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 
 	switch {
 	case opt.ListMode.IsPart():
+		input.uploads = true
+		input.marker, input.uploadIDMarker, err = continuation.UploadMarkers(opt.ContinuationToken)
+		if err != nil {
+			return nil, err
+		}
 		nextFn = s.nextUploadPage
 	case opt.ListMode.IsDir():
 		if input.prefix != "" && !strings.HasSuffix(input.prefix, "/") {
@@ -181,16 +188,11 @@ func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPag
 		page.Data = append(page.Data, o)
 	}
 
-	if output.NextMarker == "" {
-		return types.IterateDone
-	}
 	if !output.IsTruncated {
 		return types.IterateDone
 	}
 
-	input.marker = output.NextMarker
-
-	return err
+	return continuation.Advance(&input.marker, output.NextMarker)
 }
 
 func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -218,16 +220,19 @@ func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.Object
 		page.Data = append(page.Data, o)
 	}
 
-	if output.NextMarker == "" {
-		return types.IterateDone
-	}
 	if !output.IsTruncated {
 		return types.IterateDone
 	}
 
-	input.marker = output.NextMarker
-
-	return err
+	// Some S3-compatible endpoints only return NextMarker for delimited listings.
+	marker := output.NextMarker
+	if marker == "" && len(output.Contents) != 0 {
+		marker = output.Contents[len(output.Contents)-1].Key
+		if marker <= input.marker {
+			return io.ErrNoProgress
+		}
+	}
+	return continuation.Advance(&input.marker, marker)
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {
@@ -466,7 +471,11 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 	if err != nil {
 		return nil, err
 	}
-	return types.NewPartIterator(ctx, s.nextPartPage, &partPageStatus{key: o.ID, uploadID: id}), nil
+	marker, err := continuation.PartNumber(opt.ContinuationToken, obs.MAX_PART_NUM)
+	if err != nil {
+		return nil, err
+	}
+	return types.NewPartIterator(ctx, s.nextPartPage, &partPageStatus{key: o.ID, uploadID: id, marker: marker}), nil
 }
 
 func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error {
@@ -492,7 +501,7 @@ func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error 
 	if !output.IsTruncated {
 		return types.IterateDone
 	}
-	if output.NextPartNumberMarker <= status.marker {
+	if output.NextPartNumberMarker <= status.marker || output.NextPartNumberMarker >= obs.MAX_PART_NUM {
 		return io.ErrNoProgress
 	}
 	status.marker = output.NextPartNumberMarker

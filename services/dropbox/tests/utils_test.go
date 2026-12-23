@@ -14,6 +14,7 @@
 package tests
 
 import (
+	"errors"
 	"os"
 	"testing"
 
@@ -21,24 +22,31 @@ import (
 
 	dropbox "github.com/rgglez/go-storage/services/dropbox/v3"
 	ps "github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
 
 func setupTest(t *testing.T) types.Storager {
-	t.Log("Setup test for dropbox")
+	t.Helper()
+	dir := "/" + uuid.NewString()
+	t.Logf("Dropbox test directory: %s", dir)
 
 	store, err := dropbox.NewStorager(
 		ps.WithCredential(os.Getenv("STORAGE_DROPBOX_CREDENTIAL")),
-		ps.WithWorkDir("/"+uuid.New().String()),
+		// The shared absolute path test appends a name to Metadata().WorkDir.
+		ps.WithWorkDir(dir+"/"),
 	)
 	if err != nil {
 		t.Fatalf("new storager: %v", err)
 	}
 
 	t.Cleanup(func() {
-		err = store.Delete("")
-		if err != nil {
+		if err := store.Delete(dir); err != nil {
 			t.Errorf("cleanup: %v", err)
+			return
+		}
+		if _, err := store.Stat(dir); !errors.Is(err, services.ErrObjectNotExist) {
+			t.Errorf("expected test directory to be absent after cleanup: %v", err)
 		}
 	})
 	return store

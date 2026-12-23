@@ -128,6 +128,19 @@ The security token is forwarded to the OSS SDK via `oss.SecurityToken(token)`. R
 | `Direr` | Yes |
 | `Linker` | Yes |
 
+## Resuming a listing
+
+After consuming a page, save a nonempty `it.ContinuationToken()`. Repeat the same
+call with `ps.WithContinuationToken(token)`. This works for buckets, objects by
+prefix or directory, pending multipart uploads and parts of a particular upload.
+Keep the key and upload ID when resuming a part listing. The same token is also
+accepted by `QuerySignHTTPListMultipart`.
+
+A truncated object page containing only files can resume from its last key if a
+compatible endpoint omits `NextMarker`. A truncated directory page containing
+common prefixes needs the service marker. A missing marker in that case produces
+an error matching `io.ErrNoProgress`.
+
 ## Signed requests
 
 In addition to reads and writes, the adapter signs deletion and multipart

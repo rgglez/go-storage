@@ -40,3 +40,10 @@ func TestDir(t *testing.T) {
 	}
 	tests.TestDirer(t, setupTest(t))
 }
+
+func TestResumeListing(t *testing.T) {
+	if os.Getenv("STORAGE_AZBLOB_INTEGRATION_TEST") != "on" {
+		t.Skip("integration disabled")
+	}
+	tests.TestResumeListing(t, setupTest(t))
+}

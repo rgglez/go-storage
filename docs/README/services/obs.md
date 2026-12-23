@@ -81,6 +81,15 @@ An explicit zero size performs no request. Negative bounds are rejected.
 The callback receives only bytes written to the destination. The adapter closes
 the response body after copying and uses HEAD for ordinary `Stat` calls.
 
+## Resuming a listing
+
+Object listings by prefix or directory, pending multipart uploads and the parts of
+a particular upload provide a checkpoint at the end of each non-final page. After
+processing that item, save `it.ContinuationToken()` and repeat the same call with
+`ps.WithContinuationToken(token)`. An upload-list token preserves the key and
+upload ID together. Keep the same upload when resuming `ListMultipart`. The SDK
+returns buckets in one response.
+
 ## Multipart uploads
 
 Start with `sto.CreateMultipart(path)`. Use `sto.WriteMultipart` with a zero-based

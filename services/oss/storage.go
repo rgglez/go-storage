@@ -25,8 +25,10 @@ import (
 	"github.com/aliyun/aliyun-oss-go-sdk/oss"
 
 	ps "github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/headers"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
+	"github.com/rgglez/go-storage/v5/pkg/multipart"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
@@ -276,13 +278,14 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 	}
 
 	if opt.ListMode.IsDir() {
-		if !strings.HasSuffix(path, "/") {
+		if path != "" && !strings.HasSuffix(path, "/") {
 			path += "/"
 		}
 	}
 
 	input := &objectPageStatus{
 		maxKeys: 200,
+		marker:  opt.ContinuationToken,
 		prefix:  s.getAbsPath(path),
 	}
 
@@ -290,6 +293,11 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 
 	switch {
 	case opt.ListMode.IsPart():
+		input.uploads = true
+		input.marker, input.partIdMarker, err = continuation.UploadMarkers(opt.ContinuationToken)
+		if err != nil {
+			return nil, err
+		}
 		nextFn = s.nextPartObjectPageByPrefix
 	case opt.ListMode.IsDir():
 		input.delimiter = "/"
@@ -304,10 +312,19 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 }
 
 func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairStorageListMultipart) (pi *types.PartIterator, err error) {
+	id, err := multipart.ID(o)
+	if err != nil {
+		return nil, err
+	}
+	marker, err := continuation.PartNumber(opt.ContinuationToken, multipartNumberMaximum)
+	if err != nil {
+		return nil, err
+	}
 	input := &partPageStatus{
-		maxParts: 200,
-		key:      o.ID,
-		uploadId: o.MustGetMultipartID(),
+		partNumberMarker: marker,
+		maxParts:         200,
+		key:              o.ID,
+		uploadId:         id,
 	}
 
 	return types.NewPartIterator(ctx, s.nextPartPage, input), nil
@@ -326,6 +343,19 @@ func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 	meta.SetMultipartSizeMaximum(multipartSizeMaximum)
 	meta.SetMultipartSizeMinimum(multipartSizeMinimum)
 	return
+}
+
+// A truncated page containing only objects can resume after its last key
+// when a compatible server omits NextMarker. Mixed pages need the server marker.
+func advanceObjectMarker(input *objectPageStatus, output oss.ListObjectsResult) error {
+	marker := output.NextMarker
+	if marker == "" && len(output.CommonPrefixes) == 0 && len(output.Objects) != 0 {
+		marker = output.Objects[len(output.Objects)-1].Key
+		if marker <= input.marker {
+			return io.ErrNoProgress
+		}
+	}
+	return continuation.Advance(&input.marker, marker)
 }
 
 func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPage) error {
@@ -363,8 +393,7 @@ func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPag
 		return types.IterateDone
 	}
 
-	input.marker = output.NextMarker
-	return nil
+	return advanceObjectMarker(input, output)
 }
 
 func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -392,8 +421,7 @@ func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.Object
 		return types.IterateDone
 	}
 
-	input.marker = output.NextMarker
-	return nil
+	return advanceObjectMarker(input, output)
 }
 
 func (s *Storage) nextPartObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -401,7 +429,7 @@ func (s *Storage) nextPartObjectPageByPrefix(ctx context.Context, page *types.Ob
 
 	options := make([]oss.Option, 0, 5)
 	options = append(options, oss.Delimiter(input.delimiter))
-	options = append(options, oss.MaxKeys(input.maxKeys))
+	options = append(options, oss.MaxUploads(input.maxKeys))
 	options = append(options, oss.Prefix(input.prefix))
 	options = append(options, oss.KeyMarker(input.marker))
 	options = append(options, oss.UploadIDMarker(input.partIdMarker))
@@ -421,13 +449,13 @@ func (s *Storage) nextPartObjectPageByPrefix(ctx context.Context, page *types.Ob
 		page.Data = append(page.Data, o)
 	}
 
-	if output.NextKeyMarker == "" && output.NextUploadIDMarker == "" {
-		return types.IterateDone
-	}
 	if !output.IsTruncated {
 		return types.IterateDone
 	}
 
+	if output.NextKeyMarker == "" || (output.NextKeyMarker == input.marker && output.NextUploadIDMarker == input.partIdMarker) {
+		return io.ErrNoProgress
+	}
 	input.marker = output.NextKeyMarker
 	input.partIdMarker = output.NextUploadIDMarker
 	return nil
@@ -467,9 +495,9 @@ func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error 
 		return types.IterateDone
 	}
 
-	partNumberMarker, err := strconv.Atoi(output.NextPartNumberMarker)
-	if err != nil {
-		return err
+	partNumberMarker, err := continuation.PartNumber(output.NextPartNumberMarker, multipartNumberMaximum)
+	if err != nil || partNumberMarker <= input.partNumberMarker {
+		return io.ErrNoProgress
 	}
 
 	input.partNumberMarker = partNumberMarker

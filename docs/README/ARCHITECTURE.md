@@ -510,15 +510,20 @@ previous checkpoint until a new one is available or the listing finishes.
 
 | Object listing | When a checkpoint is available | How the listing resumes |
 |---|---|---|
-| FS, HDFS, USS prefix mode | After each object | Scan through the last delivered path, then return the following object. |
+| FS, HDFS, CephFS directories, USS prefix mode | After each object | Scan through the last delivered path, then return the following object. |
 | FTP | After each entry with more entries to follow | Read the directory again and skip the number of entries already delivered. |
-| OneDrive, USS directory mode, S3 prefix and directory modes | After consuming the entire page, if another page exists | Request the next page using the provider's marker. |
-| S3 multipart uploads | After consuming a page with more uploads to follow | Resume using the key and upload ID stored in one token. |
+| OneDrive, USS and Google Drive directories, Azure Files directories and file prefixes | After the last entry on a non-final page | Request the next page with the same directory and filter. |
+| Dropbox folders and recursive listings | After the last entry when `has_more` is true | Pass the cursor to `ListFolderContinue`. |
+| S3, OSS, OBS, Azure Blob and GCS prefix and directory modes | After the last visible entry on a non-final page | Request the next page using the provider's marker. |
+| Azure Blob and GCS pending uploads | After the last visible session on a non-final page | Resume the listing of temporary objects and filter out internal entries. |
+| S3, OSS and OBS pending multipart uploads | After consuming a page with more uploads to follow | Resume using the key and upload ID stored in one token. |
 | Other backends | Never | Start a new listing. Internal pagination markers stay private. |
 
-S3 also supports resuming `ListMultipart` for the same upload at page boundaries
-using `pairs.WithContinuationToken(token)`. Other part iterators, storage iterators
-and block iterators return an empty string. Restarting from the previous page boundary may
+S3, OSS, OBS and GCS also support resuming `ListMultipart` for the same key and upload ID.
+OSS and GCS bucket listings, Azure Blob containers and Azure Files shares accept the token on
+`Servicer.List`. These operations expose a checkpoint after the last item on a
+non-final page. Other part, storage and block iterators return an empty string.
+Restarting from the previous page boundary may
 replay objects processed since that checkpoint. Path and position tokens assume
 stable contents and ordering. If a saved path disappears or an FTP position is
 invalid, `List` or `Next` returns an error matching `types.ErrInvalidContinuationToken`.

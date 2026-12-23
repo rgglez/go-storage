@@ -123,6 +123,16 @@ Cancelling the context stops the wait, but the adapter does not abort the copy.
 The service can still complete it afterwards. A copy that ends in any state other
 than `success` returns an error.
 
+## Resuming a listing
+
+Container listings and all three object listing modes (prefix, directory and
+pending uploads) accept `ps.WithContinuationToken(token)`. Save a nonempty
+`it.ContinuationToken()` after processing the last item on a page and reuse it
+with the same account, container, path and mode as applicable. Filtering staging
+blobs can produce an empty intermediate page, which the iterator skips.
+
+`ListBlock` and `ListMultipart` use a single block-list response for the blob.
+
 ## Block blobs
 
 Call `sto.CreateBlock(path)` to open a local handle. This leaves any published

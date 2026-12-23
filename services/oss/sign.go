@@ -14,6 +14,7 @@ import (
 
 	"github.com/aliyun/aliyun-oss-go-sdk/oss"
 	ps "github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/multipart"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
@@ -93,12 +94,20 @@ func (s *Storage) querySignHTTPWriteMultipart(ctx context.Context, o *types.Obje
 	return req, nil
 }
 
-func (s *Storage) querySignHTTPListMultipart(ctx context.Context, o *types.Object, expire time.Duration, _ pairStorageQuerySignHTTPListMultipart) (*http.Request, error) {
+func (s *Storage) querySignHTTPListMultipart(ctx context.Context, o *types.Object, expire time.Duration, opt pairStorageQuerySignHTTPListMultipart) (*http.Request, error) {
 	id, err := multipart.ID(o)
 	if err != nil {
 		return nil, err
 	}
-	return s.signRequest(ctx, o.ID, oss.HTTPGet, expire, nil, nil, oss.AddParam("uploadId", id))
+	marker, err := continuation.PartNumber(opt.ContinuationToken, multipartNumberMaximum)
+	if err != nil {
+		return nil, err
+	}
+	opts := []oss.Option{oss.AddParam("uploadId", id)}
+	if marker != 0 {
+		opts = append(opts, oss.PartNumberMarker(marker))
+	}
+	return s.signRequest(ctx, o.ID, oss.HTTPGet, expire, nil, nil, opts...)
 }
 
 func (s *Storage) querySignHTTPCompleteMultipart(ctx context.Context, o *types.Object, parts []*types.Part, expire time.Duration, _ pairStorageQuerySignHTTPCompleteMultipart) (*http.Request, error) {

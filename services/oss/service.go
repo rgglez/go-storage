@@ -18,6 +18,7 @@ import (
 
 	"github.com/aliyun/aliyun-oss-go-sdk/oss"
 
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	typ "github.com/rgglez/go-storage/v5/types"
 )
 
@@ -56,6 +57,7 @@ func (s *Service) get(ctx context.Context, name string, opt pairServiceGet) (sto
 func (s *Service) list(ctx context.Context, opt pairServiceList) (it *typ.StoragerIterator, err error) {
 	input := &storagePageStatus{
 		maxKeys: 200,
+		marker:  opt.ContinuationToken,
 	}
 
 	return typ.NewStoragerIterator(ctx, s.nextStoragePage, input), nil
@@ -87,6 +89,5 @@ func (s *Service) nextStoragePage(ctx context.Context, page *typ.StoragerPage) e
 		return typ.IterateDone
 	}
 
-	input.marker = output.NextMarker
-	return nil
+	return continuation.Advance(&input.marker, output.NextMarker)
 }
