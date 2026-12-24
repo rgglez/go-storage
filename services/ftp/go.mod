@@ -3,11 +3,12 @@ module github.com/rgglez/go-storage/services/ftp
 go 1.25
 
 require (
+	github.com/google/uuid v1.6.0
 	github.com/jlaffaye/ftp v0.2.0
 	github.com/qingstor/go-mime v0.1.0
-	github.com/rgglez/go-storage/credential v1.0.0
+	github.com/rgglez/go-storage/credential v1.0.1
 	github.com/rgglez/go-storage/endpoint v1.2.1
-	github.com/rgglez/go-storage/v5 v5.0.0
+	github.com/rgglez/go-storage/v5 v5.1.0
 )
 
 require (
@@ -15,7 +16,6 @@ require (
 	github.com/Xuanwo/go-bufferpool v0.2.0 // indirect
 	github.com/Xuanwo/templateutils v0.2.0 // indirect
 	github.com/davecgh/go-spew v1.1.1 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/gopherjs/gopherjs v1.17.2 // indirect
 	github.com/hashicorp/errwrap v1.0.0 // indirect
 	github.com/hashicorp/go-multierror v1.1.1 // indirect

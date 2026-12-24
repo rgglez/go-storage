@@ -9,9 +9,9 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.55.2
 	github.com/aws/smithy-go v1.20.2
 	github.com/google/uuid v1.6.0
-	github.com/rgglez/go-storage/credential v1.0.0
+	github.com/rgglez/go-storage/credential v1.0.1
 	github.com/rgglez/go-storage/endpoint v1.2.1
-	github.com/rgglez/go-storage/v5 v5.0.0
+	github.com/rgglez/go-storage/v5 v5.1.0
 )
 
 require (

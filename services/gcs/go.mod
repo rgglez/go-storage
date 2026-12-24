@@ -5,8 +5,8 @@ go 1.25
 require (
 	cloud.google.com/go/storage v1.29.0
 	github.com/google/uuid v1.6.0
-	github.com/rgglez/go-storage/credential v1.0.0
-	github.com/rgglez/go-storage/v5 v5.0.0
+	github.com/rgglez/go-storage/credential v1.0.1
+	github.com/rgglez/go-storage/v5 v5.1.0
 	golang.org/x/oauth2 v0.0.0-20221014153046-6fdb5e3db783
 	google.golang.org/api v0.109.0
 )

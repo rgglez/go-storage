@@ -363,7 +363,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F7.1** Generar las tablas de capacidades a partir de los metadatos y comprobarlas contra la matriz de F1.1. [Generación y diferencias corregidas](#2026-12-23--f71--tablas-de-capacidades).
 - [x] **F7.2** Corregir ejemplos con firmas obsoletas, opciones inexistentes o cadenas incompatibles. Compilar los ejemplos en CI. [Comprobación y correcciones](#2026-12-23--f72--ejemplos-de-la-documentación).
 - [x] **F7.3** Establecer criterios verificables para Alpha, Beta y Stable. Documentar restricciones y pruebas de integración por proveedor. [Criterios y clasificación](#2026-12-23--f73--estado-de-los-servicios).
-- [ ] **F7.4** Preparar la publicación del núcleo y los submódulos respetando sus dependencias y [el procedimiento de versionado](docs/README/TAGS_AND_SUBMODULES.md). Registrar las versiones publicadas cuando corresponda.
+- [x] **F7.4** Preparar la publicación del núcleo y los submódulos respetando sus dependencias y [el procedimiento de versionado](docs/README/TAGS_AND_SUBMODULES.md). Registrar las versiones publicadas cuando corresponda. [Preparación y versiones previstas](#2026-12-23--f74--preparación-de-la-publicación). La publicación queda pendiente.
 
 **Cierre.** La documentación coincide con los módulos publicados, los ejemplos compilan y cada clasificación de madurez tiene evidencia verificable.
 
@@ -992,3 +992,21 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 **Límites.** La prueba comprueba que alguna prueba llama a cada operación, no que se haya ejecutado ni aprobado. El nivel de evidencia y los pendientes se declaran a mano a partir de la [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-23--f73--estado-de-los-servicios). WebDAV y FTP se probaron con un solo servidor, y CephFS y HDFS con un solo nodo.
 
 **Siguiente paso.** F7.4. Preparar la publicación del núcleo y los submódulos. F1.3 sigue pendiente para la integración continua por módulo.
+
+### 2026-12-23 · F7.4 · Preparación de la publicación
+
+**Completada la preparación** en `maintenance/api-audit` sobre `99b4163`. No se ha creado ni enviado ninguna etiqueta. Las versiones previstas figuran en el [registro de cambios](docs/README/CHANGELOG.md#unreleased).
+
+**Defectos encontrados.** Los `replace` locales los ocultaban.
+
+- Los 27 servicios exigían `v5.0.0` o `v5.0.1`, que no contienen la API añadida en esta rama. En una simulación con un proxy de módulos local, ninguno compilaba desde un proyecto externo. Ahora exigen `v5.1.0`, `credential` v1.0.1 y `endpoint` v1.2.1.
+- Nueve módulos con sufijo `/vN` (azblob, bos, cos, dropbox, gcs, kodo, obs, qingstor y uss) solo tienen la etiqueta `v0.0.1`, que Go rechaza. `make next-tag-service` habría creado `v0.0.2`, también inválida.
+- El [módulo ZIP](services/zip/go.mod) declaraba `github.com/rgglez/go-storage/v5/zip`, una ruta que no corresponde a su carpeta. Pasa a `github.com/rgglez/go-storage/services/zip`. La anterior nunca se pudo instalar.
+
+**Cambios.** El [Makefile](Makefile) toma la versión mayor de `go.mod`, admite `BUMP=minor` y se detiene si falta la etiqueta de una dependencia. [TestReleaseModules](internal/cmd/audit/release_test.go) comprueba las rutas y la coherencia de las versiones exigidas. El [procedimiento](docs/README/TAGS_AND_SUBMODULES.md) describe el orden de publicación. Se completaron los `go.mod` o `go.sum` de ftp, tar, uss y zip, y se corrigió el enlace al registro de cambios en el [README](README.md).
+
+**Compatibilidad.** No hay cambios incompatibles en la API exportada del núcleo, `credential`, `endpoint`, FS, OSS y S3, ni en los 15 módulos con versión 0. Por eso el núcleo pasa a una versión menor. Los cambios de comportamiento están en el registro de cambios. `credential` y `endpoint` no tienen cambios de código que publicar.
+
+**Límites.** `TestReleaseModules` no detecta si la versión exigida contiene los símbolos que usa el servicio. Eso se comprobó con la [simulación](ENTORNO-PRUEBAS.md#2026-12-23--f74--simulación-de-la-publicación), que no forma parte del repositorio. La instalación desde el proxy público solo puede verificarse después de publicar.
+
+**Siguiente paso.** Integrar la rama en `master`, publicar según el procedimiento y registrar las versiones. De las tareas del plan solo queda F1.3, la integración continua por módulo.

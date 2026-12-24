@@ -1,6 +1,7 @@
 SHELL := /bin/bash
 
 SERVICE ?=
+BUMP ?= patch
 
 .PHONY: all check format vet build test generate tidy integration_test build-all latest-tags \
 	next-tag-service push-tag-service next-tag-credential push-tag-credential \
@@ -14,13 +15,13 @@ help:
 	@echo "  test                to run test"
 	@echo "  build-all           to build all packages"
 	@echo "  latest-tags         to show the highest git tag for each Go module"
-	@echo "  next-tag-service    create next PATCH tag for services/SERVICE (e.g. make next-tag-service SERVICE=oss)"
+	@echo "  next-tag-service    create next tag for services/SERVICE (e.g. make next-tag-service SERVICE=oss BUMP=minor)"
 	@echo "  push-tag-service    push latest services/SERVICE tag to origin"
-	@echo "  next-tag-credential create next PATCH tag for credential"
+	@echo "  next-tag-credential create next tag for credential"
 	@echo "  push-tag-credential push latest credential tag to origin"
-	@echo "  next-tag-endpoint   create next PATCH tag for endpoint"
+	@echo "  next-tag-endpoint   create next tag for endpoint"
 	@echo "  push-tag-endpoint   push latest endpoint tag to origin"
-	@echo "  next-tag            create next PATCH tag for root module"
+	@echo "  next-tag            create next tag for root module"
 	@echo "  push-next-tag       push latest root tag to origin"
 
 check: vet
@@ -89,74 +90,67 @@ latest-tags:
 		fi;                                                                    \
 	done
 
+# The major version comes from go.mod, because Go rejects a tag whose major differs
+# from the module path. $(1) is the module directory and $(2) the tag prefix.
+define tag_vars
+[ -f "$(1)/go.mod" ] || { echo "$(1) is not a module"; exit 1; }; \
+	major=$$(sed -nE 's,^module .*/v([0-9]+)$$,\1,p' "$(1)/go.mod"); \
+	latest=$$(git tag | grep -E "^$(2)v$${major:-[01]}\.[0-9]+\.[0-9]+$$" | sort -V | tail -1)
+endef
+
+# Refuses to tag a module before the go-storage versions that it requires.
+define next_tag
+	@$(call tag_vars,$(1),$(2)); \
+	for dep in $$(sed -nE '/=>/d; s,.*github.com/rgglez/go-storage/(credential|endpoint|v5) (v[0-9.]+).*,\1/\2,p' "$(1)/go.mod"); do \
+		dep=$${dep#v5/}; \
+		git rev-parse -q --verify "refs/tags/$$dep" >/dev/null || { echo "$(1) requires $$dep, which has no tag yet"; exit 1; }; \
+	done; \
+	if [ -z "$$latest" ]; then \
+		new=$${major:+$$major.0.0}; new=$${new:-0.1.0}; \
+	else \
+		IFS=. read -r x y z <<< "$${latest#$(2)v}"; \
+		case "$(BUMP)" in \
+			patch) new="$$x.$$y.$$((z + 1))";; \
+			minor) new="$$x.$$((y + 1)).0";; \
+			*) echo "BUMP must be patch or minor"; exit 1;; \
+		esac; \
+	fi; \
+	echo "Creating tag: $(2)v$$new"; \
+	git tag "$(2)v$$new"
+endef
+
+define push_tag
+	@$(call tag_vars,$(1),$(2)); \
+	if [ -z "$$latest" ]; then echo "No valid tags found for $(1)"; exit 1; fi; \
+	echo "Pushing tag: $$latest"; \
+	git push origin "$$latest"
+endef
+
 next-tag-service:
-	@if [ -z "$(SERVICE)" ]; then echo "Usage: make next-tag-service SERVICE=<name>"; exit 1; fi
-	@latest=$$(git tag | grep -E "^services/$(SERVICE)/v[0-9]+\.[0-9]+\.[0-9]+$$" | sort -V | tail -1); \
-	if [ -z "$$latest" ]; then echo "No tags found for services/$(SERVICE)"; exit 1; fi; \
-	version=$$(echo "$$latest" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+'); \
-	major=$$(echo "$$version" | cut -d. -f1 | tr -d 'v'); \
-	minor=$$(echo "$$version" | cut -d. -f2); \
-	patch=$$(echo "$$version" | cut -d. -f3); \
-	new_tag="services/$(SERVICE)/v$${major}.$${minor}.$$((patch + 1))"; \
-	echo "Creating tag: $$new_tag"; \
-	git tag "$$new_tag"
+	@if [ -z "$(SERVICE)" ]; then echo "Usage: make next-tag-service SERVICE=<name> [BUMP=minor]"; exit 1; fi
+	$(call next_tag,services/$(SERVICE),services/$(SERVICE)/)
 
 push-tag-service:
 	@if [ -z "$(SERVICE)" ]; then echo "Usage: make push-tag-service SERVICE=<name>"; exit 1; fi
-	@latest=$$(git tag | grep -E "^services/$(SERVICE)/v[0-9]+\.[0-9]+\.[0-9]+$$" | sort -V | tail -1); \
-	if [ -z "$$latest" ]; then echo "No tags found for services/$(SERVICE)"; exit 1; fi; \
-	echo "Pushing tag: $$latest"; \
-	git push origin "$$latest"
+	$(call push_tag,services/$(SERVICE),services/$(SERVICE)/)
 
 next-tag-credential:
-	@latest=$$(git tag | grep -E "^credential/v[0-9]+\.[0-9]+\.[0-9]+$$" | sort -V | tail -1); \
-	if [ -z "$$latest" ]; then echo "No credential tags found"; exit 1; fi; \
-	version=$$(echo "$$latest" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+'); \
-	major=$$(echo "$$version" | cut -d. -f1 | tr -d 'v'); \
-	minor=$$(echo "$$version" | cut -d. -f2); \
-	patch=$$(echo "$$version" | cut -d. -f3); \
-	new_tag="credential/v$${major}.$${minor}.$$((patch + 1))"; \
-	echo "Creating tag: $$new_tag"; \
-	git tag "$$new_tag"
+	$(call next_tag,credential,credential/)
 
 push-tag-credential:
-	@latest=$$(git tag | grep -E "^credential/v[0-9]+\.[0-9]+\.[0-9]+$$" | sort -V | tail -1); \
-	if [ -z "$$latest" ]; then echo "No credential tags found"; exit 1; fi; \
-	echo "Pushing tag: $$latest"; \
-	git push origin "$$latest"
+	$(call push_tag,credential,credential/)
 
 next-tag-endpoint:
-	@latest=$$(git tag | grep -E "^endpoint/v[0-9]+\.[0-9]+\.[0-9]+$$" | sort -V | tail -1); \
-	if [ -z "$$latest" ]; then echo "No endpoint tags found"; exit 1; fi; \
-	version=$$(echo "$$latest" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+'); \
-	major=$$(echo "$$version" | cut -d. -f1 | tr -d 'v'); \
-	minor=$$(echo "$$version" | cut -d. -f2); \
-	patch=$$(echo "$$version" | cut -d. -f3); \
-	new_tag="endpoint/v$${major}.$${minor}.$$((patch + 1))"; \
-	echo "Creating tag: $$new_tag"; \
-	git tag "$$new_tag"
+	$(call next_tag,endpoint,endpoint/)
 
 push-tag-endpoint:
-	@latest=$$(git tag | grep -E "^endpoint/v[0-9]+\.[0-9]+\.[0-9]+$$" | sort -V | tail -1); \
-	if [ -z "$$latest" ]; then echo "No endpoint tags found"; exit 1; fi; \
-	echo "Pushing tag: $$latest"; \
-	git push origin "$$latest"
+	$(call push_tag,endpoint,endpoint/)
 
 next-tag:
-	@latest=$$(git tag | grep -E "^v[0-9]+\.[0-9]+\.[0-9]+$$" | sort -V | tail -1); \
-	if [ -z "$$latest" ]; then echo "No root tags found"; exit 1; fi; \
-	major=$$(echo "$$latest" | cut -d. -f1 | tr -d 'v'); \
-	minor=$$(echo "$$latest" | cut -d. -f2); \
-	patch=$$(echo "$$latest" | cut -d. -f3); \
-	new_tag="v$${major}.$${minor}.$$((patch + 1))"; \
-	echo "Creating tag: $$new_tag"; \
-	git tag "$$new_tag"
+	$(call next_tag,.,)
 
 push-next-tag:
-	@latest=$$(git tag | grep -E "^v[0-9]+\.[0-9]+\.[0-9]+$$" | sort -V | tail -1); \
-	if [ -z "$$latest" ]; then echo "No root tags found"; exit 1; fi; \
-	echo "Pushing tag: $$latest"; \
-	git push origin "$$latest"
+	$(call push_tag,.,)
 
 clean:
 	find . -type f -name 'generated.go' -delete

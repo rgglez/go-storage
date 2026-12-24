@@ -43,7 +43,7 @@ A **vendor-neutral** storage library for Golang.
 
 ## 🍴 About this fork
 
-The [original project](https://github.com/beyondstorage/go-storage) seems to be [dead](https://github.com/beyondstorage/go-storage/issues/1382) and [broken](https://github.com/beyondstorage/go-storage/issues/1263). My changes are listed in the [CHANGELOG.md](docs/CHANGELOG.md) file.
+The [original project](https://github.com/beyondstorage/go-storage) seems to be [dead](https://github.com/beyondstorage/go-storage/issues/1382) and [broken](https://github.com/beyondstorage/go-storage/issues/1263). My changes are listed in the [CHANGELOG.md](docs/README/CHANGELOG.md) file.
 
 ## 🎯 Vision
 
@@ -179,13 +179,13 @@ The root [Makefile](Makefile) provides the following targets:
 | `make tidy` | Runs `go mod tidy` and `go mod verify` for the current module. |
 | `make tidy-all` | Iterates over every `go.mod` in the monorepo and runs `make tidy` in each sub-module directory. |
 | `make latest-tags` | Shows the highest git tag published for each Go module in the monorepo, or `(no tags)` if none exist yet. |
-| `make next-tag-service SERVICE=<name>` | Creates the next PATCH tag for `services/<name>` locally (e.g. `make next-tag-service SERVICE=oss` → `services/oss/v3.0.7`). |
+| `make next-tag-service SERVICE=<name>` | Creates the next tag for `services/<name>` locally (e.g. `make next-tag-service SERVICE=oss` after `services/oss/v3.0.8` creates `services/oss/v3.0.9`). All `next-tag*` targets accept `BUMP=minor`; the default is `patch`. |
 | `make push-tag-service SERVICE=<name>` | Pushes the latest `services/<name>` tag to `origin`. |
-| `make next-tag-credential` | Creates the next PATCH tag for the `credential` module locally. |
+| `make next-tag-credential` | Creates the next tag for the `credential` module locally. |
 | `make push-tag-credential` | Pushes the latest `credential` tag to `origin`. |
-| `make next-tag-endpoint` | Creates the next PATCH tag for the `endpoint` module locally. |
+| `make next-tag-endpoint` | Creates the next tag for the `endpoint` module locally. |
 | `make push-tag-endpoint` | Pushes the latest `endpoint` tag to `origin`. |
-| `make next-tag` | Creates the next PATCH tag for the root module locally. |
+| `make next-tag` | Creates the next tag for the root module locally. |
 | `make push-next-tag` | Pushes the latest root tag to `origin`. |
 | `make clean` | Deletes all `generated.go` files across the repository. |
 

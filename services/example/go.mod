@@ -2,7 +2,7 @@ module github.com/rgglez/go-storage/services/example
 
 go 1.25
 
-require github.com/rgglez/go-storage/v5 v5.0.0
+require github.com/rgglez/go-storage/v5 v5.1.0
 
 require (
 	github.com/Xuanwo/gg v0.3.0 // indirect

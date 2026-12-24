@@ -6,7 +6,7 @@ require (
 	github.com/colinmarc/hdfs/v2 v2.4.0
 	github.com/google/uuid v1.6.0
 	github.com/rgglez/go-storage/endpoint v1.2.1
-	github.com/rgglez/go-storage/v5 v5.0.0
+	github.com/rgglez/go-storage/v5 v5.1.0
 	github.com/stretchr/testify v1.9.0
 )
 

@@ -1826,3 +1826,25 @@ STORAGE_AUDIT_TEST=on go test -mod=readonly -count=1 -run TestServiceStatus ./in
 # Desde cada módulo, con las variables de su servidor
 go test -mod=readonly -race -count=1 -json ./...
 ```
+
+### 2026-12-23 · F7.4 · Simulación de la publicación
+
+Se empaquetó cada módulo del árbol de trabajo con `golang.org/x/mod/zip` y se sirvió desde un proxy `file://`. Para cada uno se creó un proyecto vacío, sin `replace`, que lo importaba y se compilaba con una caché de módulos separada. No se instaló nada ni se usaron las etiquetas del repositorio.
+
+| Comprobación | Antes | Después |
+|---|---|---|
+| Servicios que compilan desde un proyecto externo | 0 de 27 | 27 de 27 |
+| Núcleo desde un proyecto externo | No aplicable | Correcto |
+| `TestReleaseModules` | Falla en OSS y ZIP | Pasa |
+| `go mod tidy -diff` | Cambios en ftp, tar, uss y zip | Sin cambios |
+
+La API exportada se comparó con las etiquetas publicadas mediante una copia de `golang.org/x/exp/apidiff`, adaptada para resolver alias. No hubo cambios incompatibles. La comparación inversa del núcleo dio 28, lo que confirma que la herramienta los detecta. En S3 3.0.3 se usaron los `go.mod` y `go.sum` de una revisión posterior, porque esa etiqueta no contiene los módulos a los que apunta.
+
+Los objetivos del [Makefile](Makefile) se probaron en un clon temporal. Crearon las 28 etiquetas previstas y se detuvieron ante una dependencia sin etiquetar, un servicio inexistente y un valor de `BUMP` no válido.
+
+Pasaron `go vet` y las pruebas con `-race` en la raíz, `examples`, `credential`, `endpoint` y los 28 módulos de `services`, sin las variables del laboratorio. Las suites que necesitan un servidor se omitieron, porque esta tarea no cambia el código de los adaptadores. `./internal/cmd/audit` pasó completo con `STORAGE_AUDIT_TEST=on` y la [matriz](docs/README/API-MATRIX.csv) permaneció idéntica.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+go test -mod=readonly -count=1 -run TestReleaseModules ./internal/cmd/audit
+```

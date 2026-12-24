@@ -4,87 +4,88 @@
 
 The Go toolchain resolves a sub-module tag by its path prefix (e.g. `services/fs/`) directly against any commit — no special branch or file isolation is needed.
 
-Note: remember to replace the example values with your real case.
+## 📐 Rules
 
-## ⚡ Quick path: Makefile targets
+- **Tag prefix = directory.** A module in `services/fs` is tagged `services/fs/vX.Y.Z`. Its module path must be `github.com/rgglez/go-storage/services/fs`, plus `/vN` when the major version is 2 or higher.
+- **Tag major = module path major.** Go rejects `services/azblob/v0.0.1` for the module `.../services/azblob/v3`. Its first valid tag is `services/azblob/v3.0.0`.
+- **Dependencies first.** The `replace` directives only work inside this repository. Consumers get the versions in the `require` lines, so those versions must already be published and contain every symbol the service uses.
+- **Never move a pushed tag.** The Go module proxy and checksum database keep the first content they see. Publish a new version instead.
 
-The root `Makefile` provides targets that automatically compute and create the next PATCH version tag, so you don't have to look up the current version manually.
-
-### Create tags (local only)
-
-| Command | What it does | Example result |
-|---------|--------------|----------------|
-| `make next-tag-service SERVICE=<name>` | Next PATCH tag for `services/<name>` | `services/oss/v3.0.7` |
-| `make next-tag-credential` | Next PATCH tag for `credential` | `credential/v1.0.2` |
-| `make next-tag-endpoint` | Next PATCH tag for `endpoint` | `endpoint/v1.2.2` |
-| `make next-tag` | Next PATCH tag for the root module | `v5.0.1` |
-
-### Push tags to origin
-
-| Command | What it pushes |
-|---------|----------------|
-| `make push-tag-service SERVICE=<name>` | Latest `services/<name>/vX.Y.Z` tag |
-| `make push-tag-credential` | Latest `credential/vX.Y.Z` tag |
-| `make push-tag-endpoint` | Latest `endpoint/vX.Y.Z` tag |
-| `make push-next-tag` | Latest root `vX.Y.Z` tag |
-
-### Typical workflow
+`TestReleaseModules` checks the module paths and that all modules require the same version of the core, `credential` and `endpoint`:
 
 ```bash
-# 1. Verify what tags exist today
-make latest-tags
-
-# 2. Create the next patch tag locally
-make next-tag-service SERVICE=oss
-# Output: Creating tag: services/oss/v3.0.7
-
-# 3. Inspect and push
-git tag --sort=-v:refname | head -5
-make push-tag-service SERVICE=oss
+go test -run TestReleaseModules ./internal/cmd/audit
 ```
 
-> **Note:** The `push-*` targets always push the *latest* tag of that module, which is the one just created by the matching `tag-*` target.
+It does not check that the required versions contain the API that the services use. Raise the `require` lines whenever a service starts using a new symbol of another module.
 
----
+## 🔢 Choosing the version
 
-## 🧰 Manual preparation
+| Change | Version |
+|--------|---------|
+| Fixes only | PATCH (default) |
+| New exported API or newly enabled operations | MINOR (`BUMP=minor`) |
+| Removed or changed exported API | MAJOR: change the module path and all imports first. The Makefile does not automate this |
 
-1. Determine the directory (sub-module) which you want to release, for example `services/fs`.
-1. Determine the version number you'll use (in [semantic](https://semver.org/) notation). For instance `v5.1.4`.
-1. Commit or stash all your pending changes.
+## 🚢 Publishing the core and the services
 
-## 🔍 Verify `go.mod`
+Work on an up-to-date `master` with a clean tree and passing tests. Replace `v5.1.0` with your version.
 
-Ensure the sub-module's `go.mod` has the correct module path. For example:
+1. If `credential` or `endpoint` changed, choose their versions too.
+1. Set those versions and the new core version in the `require` lines of every service and of `examples`, then commit. The `replace` directives let the repository build before the tags exist.
+1. Move the "Unreleased" section of the [change log](CHANGELOG.md) under the release date.
+1. Create the tags on that commit. The core goes first: `next-tag-service` stops if a required version has no tag.
 
-```
-module github.com/rgglez/go-storage/services/fs/v5
-```
+   ```bash
+   make next-tag-credential   # only if it changed
+   make next-tag-endpoint     # only if it changed
+   make next-tag BUMP=minor
+   for d in services/*/; do
+     s=$(basename "$d")
+     [ "$s" = example ] || make next-tag-service SERVICE="$s" BUMP=minor || break
+   done
+   ```
 
-If it doesn't exist or the path is wrong, fix and commit it to `master` before tagging:
+1. Review them with `git tag --points-at HEAD`. A local tag can still be deleted with `git tag -d <tag>`.
+1. Push `master`, then the dependencies, then the services.
+
+   ```bash
+   git push origin master
+   make push-next-tag         # and push-tag-credential / push-tag-endpoint if tagged
+   for d in services/*/; do
+     s=$(basename "$d")
+     [ "$s" = example ] || make push-tag-service SERVICE="$s" || break
+   done
+   ```
+
+1. From an empty directory outside the repository, check that each module can be installed and compiled.
+
+   ```bash
+   go mod init check
+   go get github.com/rgglez/go-storage/services/fs/v4@v4.1.0
+   go build github.com/rgglez/go-storage/services/fs/v4
+   ```
+
+1. Record the published versions in the change log.
+
+## 🧰 Makefile targets
+
+The `next-tag*` targets create a local tag. They take the major version from `go.mod` and ignore older tags with a different one. The `push-*` targets push the highest valid tag of the module.
+
+| Module | Create | Push |
+|--------|--------|------|
+| `services/<name>` | `make next-tag-service SERVICE=<name>` | `make push-tag-service SERVICE=<name>` |
+| `credential` | `make next-tag-credential` | `make push-tag-credential` |
+| `endpoint` | `make next-tag-endpoint` | `make push-tag-endpoint` |
+| Root | `make next-tag` | `make push-next-tag` |
+
+`make latest-tags` lists the highest tag of each module.
+
+To tag by hand:
 
 ```bash
-git add services/fs/go.mod
-git commit -m "Configure go.mod for services/fs module"
-```
-
-## 🚀 Create and push the tag
-
-Tags for Go sub-modules must include the sub-directory path as a prefix:
-
-```bash
-git tag services/fs/v5.1.4
-git push origin services/fs/v5.1.4
-```
-
-That's all. The Go toolchain uses the tag prefix (`services/fs/`) to locate the module within the repository. No branch isolation or file removal is required.
-
-## 📥 Using the module in another project
-
-With the tag in place, you can pull in this module in another project:
-
-```bash
-go get github.com/rgglez/go-storage/services/fs/v5@v5.1.4
+git tag services/fs/v4.1.0
+git push origin services/fs/v4.1.0
 ```
 
 

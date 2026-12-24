@@ -17,8 +17,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/rgglez/go-storage/services/zip"
 	"github.com/rgglez/go-storage/v5/pairs"
-	"github.com/rgglez/go-storage/v5/zip"
 )
 
 func ExampleNewStorager() {

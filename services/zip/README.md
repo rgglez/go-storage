@@ -1,6 +1,6 @@
 # ZIP archive storage
 
-The `github.com/rgglez/go-storage/v5/zip` module provides read-only access to
+The `github.com/rgglez/go-storage/services/zip` module provides read-only access to
 local ZIP archives. See the [configuration and usage guide](../../docs/README/services/zip.md)
 for connection strings, prefix listings, byte ranges and resource cleanup.
 

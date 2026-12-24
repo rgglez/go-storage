@@ -7,7 +7,7 @@ require (
 	github.com/ipfs/go-ipfs-api v0.6.0
 	github.com/ipfs/go-ipfs-cmds v0.6.0
 	github.com/rgglez/go-storage/endpoint v1.2.1
-	github.com/rgglez/go-storage/v5 v5.0.0
+	github.com/rgglez/go-storage/v5 v5.1.0
 )
 
 require (

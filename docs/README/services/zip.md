@@ -6,7 +6,13 @@ Read-only access to a local ZIP archive through Go's `archive/zip` package.
 The adapter indexes the central directory when opened and streams each member
 independently. It never extracts files to disk.
 
-## Try the local module
+## Install
+
+```bash
+go get github.com/rgglez/go-storage/services/zip
+```
+
+## Try it from this repository
 
 From `services/zip`, list an archive or write a single member to standard output.
 
@@ -16,25 +22,14 @@ go run ./examples/basic /path/to/archive.zip docs/hello.txt
 go test -race ./...
 ```
 
-The [module](../../../services/zip/go.mod) declares the import path
-`github.com/rgglez/go-storage/v5/zip`. To use this checkout from a separate
-test module, set `GO_STORAGE_ROOT` to its absolute path and run the following
-in the test module.
-
-```bash
-go mod edit -require=github.com/rgglez/go-storage/v5/zip@v0.0.0 \
-  -replace=github.com/rgglez/go-storage/v5/zip="$GO_STORAGE_ROOT/services/zip" \
-  -replace=github.com/rgglez/go-storage/v5="$GO_STORAGE_ROOT"
-```
-
 ## Usage
 
 ```go
 import (
     "io"
 
+    "github.com/rgglez/go-storage/services/zip"
     "github.com/rgglez/go-storage/v5/pairs"
-    "github.com/rgglez/go-storage/v5/zip"
 )
 
 func preview(dst io.Writer) error {
@@ -58,7 +53,7 @@ Import the adapter to register the `zip` factory.
 ```go
 import (
     "github.com/rgglez/go-storage/v5/services"
-    "github.com/rgglez/go-storage/v5/zip"
+    "github.com/rgglez/go-storage/services/zip"
 )
 
 store, err := services.NewStoragerFromString("zip:///path/to/archive.zip/docs/")

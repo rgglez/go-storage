@@ -5,6 +5,64 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+Planned versions. None of them has been published yet.
+
+| Module | Published | Planned |
+|--------|-----------|---------|
+| Core (`v5`) | v5.0.1 | v5.1.0 |
+| `credential` | v1.0.1 | unchanged |
+| `endpoint` | v1.2.1 | unchanged |
+| `services/fs` | v4.0.11 | v4.1.0 |
+| `services/oss` | v3.0.8 | v3.1.0 |
+| `services/s3` | v3.0.3 | v3.1.0 |
+| `services/azblob`, `cos`, `dropbox`, `gcs`, `kodo`, `uss` | none installable | v3.0.0 |
+| `services/bos`, `obs` | none installable | v2.0.0 |
+| `services/qingstor` | none installable | v4.0.0 |
+| `services/zip` | none installable | v0.1.0 |
+| `services/azfile`, `cephfs`, `ftp`, `gdrive`, `hdfs`, `ipfs`, `memory`, `minio`, `ocios`, `onedrive`, `storj`, `tar`, `us3`, `webdav` | v0.0.1 | v0.1.0 |
+
+The `v0.0.1` tags of the modules marked "none installable" do not match their module paths, so Go rejects them.
+
+No exported API was removed or changed since the published versions. Some behavior did change; see "Changed".
+
+### Added
+
+- Core: create services from option maps with `NewServicerFromMap` and `NewStoragerFromMap`.
+- Core: `WithDefaultServicePairs` and `WithDefaultStoragePairs` set default options per operation, also available in each service.
+- Core: new packages `pkg/continuation` and `pkg/multipart`, and `ErrInvalidContinuationToken`.
+- New working backends: OCI Object Storage (`ocios`), ZIP (read-only), WebDAV, US3 and mounted CephFS.
+- Server-side copy for S3, Azure Blob, GCS and COS. Copy and move for Dropbox, and move for Google Drive.
+- Multipart uploads for OBS, Azure Blob, GCS, MinIO, BOS, Kodo and USS.
+- Appends for COS, BOS and Azure Files. Block and page operations for Azure Blob.
+- Signed HTTP deletion and multipart requests for S3, OSS and QingStor.
+- Resumable listings in more services. See the continuation contract in [ARCHITECTURE.md](ARCHITECTURE.md#72-continuable-interface).
+- [SERVICE-STATUS.md](SERVICE-STATUS.md) defines the Alpha, Beta and Stable rules. Twelve services, including S3, move from Stable to Beta until they are tested against the real provider.
+
+### Changed
+
+- `services/zip`: the module path is now `github.com/rgglez/go-storage/services/zip`. The previous path, `github.com/rgglez/go-storage/v5/zip`, could not be installed.
+- Creating a `Servicer` for a provider without service operations now returns an error compatible with `ErrNotImplemented`. Use `NewStorager` instead.
+- Connection strings: a first component without `@` or `:` is read as the bucket name, even if it contains dots. Pass ambiguous hosts with `?endpoint=`. See the [migration examples](CONNECTION.md#names-paths-and-legacy-endpoints). Unknown or malformed options now return an error.
+- Listings: restart any listing saved with a continuation token from an earlier version.
+- `services/minio`, `services/cos`: a leading slash in a path selects the bucket root, as in the other services.
+- `services/azfile`: `NewStorager` no longer tries to create the root directory.
+
+### Fixed
+
+- Iterators could skip objects when a listing resumed in the middle of a page.
+- Range reads, cancellation and transfer errors in OneDrive and USS.
+- FTP directory creation and the byte count returned by writes.
+- HDFS listing paths and pending replication when closing a file.
+- Append offsets in FS and Memory.
+- `services/fs`: `Fetch` rejected responses without `Content-Length`.
+- `services/bos`: `Stat` of a missing object now returns `ErrObjectNotExist`.
+
+### Known limitations
+
+- `services/azfile`: `Write` sends the file in a single range. Azure accepts up to 4 MiB per range, so larger files are expected to fail after the destination has been created or replaced.
+
 ## 2026-07-23
 
 ### Added

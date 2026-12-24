@@ -9,7 +9,7 @@ require (
 	github.com/rgglez/go-storage/services/minio v0.0.0-00010101000000-000000000000
 	github.com/rgglez/go-storage/services/oss/v3 v3.0.0-00010101000000-000000000000
 	github.com/rgglez/go-storage/services/s3/v3 v3.0.0-00010101000000-000000000000
-	github.com/rgglez/go-storage/v5 v5.0.1
+	github.com/rgglez/go-storage/v5 v5.1.0
 )
 
 require (
@@ -45,7 +45,7 @@ require (
 	github.com/minio/minio-go/v7 v7.0.70 // indirect
 	github.com/qingstor/go-mime v0.1.0 // indirect
 	github.com/qiniu/go-sdk/v7 v7.21.1 // indirect
-	github.com/rgglez/go-storage/credential v1.0.0 // indirect
+	github.com/rgglez/go-storage/credential v1.0.1 // indirect
 	github.com/rgglez/go-storage/endpoint v1.2.1 // indirect
 	github.com/rs/xid v1.5.0 // indirect
 	golang.org/x/crypto v0.21.0 // indirect
