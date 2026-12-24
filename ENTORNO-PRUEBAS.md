@@ -2,6 +2,8 @@
 
 **Diagnóstico del 18 de diciembre de 2026** sobre Debian GNU/Linux forky/sid, arquitectura x86-64. La revisión de referencia del proyecto es `9ba44a14c0eebd4ea9e5129e0d5c4358b694f062`. Este informe complementa [la auditoría de la API](AUDITORIA-API.md) y permite preparar el entorno en sesiones posteriores.
 
+Para probar con cuentas de AWS, Azure, Alibaba Cloud y Google, seguir la [sección 7.1](#71-preparación-de-las-cuentas-reales).
+
 ## 1. Conclusiones y prioridades
 
 La máquina permite comenzar las primeras tres fases de la auditoría con las herramientas actuales. El núcleo, las pruebas locales y las firmas de OSS se pueden ejecutar sin cuentas cloud. La mayor ampliación de cobertura vendrá de añadir servidores locales para S3 y MinIO, Azure Blob, Google Cloud Storage y FTP.
@@ -629,6 +631,213 @@ Los 27 servicios quedan repartidos en los siguientes grupos. La disponibilidad d
 | Simulación HTTP y cuentas de prueba | `azfile`, `bos`, `cos`, `dropbox`, `gdrive`, `kodo`, `ocios`, `onedrive`, `qingstor`, `uss` | No se verificó una alternativa local que cubra de extremo a extremo las respectivas API. OCI tiene una [simulación HTTPS](#2026-12-19--f51--oci-object-storage). |
 
 Para el último grupo, empezar con servidores de prueba de [net/http/httptest](https://pkg.go.dev/net/http/httptest), incluido en Go. Cuando el SDK lo permita, inyectar el endpoint o el transporte HTTP y reproducir respuestas válidas, errores y paginación. Una cuenta específica de pruebas sigue siendo importante para comprobar autenticación, permisos, firmas, límites y particularidades de cada proveedor. Un endpoint compatible con S3 solo ejercita el adaptador nativo del proveedor si ese adaptador utiliza realmente dicho protocolo.
+
+### 7.1. Preparación de las cuentas reales
+
+Pasos para probar Amazon S3, Azure Blob, Azure Files, Alibaba Cloud OSS, Google Cloud Storage y Google Drive contra el servicio alojado. **Fecha prevista:** martes 29 de diciembre de 2026.
+
+| Servicio | Qué preparar | Observación |
+| --- | --- | --- |
+| [Amazon S3](#amazon-s3) | Bucket, usuario IAM y clave de acceso | Ninguna |
+| [Azure Blob y Azure Files](#azure-blob-y-azure-files) | Una cuenta de almacenamiento con un contenedor y un recurso compartido | Sirve la misma cuenta para ambos |
+| [Alibaba Cloud OSS](#alibaba-cloud-oss) | Bucket, usuario RAM y clave de acceso | **Bloqueado en buckets nuevos** por la versión de firma |
+| [Google Cloud Storage](#google-cloud-storage) | Proyecto con facturación, bucket y cuenta de servicio | La organización puede impedir crear claves |
+| [Google Drive](#google-drive) | Cliente OAuth y token de renovación | No sirve una cuenta de servicio. El token caduca a los 7 días |
+
+#### Antes de empezar
+
+1. Usar recursos vacíos y exclusivos para las pruebas. Las suites escriben y borran dentro de directorios con nombre UUID, pero la clave da acceso a más.
+2. Configurar una alerta de gasto en cada cuenta. Los archivos son pequeños, de 8 MiB como máximo, aunque cada suite hace cientos de solicitudes.
+3. Comprobar que el reloj está sincronizado con `timedatectl`. Las firmas fallan si está desviado.
+4. Crear el archivo de credenciales fuera del repositorio:
+
+   ```bash
+   install -m 600 /dev/null ~/Desarrollo/go-storage_lab/cuentas.env
+   ```
+
+5. Copiar en él esta plantilla y completar los valores en los apartados siguientes. Las comillas simples son necesarias, porque las claves pueden contener `+`, `/` y `=`.
+
+   ```bash
+   # Amazon S3
+   STORAGE_S3_CREDENTIAL='hmac:ACCESS_KEY_ID:SECRET_ACCESS_KEY'
+   STORAGE_S3_NAME='BUCKET'
+   STORAGE_S3_LOCATION='us-east-1'
+
+   # Azure Blob
+   STORAGE_AZBLOB_CREDENTIAL='hmac:CUENTA:CLAVE'
+   STORAGE_AZBLOB_NAME='CONTENEDOR'
+   STORAGE_AZBLOB_ENDPOINT='https:CUENTA.blob.core.windows.net'
+
+   # Azure Files
+   STORAGE_AZFILE_CREDENTIAL='hmac:CUENTA:CLAVE'
+   STORAGE_AZFILE_NAME='RECURSO_COMPARTIDO'
+   STORAGE_AZFILE_ENDPOINT='https:CUENTA.file.core.windows.net'
+
+   # Alibaba Cloud OSS
+   STORAGE_OSS_CREDENTIAL='hmac:ACCESS_KEY_ID:ACCESS_KEY_SECRET'
+   STORAGE_OSS_NAME='BUCKET'
+   STORAGE_OSS_ENDPOINT='https:oss-REGION.aliyuncs.com'
+
+   # Google Cloud Storage
+   STORAGE_GCS_CREDENTIAL='file:/RUTA/ABSOLUTA/gcs.json'
+   STORAGE_GCS_NAME='BUCKET'
+   STORAGE_GCS_PROJECT_ID='ID_DEL_PROYECTO'
+
+   # Google Drive
+   STORAGE_GDRIVE_CREDENTIAL='file:/RUTA/ABSOLUTA/gdrive.json'
+   STORAGE_GDRIVE_NAME='pruebas'
+   ```
+
+El endpoint se escribe `https:servidor`, sin `//`. No hace falta instalar ninguna herramienta. Todo se puede preparar en las consolas web.
+
+#### Amazon S3
+
+1. En S3, crear un bucket de uso general en la región elegida. Conservar los valores predeterminados: acceso público bloqueado, ACL deshabilitadas, control de versiones desactivado y cifrado SSE-S3.
+2. En IAM, crear una política con este contenido y el nombre del bucket:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["s3:ListBucket", "s3:ListBucketMultipartUploads"],
+         "Resource": "arn:aws:s3:::BUCKET"
+       },
+       {
+         "Effect": "Allow",
+         "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
+         "Resource": "arn:aws:s3:::BUCKET/*"
+       }
+     ]
+   }
+   ```
+
+3. Crear un usuario IAM sin acceso a la consola y asociarle solo esa política.
+4. Crear una clave de acceso para el usuario. El secreto se muestra una sola vez. El adaptador no admite credenciales temporales con token de sesión, como las de IAM Identity Center.
+5. Completar las tres variables `STORAGE_S3_*`. `STORAGE_S3_LOCATION` debe coincidir con la región del bucket. No definir `STORAGE_S3_ENDPOINT`, que es para MinIO.
+
+#### Azure Blob y Azure Files
+
+1. Crear una cuenta de almacenamiento estándar de uso general v2 con redundancia LRS.
+2. En las opciones avanzadas, **dejar desactivado el espacio de nombres jerárquico**. Con él activo, Azure [no admite las operaciones de páginas](https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-known-issues) y fallarían `TestPager`, `TestPageReplacement` y `TestPageMaxUpdate`. No se puede desactivar después.
+3. Dejar activado el [acceso con clave de cuenta](https://learn.microsoft.com/en-us/azure/storage/common/shared-key-authorization-prevent). Los dos adaptadores solo aceptan ese método.
+4. Permitir el acceso desde redes públicas, al menos desde la IP propia.
+5. En la protección de datos, desactivar la eliminación temporal de blobs, contenedores y recursos compartidos, y también el control de versiones. Así no se factura el contenido ya borrado.
+6. Crear un contenedor privado de blobs y un recurso compartido de archivos SMB.
+7. Copiar el nombre de la cuenta y una de sus dos claves del apartado de claves de acceso. **Esa clave da control total sobre la cuenta de almacenamiento**, por eso conviene que sea exclusiva de las pruebas.
+8. Completar las variables `STORAGE_AZBLOB_*` y `STORAGE_AZFILE_*`. La credencial es la misma y cambian el nombre y el endpoint.
+
+`TestServicer` de Azure Files se activa por separado con `STORAGE_AZFILE_SERVICE_TEST=on`. Crea y elimina un recurso compartido nuevo.
+
+#### Alibaba Cloud OSS
+
+**Bloqueo conocido.** El [adaptador](services/oss/utils.go) firma con V1, el valor predeterminado de su SDK. Alibaba Cloud [retiró esa firma](https://www.alibabacloud.com/en/notice/notice_on_the_discontinuation_of_the_oss_v1_signature_algorithm_40f) para las cuentas nuevas desde el 1 de marzo de 2025 y para los [buckets nuevos](https://www.alibabacloud.com/help/en/oss/developer-reference/guidelines-for-upgrading-v1-signatures-to-v4-signatures) desde el 1 de septiembre de 2025. Con un bucket creado ahora se espera un error 403 `V1 signature is forbidden`. Antes de probar hay que hacer una de estas dos cosas:
+
+- Adaptar el módulo a la firma V4. Es lo recomendable, porque el problema afecta a cualquier usuario con un bucket nuevo.
+- Usar un bucket vacío creado antes de septiembre de 2025, si existe. Solo comprobaría el comportamiento con V1.
+
+Pasos en la cuenta:
+
+1. Crear un bucket privado de clase estándar, sin control de versiones. Elegir una región **fuera de China continental**, por ejemplo `us-west-1`. Las cuentas que activaron OSS desde el 20 de marzo de 2025 [no pueden usar el endpoint público](https://www.alibabacloud.com/help/en/oss/user-guide/0048-00000401) para los datos de los buckets de China continental.
+2. En RAM, crear una política personalizada:
+
+   ```json
+   {
+     "Version": "1",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": "oss:*",
+         "Resource": ["acs:oss:*:*:BUCKET", "acs:oss:*:*:BUCKET/*"]
+       }
+     ]
+   }
+   ```
+
+3. Crear un usuario RAM con acceso por API, asociarle esa política y generar una clave de acceso.
+4. Completar las variables `STORAGE_OSS_*`. El endpoint es el de la región, sin el nombre del bucket, por ejemplo `https:oss-us-west-1.aliyuncs.com`.
+
+#### Google Cloud Storage
+
+1. Crear un proyecto exclusivo, vincularle una cuenta de facturación y habilitar la API de Cloud Storage. Anotar el **ID** del proyecto, que puede diferir del nombre.
+2. Crear un bucket regional de clase Standard, con acceso uniforme y prevención del acceso público. No activar el control de versiones ni una política de retención.
+3. Desactivar la eliminación temporal, [activa de forma predeterminada](https://docs.cloud.google.com/storage/docs/disable-soft-delete). Si se conserva, se facturan los objetos borrados y las partes temporales de las cargas multipart.
+4. En IAM, crear una cuenta de servicio sin funciones en el proyecto.
+5. En los permisos del bucket, concederle la función **Administrador de objetos de Storage** (`roles/storage.objectAdmin`).
+6. Crear una clave JSON para esa cuenta, guardarla con permisos `600` fuera del repositorio y completar las variables `STORAGE_GCS_*`.
+
+Si el paso 6 se rechaza por `iam.disableServiceAccountKeyCreation`, el proyecto pertenece a una organización con las [restricciones predeterminadas](https://docs.cloud.google.com/organization-policy/manage-baseline-constraints) de Google. Se puede crear el proyecto sin organización o pedir una excepción a su administrador.
+
+#### Google Drive
+
+**No usar una cuenta de servicio.** Carece de cuota de almacenamiento, y Drive rechaza las escrituras con `storageQuotaExceeded`. El adaptador tampoco trabaja con unidades compartidas. Se necesita OAuth con una cuenta de usuario.
+
+El permiso solicitado (`https://www.googleapis.com/auth/drive`) da acceso a **todo** el Drive de esa cuenta, y el adaptador borra de forma definitiva, sin pasar por la papelera. Es preferible una cuenta de Google secundaria. Las pruebas crean carpetas con nombre UUID en la raíz de Mi unidad y las eliminan al terminar. No se puede limitar la suite a una carpeta concreta.
+
+1. En un proyecto de Google Cloud, que puede ser el de GCS, habilitar la API de Google Drive.
+2. Configurar la pantalla de consentimiento de OAuth como **externa**, en estado de prueba, y añadir la cuenta de Drive como usuario de prueba.
+3. Crear un ID de cliente OAuth de tipo **aplicación web** con este URI de redirección autorizado: `https://developers.google.com/oauthplayground`.
+4. Abrir [OAuth Playground](https://developers.google.com/oauthplayground/). En la configuración (icono de engranaje), marcar **Use your own OAuth credentials** e introducir el ID y el secreto del cliente. Sin ese paso, el token se revoca a las 24 horas.
+5. Escribir el permiso `https://www.googleapis.com/auth/drive`, autorizarlo con la cuenta de prueba y aceptar el aviso de aplicación no verificada.
+6. Pulsar **Exchange authorization code for tokens** y copiar el `refresh_token`.
+7. Crear `gdrive.json` con permisos `600` fuera del repositorio:
+
+   ```json
+   {
+     "type": "authorized_user",
+     "client_id": "ID_DEL_CLIENTE",
+     "client_secret": "SECRETO_DEL_CLIENTE",
+     "refresh_token": "TOKEN_DE_RENOVACION"
+   }
+   ```
+
+8. Completar `STORAGE_GDRIVE_CREDENTIAL`. `STORAGE_GDRIVE_NAME` es solo una etiqueta.
+
+**Hacer los pasos 4 a 7 el lunes 28 o el mismo martes.** En estado de prueba, el token caduca a los 7 días.
+
+#### Ejecución
+
+Desde la raíz del repositorio, en una terminal nueva. El bloque retira las variables del laboratorio, que desviarían las pruebas a los servidores locales.
+
+```bash
+probar_cuenta() (
+  servicio=${1:?Indicar un servicio}; shift
+  unset STORAGE_EMULATOR_HOST STORAGE_USE_GRPC STORAGE_S3_ENDPOINT AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3
+  set -a
+  . ~/Desarrollo/go-storage_lab/cuentas.env || exit 1
+  set +a
+  export "STORAGE_${servicio^^}_INTEGRATION_TEST=on"
+  cd "services/$servicio" && go test -race -count=1 -timeout 30m -v "$@" ./tests
+)
+```
+
+1. Empezar por una suite, para comprobar las credenciales y los permisos: `probar_cuenta s3 -run '^TestStorage$'`.
+2. Si pasa, ejecutar el módulo completo: `probar_cuenta s3`.
+3. Repetir con `azblob`, `azfile`, `oss`, `gcs` y `gdrive`, de uno en uno.
+4. Hacer las comprobaciones adicionales de [CONTRIBUTING.md](docs/README/CONTRIBUTING.md#checks-that-need-provider-access). La lectura y escritura de archivos de más de 4 MiB en Azure Files aún no tiene una prueba de integración.
+
+| Error | Causa probable |
+| --- | --- |
+| `SignatureDoesNotMatch`, `RequestTimeTooSkewed` o `AuthenticationFailed` | Clave mal copiada o reloj desviado |
+| `PermanentRedirect` o `AuthorizationHeaderMalformed` en S3 | La región no coincide con la del bucket |
+| `KeyBasedAuthenticationNotPermitted` en Azure | Acceso con clave de cuenta desactivado |
+| `V1 signature is forbidden` en OSS | Bucket nuevo con la firma V1 |
+| `PublicEndpointForbidden` en OSS | Bucket en China continental |
+| `invalid_grant` en Google Drive | Token caducado o revocado |
+| `accessNotConfigured` en Google Drive | API sin habilitar en el proyecto del cliente OAuth |
+
+Antes de compartir un registro, revisar que no contenga claves ni URL firmadas.
+
+#### Limpieza
+
+1. Vaciar y eliminar los buckets, el contenedor y el recurso compartido. En S3 y OSS, revisar también las cargas multipart pendientes. En Azure Files quedan directorios UUID vacíos, porque la suite no los elimina.
+2. En Google Drive, eliminar las carpetas UUID que hayan quedado tras una ejecución interrumpida.
+3. Revocar las claves de IAM y RAM, regenerar la clave de Azure o eliminar la cuenta de almacenamiento, y borrar la clave de la cuenta de servicio.
+4. Retirar el acceso de la aplicación en los [permisos de la cuenta de Google](https://myaccount.google.com/permissions) y eliminar el cliente OAuth.
+5. Eliminar `cuentas.env`, `gcs.json` y `gdrive.json`.
+
+**Estado.** Estos pasos se redactaron a partir del código de los adaptadores y de la documentación de los proveedores. Todavía no se han ejecutado contra las cuentas. S3 y Google Drive aceptaron el formato de las credenciales al crear el cliente sin conexión.
 
 ## 8. Operación y continuidad entre sesiones
 
