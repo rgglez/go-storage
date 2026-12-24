@@ -178,7 +178,7 @@ func (e *example) check(t *testing.T, imp types.Importer) {
 			t.Error(err)
 		}
 	}}
-	conf.Check("doc", e.fset, files, nil)
+	_, _ = conf.Check("doc", e.fset, files, nil)
 }
 
 // settingsProgram runs in the provider's module, which registers its factory.
