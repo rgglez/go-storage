@@ -1708,3 +1708,18 @@ go test -mod=readonly -race -count=1 -timeout=5m ./...
 ```
 
 Pasó `go vet` en la raíz y en los cinco módulos. La matriz conservó sus 972 filas de datos.
+
+### 2026-12-23 · F6.6 · Interceptores
+
+Se usaron Go 1.27.5, la revisión `280bacd` con los cambios de F6.6 y los contenedores ya activos de FTP, HDFS e IPFS. No hizo falta instalar software.
+
+Las [dos pruebas de `ChainInterceptor`](types/interceptor_test.go) fallaron con el código anterior. Una mostró cierres intercambiados entre dos llamadas solapadas y la otra produjo `WARNING: DATA RACE`. Tras la corrección, el paquete `types` pasó 20 rondas con `-race`. La raíz registró 227 pruebas y subpruebas aprobadas y una omitida, la sonda de CephFS, porque el volumen no estaba montado. Los módulos de los servicios no se repitieron porque ninguno usa interceptores.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+go test -mod=readonly -race -count=20 ./types
+# Raíz, con las variables de las sondas de FTP, HDFS e IPFS
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -timeout=4m -json ./...
+```
+
+Pasó `go vet` en la raíz y la matriz conservó sus 972 filas de datos.

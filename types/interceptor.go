@@ -17,16 +17,25 @@ import (
 	"context"
 )
 
+// Interceptor observes an operation. It runs before the operation and returns
+// a non-nil function that the caller must run once, with the resulting error.
+//
+// Storage services do not run interceptors. Call them around the operation:
+//
+//	done := intercept(ctx, "read")
+//	n, err := store.ReadWithContext(ctx, path, w)
+//	done(err)
 type Interceptor func(ctx context.Context, method string) func(error)
 
+// ChainInterceptor combines interceptors into one. They start in the given
+// order and finish in reverse order. The result can serve concurrent calls if
+// every interceptor can.
 func ChainInterceptor(interceptors ...Interceptor) Interceptor {
-	n := len(interceptors)
-	fns := make([]func(error), n)
-
 	return func(ctx context.Context, method string) func(err error) {
+		// Each call needs its own callbacks, because calls can overlap.
+		fns := make([]func(error), len(interceptors))
 		for k, v := range interceptors {
-			fn := v(ctx, method)
-			fns[n-k-1] = fn
+			fns[len(fns)-k-1] = v(ctx, method)
 		}
 		return func(err error) {
 			for _, v := range fns {

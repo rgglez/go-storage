@@ -344,7 +344,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F6.3** Resolver el futuro de `Reach` y actualizar los ejemplos y las fichas afectadas.
 - [x] **F6.4** Ampliar la reanudación de listados a los proveedores que puedan respetar el contrato establecido en F2.5. [OSS, OBS y Azure Blob verificados en local](#2026-12-22--f64--reanudación-en-oss-obs-y-azure-blob). [GCS, Google Drive, Dropbox y Azure Files verificados en local](#2026-12-22--f64--reanudación-en-gcs-google-drive-dropbox-y-azure-files). [Dropbox verificado también con cuenta real](ENTORNO-PRUEBAS.md#2026-12-22--f64--integración-con-dropbox). [Revisión de los demás adaptadores y límites por modo](#2026-12-23--f64--cierre-de-la-reanudación-de-listados).
 - [x] **F6.5** Revisar los `CommitAppend` vacíos en Azure Blob, FS, Memory, OSS y QingStor. Verificar si la escritura se confirma inmediatamente y documentar cuándo es válido que la confirmación no haga trabajo adicional. [Revisión y límites](#2026-12-23--f65--confirmación-de-los-anexados).
-- [ ] **F6.6** Revisar [types/interceptor.go](types/interceptor.go), actualmente sin integración con los métodos generados. Definir el alcance y probar el aislamiento de las llamadas concurrentes antes de incorporarlo.
+- [x] **F6.6** Revisar [types/interceptor.go](types/interceptor.go), actualmente sin integración con los métodos generados. Definir el alcance y probar el aislamiento de las llamadas concurrentes antes de incorporarlo. [Alcance y corrección](#2026-12-23--f66--alcance-de-los-interceptores).
 
 **Cierre.** Cada operación avanzada tiene semántica documentada, pruebas y una lista de proveedores compatibles. Las limitaciones restantes se distinguen de las implementaciones incompletas.
 
@@ -922,3 +922,15 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 **Verificación.** Las [pruebas](ENTORNO-PRUEBAS.md#2026-12-23--f65--confirmación-de-los-anexados) cubren FS y Memory directamente y Azure Blob con Azurite. OSS y QingStor se probaron con un [receptor HTTP local](tests/append_handler.go) que reproduce la semántica esperada, por lo que no demuestra la del servicio real. Queda pedida en [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access). La [matriz](docs/README/API-MATRIX.csv) permaneció idéntica.
 
 **Siguiente paso.** F6.6. Localizar los usos de [types/interceptor.go](types/interceptor.go) y decidir si se integra en los métodos generados o se retira. Probar el aislamiento de llamadas concurrentes antes de incorporarlo. F1.3 sigue pendiente para la integración continua por módulo.
+
+### 2026-12-23 · F6.6 · Alcance de los interceptores
+
+**Completada** en `maintenance/api-audit` sobre `280bacd`. `Interceptor` y `ChainInterceptor` se mantienen como utilidad pública para el código de la aplicación. No se integran en los métodos generados.
+
+- **Historial.** `d29c0c2` añadió el tipo en 2020 junto con el par `WithInterceptor`. La plantilla de servicios de ese cambio no lo ejecutaba. `89eb0bd` retiró el par en 2021. Hoy no hay ningún uso en el repositorio.
+- **Decisión.** Integrarlo exigiría un par nuevo y regenerar los 27 proveedores sin un caso de uso conocido. La aplicación puede obtener el mismo resultado llamándolo alrededor de cada operación. Retirarlo rompería la API pública de v5. La [sección de arquitectura](docs/README/ARCHITECTURE.md#36-interceptors) documenta el uso y sus límites con los iteradores.
+- **Defecto corregido.** [ChainInterceptor](types/interceptor.go) guardaba las funciones de cierre en una lista compartida por todas las llamadas. Dos operaciones solapadas podían intercambiar sus cierres, incluso sin ejecución paralela. Ahora cada llamada tiene su propia lista.
+
+**Verificación.** Antes del cambio, [TestChainInterceptorIsolation](types/interceptor_test.go) mostró que el error de `read` llegaba a los cierres de `write`, y `TestChainInterceptorConcurrency` activó el detector de carreras. Ambas pasaron después 20 veces seguidas con `-race`. Los resultados de la raíz están en la [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-23--f66--interceptores). La [matriz](docs/README/API-MATRIX.csv) permaneció idéntica.
+
+**Siguiente paso.** Con F6.6 terminan las tareas de la fase 6. Continuar con la [fase 7](#fase-7-sincronizar-documentación-y-publicación). F1.3 sigue pendiente para la integración continua por módulo.

@@ -235,6 +235,25 @@ conditions and the offset. A service that fails them must finish the work in
 A no-op commit does not seal the object or add durability. In particular, `fs`
 does not call `fsync`, so a system crash can lose data that was already readable.
 
+### 3.6 Interceptors
+
+[`types.Interceptor`](../../types/interceptor.go) is a helper for application
+code, for example to log or time operations. Services never run interceptors, and
+no pair configures them. Call one around each operation:
+
+```go
+intercept := types.ChainInterceptor(logging, metrics)
+
+done := intercept(ctx, "read")
+n, err := store.ReadWithContext(ctx, path, w)
+done(err)
+```
+
+`logging` starts first and finishes last. Overlapping calls keep separate
+callbacks, but each interceptor must protect any state it shares between calls.
+`List` returns before the pages are fetched, so an interceptor around it does
+not see errors returned later by the iterator.
+
 ---
 
 ## 4. Pair System (`pairs/`)
