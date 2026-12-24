@@ -34,6 +34,7 @@ import (
 )
 
 func (s *Storage) commitAppend(ctx context.Context, o *types.Object, opt pairStorageCommitAppend) (err error) {
+	// AppendObject stores the empty object and publishes each append. Nothing is left to do.
 	return
 }
 

@@ -18,6 +18,7 @@ import (
 	"crypto/sha256"
 	"io"
 	"math/rand"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -185,5 +186,64 @@ func TestAppender(t *testing.T, store types.Storager) {
 				So(sha256.Sum256(buf.Bytes()), ShouldResemble, sha256.Sum256(bytes.Repeat(content, 2)))
 			})
 		})
+	})
+}
+
+// TestImmediateAppender checks services whose CommitAppend has no work to do.
+// Such a no-op is valid only if CreateAppend stores an empty object and every
+// successful WriteAppend is readable, with its offset updated, before the commit.
+func TestImmediateAppender(t *testing.T, store types.Storager) {
+	check := func(t *testing.T, o *types.Object, stage, want string) {
+		t.Helper()
+		var buf bytes.Buffer
+		if _, err := store.Read(o.Path, &buf); err != nil {
+			t.Fatalf("%s: read: %v", stage, err)
+		}
+		if buf.String() != want {
+			t.Fatalf("%s: read %q, want %q", stage, buf.String(), want)
+		}
+		if offset, ok := o.GetAppendOffset(); !ok || offset != int64(len(want)) {
+			t.Fatalf("%s: append offset %d (set: %t), want %d", stage, offset, ok, len(want))
+		}
+	}
+	create := func(t *testing.T) *types.Object {
+		t.Helper()
+		path := uuid.NewString()
+		o, err := store.CreateAppend(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := store.Delete(path); err != nil {
+				t.Error(err)
+			}
+		})
+		return o
+	}
+
+	t.Run("without writes", func(t *testing.T) {
+		o := create(t)
+		check(t, o, "before commit", "")
+		if err := store.CommitAppend(o); err != nil {
+			t.Fatal(err)
+		}
+		check(t, o, "after commit", "")
+	})
+
+	t.Run("with writes", func(t *testing.T) {
+		o := create(t)
+		want := ""
+		for _, chunk := range []string{"first,", "second"} {
+			n, err := store.WriteAppend(o, strings.NewReader(chunk), int64(len(chunk)))
+			if err != nil || n != int64(len(chunk)) {
+				t.Fatalf("append %q: %d, %v", chunk, n, err)
+			}
+			want += chunk
+			check(t, o, "before commit", want)
+		}
+		if err := store.CommitAppend(o); err != nil {
+			t.Fatal(err)
+		}
+		check(t, o, "after commit", want)
 	})
 }

@@ -343,7 +343,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 - [x] **F6.2** Completar las firmas HTTP de eliminación y multipart donde sean viables. Comprobar método, URL, cabeceras, caducidad y ejecución de la solicitud.
 - [x] **F6.3** Resolver el futuro de `Reach` y actualizar los ejemplos y las fichas afectadas.
 - [x] **F6.4** Ampliar la reanudación de listados a los proveedores que puedan respetar el contrato establecido en F2.5. [OSS, OBS y Azure Blob verificados en local](#2026-12-22--f64--reanudación-en-oss-obs-y-azure-blob). [GCS, Google Drive, Dropbox y Azure Files verificados en local](#2026-12-22--f64--reanudación-en-gcs-google-drive-dropbox-y-azure-files). [Dropbox verificado también con cuenta real](ENTORNO-PRUEBAS.md#2026-12-22--f64--integración-con-dropbox). [Revisión de los demás adaptadores y límites por modo](#2026-12-23--f64--cierre-de-la-reanudación-de-listados).
-- [ ] **F6.5** Revisar los `CommitAppend` vacíos en Azure Blob, FS, Memory, OSS y QingStor. Verificar si la escritura se confirma inmediatamente y documentar cuándo es válido que la confirmación no haga trabajo adicional.
+- [x] **F6.5** Revisar los `CommitAppend` vacíos en Azure Blob, FS, Memory, OSS y QingStor. Verificar si la escritura se confirma inmediatamente y documentar cuándo es válido que la confirmación no haga trabajo adicional. [Revisión y límites](#2026-12-23--f65--confirmación-de-los-anexados).
 - [ ] **F6.6** Revisar [types/interceptor.go](types/interceptor.go), actualmente sin integración con los métodos generados. Definir el alcance y probar el aislamiento de las llamadas concurrentes antes de incorporarlo.
 
 **Cierre.** Cada operación avanzada tiene semántica documentada, pruebas y una lista de proveedores compatibles. Las limitaciones restantes se distinguen de las implementaciones incompletas.
@@ -507,7 +507,7 @@ STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -v ./...
 | `docs` | Interfaz de la tabla de la ficha. `Storager` agrupa las siete operaciones básicas. Las fichas de solo lectura se limitan a List, Read y Stat. Una celda vacía indica ausencia de una declaración en la tabla. |
 | `meta` | Bandera de la operación en `internal/cmd/meta.go`. |
 | `public` | El método generado delega, devuelve un error o un valor cero, o está ausente. Se sigue la variante `WithContext` cuando corresponde. |
-| `internal` | Clasificación del cuerpo de la función interna. `body` solo indica que se encontró código. El análisis no sigue llamadas auxiliares. Los cinco `CommitAppend` vacíos requieren la revisión de F6.5. |
+| `internal` | Clasificación del cuerpo de la función interna. `body` solo indica que se encontró código. El análisis no sigue llamadas auxiliares. Los cinco `CommitAppend` vacíos son válidos según la [revisión de F6.5](#2026-12-23--f65--confirmación-de-los-anexados). |
 | `virtual` | Banderas virtuales consultadas directamente en la operación. Pueden afectar al resultado o a la disponibilidad. |
 | `constructor`, `feature` | Resultado de inicializar la instancia y bandera obtenida con `Features()` sin opciones virtuales. Una bandera vacía carece de medición. Un constructor válido puede devolver una instancia sin operaciones habilitadas. |
 
@@ -908,3 +908,17 @@ IPFS, Memory, TAR y WebDAV entregan sus listados en una sola página. Se mantien
 **Verificación.** La [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-23--f64--cierre-de-la-reanudación-de-listados) distingue las simulaciones de las integraciones con MinIO y TestPlanet. La [matriz](docs/README/API-MATRIX.csv) permaneció idéntica. Se añadieron opciones a operaciones ya habilitadas. En [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) se detallan las pruebas pendientes con acceso autorizado.
 
 **Siguiente paso.** F6.5. Contrastar `WriteAppend` y `CommitAppend` de [Azure Blob](services/azblob/storage.go), [FS](services/fs/storage.go), [Memory](services/memory/storage.go), [OSS](services/oss/storage.go) y [QingStor](services/qingstor/storage.go) con la [suite de anexado](tests/appender.go). Comprobar qué se puede leer antes y después de confirmar, incluido el caso sin escrituras. F1.3 sigue pendiente para la integración continua por módulo.
+
+### 2026-12-23 · F6.5 · Confirmación de los anexados
+
+**Completada con verificación local** en `maintenance/api-audit` sobre `6560c0e`. Los cinco `CommitAppend` vacíos se mantienen. `CreateAppend` ya almacena un objeto vacío y cada `WriteAppend` publica sus bytes antes de terminar, por lo que la confirmación no tiene trabajo pendiente. El [ciclo de anexado](docs/README/ARCHITECTURE.md#35-append-lifecycle) documenta las condiciones que debe cumplir una confirmación vacía y compara los diez adaptadores con `Appender`.
+
+La suite anterior solo leía el objeto después de confirmar. La nueva [TestImmediateAppender](tests/appender.go) lee antes y después, comprueba el desplazamiento tras cada escritura e incluye el caso sin escrituras. No se aplica a Dropbox ni a COS, donde el objeto puede no existir hasta la confirmación.
+
+- **Defecto corregido en FS y Memory.** Los datos eran visibles de inmediato, pero el desplazamiento del objeto permanecía en cero. Ahora [FS](services/fs/storage.go) toma la posición final del archivo, también tras una lectura corta de la fuente o al anexar a un objeto obtenido con `Stat`. [Memory](services/memory/storage.go) usa la longitud almacenada.
+- **Errores de cierre en FS.** `WriteAppend` descartaba el error de `Close`. Ahora lo devuelve, ya que la confirmación vacía no podría informar de él. Esta rama no tiene prueba propia.
+- **Límites.** La confirmación vacía no sella el objeto ni valida su estado. En FS tampoco llama a `fsync`, a diferencia de [CephFS](services/cephfs/storage.go). Una caída del sistema puede perder datos que ya eran legibles.
+
+**Verificación.** Las [pruebas](ENTORNO-PRUEBAS.md#2026-12-23--f65--confirmación-de-los-anexados) cubren FS y Memory directamente y Azure Blob con Azurite. OSS y QingStor se probaron con un [receptor HTTP local](tests/append_handler.go) que reproduce la semántica esperada, por lo que no demuestra la del servicio real. Queda pedida en [Help wanted](docs/README/CONTRIBUTING.md#checks-that-need-provider-access). La [matriz](docs/README/API-MATRIX.csv) permaneció idéntica.
+
+**Siguiente paso.** F6.6. Localizar los usos de [types/interceptor.go](types/interceptor.go) y decidir si se integra en los métodos generados o se retira. Probar el aislamiento de llamadas concurrentes antes de incorporarlo. F1.3 sigue pendiente para la integración continua por módulo.

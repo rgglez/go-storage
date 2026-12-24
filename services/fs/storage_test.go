@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,5 +65,32 @@ func TestNewStoragerFromString(t *testing.T) {
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "via-string")); err != nil || string(data) != "local" {
 		t.Fatalf("unexpected file contents: %q, %v", data, err)
+	}
+}
+
+func TestAppendOffset(t *testing.T) {
+	s, err := NewStorager(pairs.WithWorkDir(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Write("file", strings.NewReader("abc"), 3); err != nil {
+		t.Fatal(err)
+	}
+	// Stat returns an appendable object without an offset.
+	o, err := s.Stat("file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		size, n, offset int64
+		err             error
+	}{{2, 2, 5, nil}, {4, 2, 7, services.ErrUnexpected}} {
+		n, err := s.WriteAppend(o, strings.NewReader("de"), tc.size)
+		if n != tc.n || !errors.Is(err, tc.err) {
+			t.Fatalf("append: %d, %v", n, err)
+		}
+		if got, _ := o.GetAppendOffset(); got != tc.offset {
+			t.Fatalf("offset %d, want %d", got, tc.offset)
+		}
 	}
 }

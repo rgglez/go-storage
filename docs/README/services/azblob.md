@@ -123,6 +123,13 @@ Cancelling the context stops the wait, but the adapter does not abort the copy.
 The service can still complete it afterwards. A copy that ends in any state other
 than `success` returns an error.
 
+## Appending
+
+`CreateAppend` stores an empty append blob, replacing any existing blob. Each
+`WriteAppend` commits one block with
+[Append Block](https://learn.microsoft.com/en-us/rest/api/storageservices/append-block)
+and advances the offset. `CommitAppend` sends no request and does not seal the blob. See the [append lifecycle](../ARCHITECTURE.md#35-append-lifecycle).
+
 ## Resuming a listing
 
 Container listings and all three object listing modes (prefix, directory and

@@ -128,6 +128,13 @@ The security token is forwarded to the OSS SDK via `oss.SecurityToken(token)`. R
 | `Direr` | Yes |
 | `Linker` | Yes |
 
+## Appending
+
+`CreateAppend` deletes any existing object and stores an empty appendable one.
+Each successful `WriteAppend` publishes its bytes and stores the
+[next position](https://www.alibabacloud.com/help/en/oss/developer-reference/appendobject)
+returned by OSS. OSS rejects an outdated position. `CommitAppend` sends no request. See the [append lifecycle](../ARCHITECTURE.md#35-append-lifecycle).
+
 ## Resuming a listing
 
 After consuming a page, save a nonempty `it.ContinuationToken()`. Repeat the same

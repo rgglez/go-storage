@@ -1677,3 +1677,34 @@ matriz=$(mktemp) &&
 ```
 
 No hubo fallos en las ejecuciones finales. Pasaron `go vet` y la segunda generación de los diez adaptadores. Se comprobaron también los dobles de prueba generados de QingStor. La matriz conservó sus 972 filas de datos. Las solicitudes de [verificación en los servicios reales](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) distinguen los casos simulados de los probados en el laboratorio.
+
+### 2026-12-23 · F6.5 · Confirmación de los anexados
+
+Se usaron Go 1.27.5 en Linux amd64, la revisión `6560c0e` con los cambios de F6.5 y los contenedores del laboratorio que ya estaban activos. No hizo falta instalar software ni usar cuentas comerciales.
+
+Antes de la corrección, [TestImmediateAppender](tests/appender.go) falló en FS y Memory con `append offset 0 (set: true), want 6`. La lectura previa a la confirmación ya devolvía los datos.
+
+| Módulo, con `-race -count=1` | Pruebas y subpruebas aprobadas | Omitidas | Alcance |
+|---|---:|---:|---|
+| Raíz, con `STORAGE_AUDIT_TEST=on` | 225 | 1 | Sondas de FTP, HDFS e IPFS activas. CephFS sin montar. |
+| FS | 162 | 0 | Directorios temporales. Tres rondas. |
+| Memory | 53 | 0 | Sin dependencias externas. |
+| Azure Blob | 61 | 0 | Azurite 3.35.0. |
+| OSS | 13 | 8 | SDK contra el [receptor HTTP](tests/append_handler.go). Integración desactivada. |
+| QingStor | 71 | 9 | SDK contra el mismo receptor y simulaciones existentes. Integración desactivada. |
+
+El receptor publica cada anexado al recibirlo y rechaza con HTTP 409 una posición distinta del tamaño actual. También se repitieron sin fallos las pruebas locales de BOS, COS y Azure Files, que comparten la suite general.
+
+**OSS Emulator.** Se ejecutó una instancia temporal en `127.0.0.1:18080` detrás de un proxy que eliminaba el parámetro `objectMeta` de las solicitudes `HEAD`. El objeto vacío y el primer anexado se pudieron leer antes de confirmar. La comprobación del desplazamiento falló porque el emulador devuelve una posición incorrecta. En `lib/emulator/object.rb` suma uno al tamaño registrado, aunque la [API de OSS](https://www.alibabacloud.com/help/en/oss/developer-reference/appendobject) define la posición siguiente como el tamaño actual. Tras restar uno en el proxy, el valor obtenido después de escribir seis bytes fue cero. Por ello, el emulador no sirve para validar anexados consecutivos.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+# services/memory, services/oss y services/qingstor
+go test -mod=readonly -race -count=1 ./...
+# services/fs
+STORAGE_FS_INTEGRATION_TEST=on go test -mod=readonly -race -count=1 ./...
+# services/azblob, con las variables de la sección 6.2
+go test -mod=readonly -race -count=1 -timeout=5m ./...
+```
+
+Pasó `go vet` en la raíz y en los cinco módulos. La matriz conservó sus 972 filas de datos.

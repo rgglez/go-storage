@@ -57,6 +57,7 @@ type listDirInput struct {
 }
 
 func (s *Storage) commitAppend(ctx context.Context, o *types.Object, opt pairStorageCommitAppend) (err error) {
+	// WriteAppend hands every byte to the file system before returning. Nothing is left to do.
 	return
 }
 
@@ -396,9 +397,16 @@ func (s *Storage) writeAppend(ctx context.Context, o *types.Object, r io.Reader,
 	if err != nil {
 		return
 	}
+	n, err = io.CopyN(f, r, size)
 	if needClose {
-		defer f.Close()
+		// The append descriptor ends at the new tail, even after a short write.
+		if end, seekErr := f.Seek(0, io.SeekCurrent); seekErr == nil {
+			o.SetAppendOffset(end)
+		}
+		// CommitAppend has nothing to flush, so a delayed write error must surface here.
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
 	}
-
-	return io.CopyN(f, r, size)
+	return n, err
 }

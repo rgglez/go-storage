@@ -74,6 +74,7 @@ func (s *Storage) copyBlob(ctx context.Context, src, dst string, match azblob.ET
 }
 
 func (s *Storage) commitAppend(ctx context.Context, o *types.Object, opt pairStorageCommitAppend) (err error) {
+	// Create stores an empty blob and AppendBlock commits each block. Nothing is left to do.
 	return
 }
 

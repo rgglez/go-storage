@@ -206,6 +206,35 @@ if features.Copy {
 }
 ```
 
+### 3.5 Append Lifecycle
+
+Call `CreateAppend`, then `WriteAppend` as often as needed, then `CommitAppend`.
+Always commit, including when nothing was written: only the commit makes the
+object available on every service.
+
+A service may implement `CommitAppend` without doing any work only if:
+
+1. `CreateAppend` stores a readable empty object.
+2. Every successful `WriteAppend` is readable before the call returns.
+3. `WriteAppend` advances the object's append offset, and reports any write
+   error itself, because the commit cannot report it later.
+
+[`TestImmediateAppender`](../../tests/appender.go) checks the first two
+conditions and the offset. A service that fails them must finish the work in
+`CommitAppend`.
+
+| Service | Work done by `CommitAppend` |
+|---|---|
+| `azblob`, `fs`, `memory`, `oss`, `qingstor` | None. It does not check the object or change its mode. |
+| `bos` | Sends nothing. Marks the local object as readable and no longer appendable. |
+| `azfile` | Checks the remote length and ETag, then ends the session. |
+| `cephfs` | Syncs the file to storage, then ends the session. |
+| `cos` | Stores an empty object if nothing was appended. Otherwise none. |
+| `dropbox` | Finishes the upload session. The file does not exist at its path until then. |
+
+A no-op commit does not seal the object or add durability. In particular, `fs`
+does not call `fsync`, so a system crash can lose data that was already readable.
+
 ---
 
 ## 4. Pair System (`pairs/`)

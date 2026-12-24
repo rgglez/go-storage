@@ -99,6 +99,7 @@ _, _ = sto.(types.Direr).CreateDir("subdir")
 
 - The `work_dir` is evaluated through symlinks on creation.
 - `Stat` uses `Lstat` internally (does **not** follow symlinks).
+- Each successful `WriteAppend` is readable at once and advances the append offset, including after a short read from the source. `CommitAppend` does nothing and does not call `fsync`.
 - Files are created with mode `0664`; directories with `0755`.
 
 ## References

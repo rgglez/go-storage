@@ -34,6 +34,13 @@ func TestAppend(t *testing.T) {
 	tests.TestAppender(t, setupTest(t))
 }
 
+func TestImmediateAppend(t *testing.T) {
+	if os.Getenv("STORAGE_OSS_INTEGRATION_TEST") != "on" {
+		t.Skipf("STORAGE_OSS_INTEGRATION_TEST is not 'on', skipped")
+	}
+	tests.TestImmediateAppender(t, setupTest(t))
+}
+
 func TestMultiparter(t *testing.T) {
 	if os.Getenv("STORAGE_OSS_INTEGRATION_TEST") != "on" {
 		t.Skipf("STORAGE_OSS_INTEGRATION_TEST is not 'on', skipped")

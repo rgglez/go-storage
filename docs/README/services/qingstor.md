@@ -79,6 +79,13 @@ store, err := services.NewStoragerFromString(
 | `Appender` | Yes |
 | `Copier` | Yes |
 
+## Appending
+
+`CreateAppend` deletes any existing object and stores an empty appendable one.
+Each `WriteAppend` sends the current position and stores the next one returned
+by QingStor. `CommitAppend` sends no request. A local HTTP receiver checked this
+flow. Visibility before the commit still needs a check against QingStor. See the [append lifecycle](../ARCHITECTURE.md#35-append-lifecycle).
+
 ## Resuming a listing
 
 After processing the last entry on a page, save a nonempty

@@ -26,6 +26,7 @@ import (
 )
 
 func (s *Storage) commitAppend(ctx context.Context, o *types.Object, opt pairStorageCommitAppend) (err error) {
+	// WriteAppend updates the stored object directly. Nothing is left to do.
 	return
 }
 
@@ -254,5 +255,6 @@ func (s *Storage) writeAppend(ctx context.Context, o *types.Object, r io.Reader,
 	}
 	ro.data = append(ro.data, data...)
 	ro.length = int64(len(ro.data))
+	o.SetAppendOffset(ro.length)
 	return size, nil
 }

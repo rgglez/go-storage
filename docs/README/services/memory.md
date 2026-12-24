@@ -63,6 +63,7 @@ No credential or endpoint is required. All data lives in process memory.
 ## Notes
 
 - Data is stored as a tree of in-memory objects; parent directories are created implicitly.
+- Each successful `WriteAppend` is readable at once and advances the append offset. `CommitAppend` does nothing.
 - All data is **lost when the process exits**.
 - The backend is **goroutine-safe** (mutex-protected tree).
 

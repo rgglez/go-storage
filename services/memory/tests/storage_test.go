@@ -27,6 +27,10 @@ func TestAppend(t *testing.T) {
 	tests.TestAppender(t, setupTest(t))
 }
 
+func TestImmediateAppend(t *testing.T) {
+	tests.TestImmediateAppender(t, setupTest(t))
+}
+
 func TestDir(t *testing.T) {
 	tests.TestDirer(t, setupTest(t))
 }
