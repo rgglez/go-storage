@@ -361,7 +361,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 **Transversal · Esfuerzo medio · 4 a 7 días-persona.** Actualizar la documentación al cerrar cada tarea. La reclasificación de los servicios que fallan al iniciarse puede hacerse desde la primera fase.
 
 - [x] **F7.1** Generar las tablas de capacidades a partir de los metadatos y comprobarlas contra la matriz de F1.1. [Generación y diferencias corregidas](#2026-12-23--f71--tablas-de-capacidades).
-- [ ] **F7.2** Corregir ejemplos con firmas obsoletas, opciones inexistentes o cadenas incompatibles. Compilar los ejemplos en CI.
+- [x] **F7.2** Corregir ejemplos con firmas obsoletas, opciones inexistentes o cadenas incompatibles. Compilar los ejemplos en CI. [Comprobación y correcciones](#2026-12-23--f72--ejemplos-de-la-documentación).
 - [ ] **F7.3** Establecer criterios verificables para Alpha, Beta y Stable. Documentar restricciones y pruebas de integración por proveedor.
 - [ ] **F7.4** Preparar la publicación del núcleo y los submódulos respetando sus dependencias y [el procedimiento de versionado](docs/README/TAGS_AND_SUBMODULES.md). Registrar las versiones publicadas cuando corresponda.
 
@@ -955,3 +955,20 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 **Verificación.** La matriz conserva sus 972 filas y solo cambió la columna `docs`. Ya no hay diferencias entre `docs` y `meta`. Los resultados están en la [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-23--f71--tablas-de-capacidades).
 
 **Siguiente paso.** F7.2. Compilar los ejemplos del [README](README.md) y de las [fichas](docs/README/services/). Empezar por `store.(Multiparter)` y `store.(Appender)` en el README. Son [interfaces obsoletas](types/operation.deprecated.go) que S3 y Azure Blob no satisfacen aunque admitan las operaciones, por lo que esa aserción provoca un pánico. Sustituirlas por la comprobación de `Features()` y la llamada directa. F1.3 sigue pendiente para la integración continua por módulo.
+
+### 2026-12-23 · F7.2 · Ejemplos de la documentación
+
+**Completada** en `maintenance/api-audit` sobre `7bb842c`. [TestDocumentedExamples](internal/cmd/audit/examples_test.go) comprueba los bloques `go` del [README](README.md), de [docs/README](docs/README/) y de los README de los módulos con las versiones locales de cada proveedor. También analiza las cadenas de conexión, los endpoints y las credenciales literales.
+
+- **API.** El README usaba `store.(Multiparter)` y otras interfaces obsoletas. Ahora consulta `Features()` y llama a los métodos de `Storager`. El ejemplo de listado no terminaba al agotar el iterador. El de [FS](docs/README/services/fs.md) esperaba tres valores de `Read`.
+- **Opciones.** La ficha de [GCS](docs/README/services/gcs.md) usaba `ps.WithProjectID`, que pertenece al paquete `gcs`. La de [BOS](docs/README/services/bos.md) documentaba `location`, que su fábrica no admite. La arquitectura citaba `iowrap.LimitWriter`, que no existe.
+- **Módulos.** Los README de FTP, HDFS y QingStor importaban `go.beyondstorage.io`. La cadena de Google Drive tenía dos `?` y las de BOS, COS y S3 omitían opciones necesarias. Los 17 README con ejemplo contienen ahora un programa completo.
+- **Fragmentos internos.** Los extractos de código interno se marcan `go ignore` y no se comprueban. Los de errores, objetos y métodos generados de [la arquitectura](docs/README/ARCHITECTURE.md) se corrigieron a mano.
+- **Programas de `examples`.** El módulo no compilaba porque resolvía una versión publicada de `credential` sin `ProtocolSTS`. Se añadieron los `replace` locales de `credential` y `endpoint` en [go.mod](examples/go.mod).
+- **CI.** [docs-test.yml](.github/workflows/docs-test.yml) ejecuta la comprobación en cada push y pull request. Aún no se ha ejecutado en GitHub.
+
+**Límites.** Los fragmentos pueden omitir importaciones comunes, repetir `:=` y dejar variables sin usar. La prueba automática no los ejecuta contra servicios. Los constructores de CephFS, FS, FTP, HDFS e IPFS no se abren porque crean directorios o necesitan un servidor, así que en ellos solo se analiza la cadena.
+
+**Verificación.** Los ejemplos del README principal y los programas de los módulos se ejecutaron aparte contra el laboratorio con 11 proveedores. Esa ejecución mostró que FTP exige un `work_dir` existente, dato que se añadió a su [ficha](docs/README/services/ftp.md). La [sonda](internal/cmd/audit/probe.go) ignora ahora `STORAGE_EMULATOR_HOST`, que hacía fallar la de GCS. Los resultados están en la [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-23--f72--ejemplos-de-la-documentación). La [matriz](docs/README/API-MATRIX.csv) permaneció idéntica.
+
+**Siguiente paso.** F7.3. Definir criterios verificables para Alpha, Beta y Stable a partir de las suites que ha pasado cada proveedor en [ENTORNO-PRUEBAS.md](ENTORNO-PRUEBAS.md). Contrastarlos con las tablas de estado del [README](README.md) y de [la arquitectura](docs/README/ARCHITECTURE.md). F1.3 sigue pendiente para la integración continua por módulo.

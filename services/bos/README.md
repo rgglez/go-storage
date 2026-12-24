@@ -6,28 +6,36 @@ BOS(Baidu Object Storage) service support for [go-storage](https://github.com/rg
 
 ## Install
 
-```go
+```bash
 go get github.com/rgglez/go-storage/services/bos/v2
 ```
 
 ## Usage
 
 ```go
+package main
+
 import (
 	"log"
+	"strings"
 
 	_ "github.com/rgglez/go-storage/services/bos/v2"
 	"github.com/rgglez/go-storage/v5/services"
 )
 
 func main() {
-	store, err := services.NewStoragerFromString("bos://bucket_name/path/to/workdir")
+	store, err := services.NewStoragerFromString("bos://my-bucket/data/?credential=hmac:ACCESS_KEY:SECRET_KEY&endpoint=https://bj.bcebos.com")
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	// Write data from io.Reader into hello.txt
-	n, err := store.Write("hello.txt", r, length)
+	content := "Hello, world"
+	n, err := store.Write("hello.txt", strings.NewReader(content), int64(len(content)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("wrote %d bytes", n)
 }
 ```
 

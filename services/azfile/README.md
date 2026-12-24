@@ -6,7 +6,7 @@
 
 ## Install
 
-```go
+```bash
 go get github.com/rgglez/go-storage/services/azfile
 ```
 

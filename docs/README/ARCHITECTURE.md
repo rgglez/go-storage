@@ -109,7 +109,7 @@ All interfaces are defined (and mostly generated) in `types/`.
 
 The primary interface for object-level operations. All storage backends implement this.
 
-```go
+```go ignore
 type Storager interface {
     String() string
     Features() StorageFeatures
@@ -160,7 +160,7 @@ Each operation has both a synchronous and a `WithContext` variant. Services only
 
 Manages containers (buckets, file shares, etc.) within an account.
 
-```go
+```go ignore
 type Servicer interface {
     String() string
     Features() ServiceFeatures
@@ -177,7 +177,7 @@ type Servicer interface {
 
 Decouples service initialization from usage. Registered per backend type.
 
-```go
+```go ignore
 type Factory interface {
     FromString(conn string) error
     FromMap(m map[string]interface{}) error
@@ -320,7 +320,7 @@ func WithIoCallback(v func([]byte)) types.Pair {
 ```go
 n, err := store.Read(
     "data/report.pdf",
-    writer,
+    w,
     pairs.WithOffset(1024),
     pairs.WithSize(4096),
     pairs.WithIoCallback(func(bs []byte) { log.Printf("read %d bytes", len(bs)) }),
@@ -377,7 +377,7 @@ Use pairs or maps for these groups and callbacks. A connection string can set
 
 ### 5.1 `Object` Struct
 
-```go
+```go ignore
 type Object struct {
     client Storager      // Back-reference for lazy stat() calls
     ID     string        // Service-specific unique identifier
@@ -398,14 +398,14 @@ type Object struct {
 
     // Lazy-loading state (atomic)
     done uint32
-    mu   sync.Mutex
+    m    sync.Mutex
     bit  uint64          // Bitfield: which fields have been set
 }
 ```
 
 ### 5.2 `ObjectMode` Bitflags
 
-```go
+```go ignore
 const (
     ModeDir    ObjectMode = 1 << iota  // Is a directory / prefix
     ModeRead                           // Is a readable object
@@ -421,7 +421,7 @@ const (
 
 Metadata is loaded **at most once** per `Object`, on first access, using `sync/atomic`:
 
-```go
+```go ignore
 func (o *Object) GetContentLength() (int64, bool) {
     o.stat()
     if o.bit & bitContentLength == 0 {
@@ -437,15 +437,16 @@ func (o *Object) stat() {
 }
 
 func (o *Object) statSlow() {
-    o.mu.Lock()
-    defer o.mu.Unlock()
-    if o.done == 0 {
-        ob, err := o.client.Stat(o.Path)
-        if err == nil {
-            o.clone(ob)
-        }
-        atomic.StoreUint32(&o.done, 1)
+    o.m.Lock()
+    defer o.m.Unlock()
+    // Stat runs once, even if it fails.
+    defer atomic.StoreUint32(&o.done, 1)
+
+    ob, err := o.client.Stat(o.Path)
+    if err != nil {
+        return
     }
+    o.clone(ob)
 }
 ```
 
@@ -453,7 +454,7 @@ This pattern means listing operations can return lightweight `Object` instances;
 
 ### 5.4 Metadata Accessors (Generated)
 
-```go
+```go ignore
 // Optional getter — returns zero value + false if not set
 func (o *Object) GetContentType() (string, bool)
 func (o *Object) GetLastModified() (time.Time, bool)
@@ -469,7 +470,7 @@ func (o *Object) SetContentType(v string) *Object
 
 Service-specific metadata (e.g., S3 SSE details, storage class) is stored in the `systemMetadata interface{}` field. Each service generates typed accessors:
 
-```go
+```go ignore
 // services/s3/generated.go
 type ObjectSystemMetadata struct {
     StorageClass                         string
@@ -488,48 +489,54 @@ func GetObjectSystemMetadata(o *types.Object) ObjectSystemMetadata
 
 ### 6.1 Core Types
 
-```go
+```go ignore
 // types/error.go
 type OperationError struct {
-    Op  string
-    Err error
+    op  string
+    err error
 }
 
-func (e *OperationError) Error() string
-func (e *OperationError) Unwrap() error
-func (e *OperationError) IsInternalError() bool
+func (oe OperationError) Error() string
+func (oe OperationError) Unwrap() error
+func (oe OperationError) IsInternalError()
 ```
 
 ### 6.2 Sentinel Errors
 
-```go
-var (
-    ErrNotImplemented       = errors.New("not implemented")
-    ErrServiceNotRegistered = errors.New("service not registered")
-    IterateDone             = errors.New("iterate done")  // not a real error
-)
-```
+| Error | Meaning |
+|-------|---------|
+| `types.ErrNotImplemented` | The provider does not support the operation. |
+| `types.IterateDone` | The iterator has no more items. This is not a failure. |
+| `services.ErrServiceNotRegistered` | The provider package was not imported. |
+| `services.ErrObjectNotExist` | The object does not exist. |
+| `services.ErrPermissionDenied` | The provider denied access. |
+
+Compare them with `errors.Is`, because operations return them wrapped.
 
 ### 6.3 Service-Specific Errors
 
-Each service maps SDK-native errors to standard `go-storage` error codes in its `errors.go`:
+Each service maps SDK-native errors to standard `go-storage` error codes. The adapter also records the operation and path:
 
-```go
-// services/s3/errors.go
-func (s *Storage) formatError(op string, err error, args ...interface{}) error {
+```go ignore
+// services/s3/utils.go (shortened)
+func formatError(err error) error {
+    e := &smithy.GenericAPIError{}
+    if errors.As(err, &e) {
+        switch e.Code {
+        case "NoSuchKey", "NotFound":
+            return fmt.Errorf("%w: %v", services.ErrObjectNotExist, err)
+        case "AccessDenied":
+            return fmt.Errorf("%w: %v", services.ErrPermissionDenied, err)
+        }
+    }
+    return fmt.Errorf("%w: %v", services.ErrUnexpected, err)
+}
+
+func (s *Storage) formatError(op string, err error, path ...string) error {
     if err == nil {
         return nil
     }
-    var ae smithy.APIError
-    if errors.As(err, &ae) {
-        switch ae.ErrorCode() {
-        case "NoSuchKey":
-            return services.ErrObjectNotExist.WithStack(err)
-        case "AccessDenied":
-            return services.ErrPermissionDenied.WithStack(err)
-        }
-    }
-    return services.ErrUnexpected.WithStack(err)
+    return services.StorageError{Op: op, Err: formatError(err), Storager: s, Path: path}
 }
 ```
 
@@ -541,7 +548,7 @@ Iterators provide **uniform, lazy, paginated** access to lists of objects, stora
 
 ### 7.1 Interface
 
-```go
+```go ignore
 type NextObjectFunc func(ctx context.Context, page *ObjectPage) error
 
 type ObjectIterator struct {
@@ -648,16 +655,16 @@ for {
 
 At program startup, each service's `init()` function registers itself:
 
-```go
+```go ignore
 // services/s3/generated.go (generated)
 func init() {
-    services.RegisterFactory("s3", &Factory{})
+    services.RegisterFactory(Type, &Factory{})
 }
 ```
 
 Three maps are maintained in `services/`:
 
-```go
+```go ignore
 var factoryRegistry    map[string]func() Factory
 var servicerFnMap      map[string]NewServicerFunc
 var storagerFnMap      map[string]NewStoragerFunc
@@ -674,7 +681,7 @@ and allocate them inside the constructor.
 // From a connection string (most common)
 store, err := services.NewStoragerFromString(
     "s3://my-bucket/workdir?force_path_style=true",
-    pairs.WithCredential(cred),
+    pairs.WithCredential(credential),
 )
 
 // From a configuration map, with credentials supplied separately
@@ -683,10 +690,10 @@ opts := map[string]interface{}{
     "work_dir":         "/workdir/",
     "force_path_style": true,
 }
-store, err = services.NewStoragerFromMap("s3", opts, pairs.WithCredential(cred))
+store, err = services.NewStoragerFromMap("s3", opts, pairs.WithCredential(credential))
 
 // Two-step via factory (most control)
-f, err := services.NewFactory("s3", pairs.WithCredential(cred))
+f, err := services.NewFactory("s3", pairs.WithCredential(credential))
 svc, err := f.NewServicer()
 store, err = svc.Get("my-bucket")
 ```
@@ -766,7 +773,7 @@ Output: `types/*.generated.go`, `pairs/generated.go`.
 
 Each service has its own mini-generator at `services/<name>/internal/cmd/`:
 
-```go
+```go ignore
 // services/s3/internal/cmd/main.go
 func main() {
     def.GenerateService(Metadata, "generated.go")
@@ -780,7 +787,7 @@ Output: `services/s3/generated.go`.
 
 The heart of per-service generation. The developer declares exactly what the service supports. All 27 services in this repository use this V2 generator — there are no legacy `service.toml` files.
 
-```go
+```go ignore
 var Metadata = def.Metadata{
     Name: "s3",
 
@@ -863,24 +870,29 @@ services/s3/
 └── errors.go                 HAND-WRITTEN: error mapping
 ```
 
-The generated public wrapper calls the private method. For example:
+The generated public wrapper calls the private method. If `meta.go` does not
+declare the operation, the wrapper returns
+`types.NewOperationNotImplementedError` instead. For example:
 
-```go
+```go ignore
 // generated.go  (DO NOT EDIT)
-func (s *Storage) Read(path string, w io.Writer, pairs ...Pair) (int64, error) {
+func (s *Storage) Read(path string, w io.Writer, pairs ...types.Pair) (n int64, err error) {
     ctx := context.Background()
     return s.ReadWithContext(ctx, path, w, pairs...)
 }
 
-func (s *Storage) ReadWithContext(ctx context.Context, path string, w io.Writer, pairs ...Pair) (n int64, err error) {
-    if !s.features.Read {
-        return 0, services.NewOperationNotImplementedError("read")
-    }
-    opt, err := s.parseStorageReadPairs(pairs...)
+func (s *Storage) ReadWithContext(ctx context.Context, path string, w io.Writer, pairs ...types.Pair) (n int64, err error) {
+    defer func() {
+        err = s.formatError("read", err, path)
+    }()
+    // Explicit pairs come first, followed by the operation defaults.
+    pairs = append(pairs[:len(pairs):len(pairs)], s.defaultPairs.Read...)
+    var opt pairStorageRead
+    opt, err = s.parsePairStorageRead(pairs)
     if err != nil {
-        return 0, err
+        return
     }
-    return s.read(ctx, path, w, opt)
+    return s.read(ctx, strings.ReplaceAll(path, "\\", "/"), w, opt)
 }
 
 // storage.go  (hand-written)
@@ -1008,8 +1020,8 @@ r = iowrap.CallbackReadCloser(r, func(bs []byte) {
     atomic.AddInt64(&bytesRead, int64(len(bs)))
 })
 
-// Wrap a writer with a size limit
-w = iowrap.LimitWriter(w, maxBytes)
+// Stop reading after maxBytes
+r = iowrap.LimitReadCloser(r, maxBytes)
 ```
 
 ---

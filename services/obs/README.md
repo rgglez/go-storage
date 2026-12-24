@@ -4,7 +4,7 @@ OBS(Huawei Object Storage Service) service support for [go-storage](https://gith
 
 ## Install
 
-```go
+```bash
 go get github.com/rgglez/go-storage/services/obs/v2
 ```
 

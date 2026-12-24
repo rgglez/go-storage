@@ -105,7 +105,7 @@ Customer-provided key (AES-256):
 
 ```go
 n, err := sto.Write("path", r, size,
-    azblob.WithEncryptionKey([]byte{...32 bytes...}),
+    azblob.WithEncryptionKey(key), // 32 bytes
     azblob.WithEncryptionScope("my-scope"),
 )
 ```

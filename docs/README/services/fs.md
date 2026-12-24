@@ -82,19 +82,37 @@ The `fs` backend recognizes these special paths regardless of `work_dir`:
 ## Example: Copy a local file
 
 ```go
-sto, _ := fs.NewStorager(ps.WithWorkDir("/tmp"))
+import (
+    "bytes"
 
-// Read
-r, _, _ := sto.Read("input.txt", nil)
+    "github.com/rgglez/go-storage/services/fs/v4"
+    ps "github.com/rgglez/go-storage/v5/pairs"
+)
 
-// Write
-n, _ := sto.Write("output.txt", r, size)
+func copyFile() error {
+    sto, err := fs.NewStorager(ps.WithWorkDir("/tmp"))
+    if err != nil {
+        return err
+    }
 
-// Copy
-_ = sto.(types.Copier).Copy("input.txt", "copy.txt")
+    // Read the content into memory and write it to another file.
+    var buf bytes.Buffer
+    size, err := sto.Read("input.txt", &buf)
+    if err != nil {
+        return err
+    }
+    if _, err = sto.Write("output.txt", &buf, size); err != nil {
+        return err
+    }
 
-// Create directory
-_, _ = sto.(types.Direr).CreateDir("subdir")
+    // Copy the file directly.
+    if err = sto.Copy("input.txt", "copy.txt"); err != nil {
+        return err
+    }
+
+    _, err = sto.CreateDir("subdir")
+    return err
+}
 ```
 
 ## Notes

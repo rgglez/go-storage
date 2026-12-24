@@ -4,7 +4,7 @@ tar services support for [go-storage](https://github.com/rgglez/go-storage)
 
 ## Install
 
-```go
+```bash
 go get github.com/rgglez/go-storage/services/tar
 ```
 

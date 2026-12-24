@@ -7,6 +7,7 @@ For now, we have the following workflows running:
 - auto-merge
 - build-test
 - cross-build
+- docs-test (type-checks the examples in the documentation)
 - unit-test
 - services-test
 

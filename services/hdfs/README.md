@@ -6,28 +6,36 @@ Hadoop Distributed File System (HDFS) support for [go-storage](https://github.co
 
 ## Install
 
-```go
-go get go.beyondstorage.io/services/hdfs
+```bash
+go get github.com/rgglez/go-storage/services/hdfs
 ```
 
 ## Usage
 
 ```go
+package main
+
 import (
 	"log"
-	
-	_ "go.beyondstorage.io/services/hdfs"
-	"go.beyondstorage.io/v5/services"
+	"strings"
+
+	_ "github.com/rgglez/go-storage/services/hdfs"
+	"github.com/rgglez/go-storage/v5/services"
 )
 
 func main() {
-	store, err := services.NewStoragerFromString("hdfs:///path/to/workdir?endpoint=tcp:<host>:<port>")
+	store, err := services.NewStoragerFromString("hdfs:///user/myuser/?endpoint=tcp:namenode.example.com:9000")
 	if err != nil {
 		log.Fatal(err)
 	}
-	
+
 	// Write data from io.Reader into hello.txt
-	n, err := store.Write("hello.txt", r, length)
+	content := "Hello, world"
+	n, err := store.Write("hello.txt", strings.NewReader(content), int64(len(content)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("wrote %d bytes", n)
 }
 ```
 

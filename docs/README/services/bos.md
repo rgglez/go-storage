@@ -55,7 +55,6 @@ store, err := services.NewStoragerFromString(
 | work_dir | `/data/` | Optional key prefix |
 | `credential` | `hmac:AK:SK` | Baidu Cloud access key and secret key |
 | `endpoint` | `https://bj.bcebos.com` | BOS regional endpoint |
-| `location` | `bj` | Optional region (`bj`, `gz`, `su`) |
 
 ## Configuration
 
@@ -65,7 +64,6 @@ store, err := services.NewStoragerFromString(
 | `endpoint` | string | Yes | BOS endpoint URL (e.g. `https://bj.bcebos.com`) |
 | `name` | string | Yes | Bucket name |
 | `work_dir` | string | No | Working directory (key prefix). Defaults to `/` |
-| `location` | string | No | Region (e.g. `bj`, `gz`, `su`) |
 
 ## Supported Interfaces
 

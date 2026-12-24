@@ -6,28 +6,36 @@ Google Drive service support for [go-storage](https://github.com/rgglez/go-stora
 
 ## Install
 
-```go
+```bash
 go get github.com/rgglez/go-storage/services/gdrive
 ```
 
 ## Usage
 
 ```go
+package main
+
 import (
 	"log"
+	"strings"
 
 	_ "github.com/rgglez/go-storage/services/gdrive"
 	"github.com/rgglez/go-storage/v5/services"
 )
 
 func main() {
-	store, err := services.NewStoragerFromString("gdrive://path/to/work_dir?name=<a_meaningful_name>?credential=file:<absolute_path_to_credentials>")
+	store, err := services.NewStoragerFromString("gdrive:///MyFolder/?credential=file:/path/to/credentials.json")
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	// Write data from io.Reader into hello.txt
-	n, err := store.Write("hello.txt", r, length)
+	content := "Hello, world"
+	n, err := store.Write("hello.txt", strings.NewReader(content), int64(len(content)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("wrote %d bytes", n)
 }
 ```
 

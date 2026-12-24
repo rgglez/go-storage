@@ -86,6 +86,23 @@ Run the module suites separately to test transfers.
 - Ensure the PR description clearly describes the problem and solution. Include the relevant issue number if applicable.
 - Add unittest for this bug.
 
+## Did you change an example or a public signature?
+
+Every fenced block marked `go` in the READMEs and in `docs/README` is type-checked
+against the current code. Connection strings in the examples are parsed as well.
+Run the check from the repository root:
+
+```bash
+STORAGE_AUDIT_TEST=on go test -count=1 -run TestDocumentedExamples ./internal/cmd/audit
+```
+
+- A block with a `package` clause must compile as a complete program.
+- Other blocks may omit common imports and use variables such as `store`, `r`,
+  `w`, `ctx`, `size` and `key`. The [test](../../internal/cmd/audit/examples_test.go)
+  lists them.
+- Mark excerpts of internal code as `go ignore`. They are not checked, so
+  compare them with the source by hand.
+
 ## Do you intend to implement a new service?
 
 - `Storager` must be implemented, others can be optional.

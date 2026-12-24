@@ -4,28 +4,36 @@
 
 ## Install
 
-```go
+```bash
 go get github.com/rgglez/go-storage/services/uss/v3
 ```
 
 ## Usage
 
 ```go
+package main
+
 import (
 	"log"
+	"strings"
 
 	_ "github.com/rgglez/go-storage/services/uss/v3"
 	"github.com/rgglez/go-storage/v5/services"
 )
 
 func main() {
-	store, err := services.NewStoragerFromString("uss://bucket_name/path/to/workdir/?credential=hmac:<operator>:<password>")
+	store, err := services.NewStoragerFromString("uss://my-service/data/?credential=hmac:operator:password")
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	// Write data from io.Reader into hello.txt
-	n, err := store.Write("hello.txt", r, length)
+	content := "Hello, world"
+	n, err := store.Write("hello.txt", strings.NewReader(content), int64(len(content)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("wrote %d bytes", n)
 }
 ```
 

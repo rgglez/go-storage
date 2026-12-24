@@ -80,7 +80,8 @@ func probe(dir string, integration bool) (map[string]observation, error) {
 	}
 	cmd.Dir = dir
 	cmd.Stderr = os.Stderr
-	cmd.Env = append(os.Environ(), "GOPROXY=off", "AWS_EC2_METADATA_DISABLED=true",
+	// An emulator configured for integration tests would change the GCS client.
+	cmd.Env = append(os.Environ(), "GOPROXY=off", "STORAGE_EMULATOR_HOST=", "AWS_EC2_METADATA_DISABLED=true",
 		"AWS_CONFIG_FILE="+filepath.Join(tmp, "config"), "AWS_SHARED_CREDENTIALS_FILE="+filepath.Join(tmp, "credentials"))
 	out, err := cmd.Output()
 	if err != nil {

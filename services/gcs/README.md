@@ -6,28 +6,36 @@
 
 ## Install
 
-```go
+```bash
 go get github.com/rgglez/go-storage/services/gcs/v3
 ```
 
 ## Usage
 
 ```go
+package main
+
 import (
 	"log"
+	"strings"
 
 	_ "github.com/rgglez/go-storage/services/gcs/v3"
 	"github.com/rgglez/go-storage/v5/services"
 )
 
 func main() {
-	store, err := services.NewStoragerFromString("gcs://bucket_name/path/to/workdir?credential=file:<absolute_path_to_token_file>&project_id=<google_cloud_project_id>")
+	store, err := services.NewStoragerFromString("gcs://my-bucket/data/?credential=file:/path/to/service-account.json")
 	if err != nil {
 		log.Fatal(err)
 	}
-	
+
 	// Write data from io.Reader into hello.txt
-	n, err := store.Write("hello.txt", r, length)
+	content := "Hello, world"
+	n, err := store.Write("hello.txt", strings.NewReader(content), int64(len(content)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("wrote %d bytes", n)
 }
 ```
 

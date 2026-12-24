@@ -6,28 +6,36 @@
 
 ## Install
 
-```go
+```bash
 go get github.com/rgglez/go-storage/services/oss/v3
 ```
 
 ## Usage
 
 ```go
+package main
+
 import (
 	"log"
+	"strings"
 
 	_ "github.com/rgglez/go-storage/services/oss/v3"
 	"github.com/rgglez/go-storage/v5/services"
 )
 
 func main() {
-	store, err := services.NewStoragerFromString("oss://bucket_name/path/to/workdir?credential=hmac:<access_key>:<secret_key>&endpoint=https:<location>.aliyuncs.com")
+	store, err := services.NewStoragerFromString("oss://my-bucket/data/?credential=hmac:ACCESS_KEY_ID:ACCESS_KEY_SECRET&endpoint=https://oss-cn-hangzhou.aliyuncs.com")
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	// Write data from io.Reader into hello.txt
-	n, err := store.Write("hello.txt", r, length)
+	content := "Hello, world"
+	n, err := store.Write("hello.txt", strings.NewReader(content), int64(len(content)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("wrote %d bytes", n)
 }
 ```
 

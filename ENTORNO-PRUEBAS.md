@@ -1741,3 +1741,40 @@ STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
 Pasó `go vet` en la raíz. La matriz conservó sus 972 filas de datos y solo cambió la columna `docs`.
 
 Una comprobación aparte de las interfaces obsoletas mostró que `*s3.Storage` y `*azblob.Storage` no satisfacen `types.Multiparter`, a diferencia de los tipos de OSS y QingStor. El ejemplo del README queda pendiente para F7.2.
+
+### 2026-12-23 · F7.2 · Ejemplos de la documentación
+
+Se usaron Go 1.27.5, la revisión `7bb842c` con los cambios de F7.2 y los contenedores ya activos de FTP, HDFS e IPFS. No hizo falta instalar software.
+
+[TestDocumentedExamples](internal/cmd/audit/examples_test.go) falló con la documentación anterior y pasó tras corregirla. En una copia del repositorio se introdujeron seis errores: una función inexistente, un argumento de menos, una variable sin usar en un programa completo, una opción desconocida y una credencial y un endpoint no admitidos. La prueba detectó los seis. El programa `examples/multi-backend` se ejecutó con Memory y FS sin errores.
+
+La raíz registró 258 pruebas y subpruebas aprobadas, sin fallos ni omisiones. Esta vez el volumen de CephFS estaba montado y su sonda se ejecutó con `STORAGE_CEPHFS_WORK_DIR=/mnt/gostorage/tests`.
+
+**Ejemplos contra el laboratorio.** Se ejecutaron los programas de los README de S3, MinIO, Azure Blob, GCS, FTP, IPFS y HDFS, cambiando solo la cadena de conexión. OBS, US3, WebDAV y CephFS no tienen un programa así. En los 11 proveedores se ejecutaron además las funciones `upload` y `appendTo` y el bucle de listado del [README](README.md). Se comprobó el contenido leído y se borraron los objetos. Todos pasaron. FTP y WebDAV necesitaron crear antes el directorio de trabajo.
+
+**Suites de integración.** Se ejecutaron en paralelo con `-race` en unos 32 segundos, sin fallos.
+
+| Módulo | Servidor | Pasaron | Omitidas |
+|---|---|---:|---:|
+| S3 | MinIO | 71 | 0 |
+| MinIO | MinIO | 38 | 1 |
+| OBS | MinIO | 48 | 1 |
+| US3 | MinIO | 44 | 2 |
+| Azure Blob | Azurite | 61 | 0 |
+| GCS | fake-gcs-server | 47 | 0 |
+| FTP | vsftpd | 31 | 0 |
+| IPFS | Kubo | 31 | 0 |
+| HDFS | Hadoop 3.4.1 | 41 | 0 |
+| WebDAV | rclone | 39 | 0 |
+| CephFS | MicroCeph en máquina virtual | 42 | 0 |
+
+Se omitió `TestListEmptyDir` en MinIO, OBS y US3 porque esos adaptadores no declaran `CreateDir`, y `TestBucketLookup` en US3 porque requiere la API de UCloud. MinIO no acredita el comportamiento de AWS, Huawei o UCloud, y los emuladores de Azure y GCS tampoco sustituyen a los servicios reales.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+STORAGE_AUDIT_TEST=on go test -mod=readonly -count=1 -run TestDocumentedExamples ./internal/cmd/audit
+# Raíz, con las variables de las sondas de FTP, HDFS e IPFS
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+```
+
+Pasó `go vet` en la raíz y en `examples`. La matriz conservó sus 972 filas de datos.

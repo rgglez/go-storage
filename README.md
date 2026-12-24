@@ -218,8 +218,8 @@ All services live in this monorepo under [`services/`](services/). Each service 
 - Metadata: get `Storager` metadata
 ```go
 meta := store.Metadata()
-_ := meta.GetWorkDir() // Get object WorkDir
-_, ok := meta.GetWriteSizeMaximum() // Get the maximum size for write operation
+workDir := meta.GetWorkDir()
+maximum, ok := meta.GetWriteSizeMaximum() // Largest size accepted by Write, if known
 ```
 - Read: read `Object` content
 ```go
@@ -235,7 +235,10 @@ n, err := store.Write("path", r, 2048)
 ```go
 o, err := store.Stat("path")
 if errors.Is(err, services.ErrObjectNotExist) {
-	// object is not exist
+	return nil // The object does not exist.
+}
+if err != nil {
+	return err
 }
 length, ok := o.GetContentLength() // get the object content length.
 ```
@@ -246,28 +249,38 @@ err := store.Delete("path") // Delete the object "path"
 - List: list `Object` in given prefix or dir
 ```go
 it, err := store.List("path")
+if err != nil {
+	return err
+}
 for {
 	o, err := it.Next()
-	if err != nil && errors.Is(err, types.IterateDone) {
-        // the list is over
-    }
-    length, ok := o.GetContentLength() // get the object content length.
+	if errors.Is(err, types.IterateDone) {
+		break // The list is over.
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Println(o.Path)
 }
 ```
 
 #### Extended operations
 
+Not every provider supports these operations. Check the matching flag in
+`store.Features()` first, or handle `types.ErrNotImplemented`. All methods
+belong to `types.Storager`, so no type assertion is needed.
+
 - Copy: copy a `Object` inside storager
 ```go
-err := store.(Copier).Copy(src, dst) // Copy an object from src to dst.
+err := store.Copy(src, dst) // Copy an object from src to dst.
 ```
 - Move: move a `Object` inside storager
 ```go
-err := store.(Mover).Move(src, dst) // Move an object from src to dst.
+err := store.Move(src, dst) // Move an object from src to dst.
 ```
 - Dir: Dir `Object` support
 ```go
-o, err := store.(Direr).CreateDir("path") // Create a dir object.
+o, err := store.CreateDir("path") // Create a dir object.
 ```
 
 #### HTTP read requests
@@ -297,25 +310,38 @@ method for publishing an object at a public URL.
 
 - Multipart: allow doing multipart uploads
 ```go
-ms := store.(Multiparter)
-
-// Create a multipart object.
-o, err := ms.CreateMultipart("path")
-// Write 1024 bytes from io.Reader into a multipart at index 1
-n, part, err := ms.WriteMultipart(o, r, 1024, 1)
-// Complete a multipart object.
-err := ms.CompleteMultipart(o, []*Part{part})
+func upload(store types.Storager, r io.Reader) error {
+    if !store.Features().CreateMultipart {
+        return types.ErrNotImplemented
+    }
+    o, err := store.CreateMultipart("path")
+    if err != nil {
+        return err
+    }
+    // Write 1024 bytes from io.Reader as the first part. Indexes start at 0.
+    _, part, err := store.WriteMultipart(o, r, 1024, 0)
+    if err != nil {
+        return err
+    }
+    return store.CompleteMultipart(o, []*types.Part{part})
+}
 ```
 - Append: allow appending to an object
 ```go
-as := store.(Appender)
-
-// Create an appendable object.
-o, err := as.CreateAppend("path")
-// Write 1024 bytes from io.Reader.
-n, err := as.WriteAppend(o, r, 1024)
-// Commit an append object.
-err = as.CommitAppend(o)
+func appendTo(store types.Storager, r io.Reader) error {
+    if !store.Features().CreateAppend {
+        return types.ErrNotImplemented
+    }
+    o, err := store.CreateAppend("path")
+    if err != nil {
+        return err
+    }
+    // Write 1024 bytes from io.Reader.
+    if _, err = store.WriteAppend(o, r, 1024); err != nil {
+        return err
+    }
+    return store.CommitAppend(o)
+}
 ```
 - [Block blobs](docs/README/services/azblob.md#block-blobs) let you stage blocks by ID and publish them in a chosen order. Check the corresponding flags in `store.Features()` before using these optional methods.
 
@@ -378,8 +404,8 @@ Self maintained codegen ([`definitions/`](definitions/)) helps to generate all o
 Generated pairs which can be used as API optional arguments.
 
 ```go
-func WithContentMd5(v string) Pair {
-    return Pair{
+func WithContentMd5(v string) types.Pair {
+    return types.Pair{
         Key:   "content_md5",
         Value: v,
     }
@@ -388,7 +414,7 @@ func WithContentMd5(v string) Pair {
 
 Generated object metadata which can be used to get content md5 from object.
 
-```go
+```go ignore
 func (o *Object) GetContentMd5() (string, bool) {
     o.stat()
 

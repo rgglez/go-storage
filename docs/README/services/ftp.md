@@ -64,7 +64,7 @@ store, err := services.NewStoragerFromString(
 |------|------|----------|-------------|
 | `endpoint` | string | No | FTP server address. Format: `tcp:<host>:<port>`. Defaults to `localhost:21` |
 | `credential` | string | No | Authentication. Format: `basic:<user>:<password>`. Defaults to anonymous login |
-| `work_dir` | string | No | Working directory on the FTP server. Defaults to `/` |
+| `work_dir` | string | No | Existing directory on the FTP server. Opening the storage fails if it is missing. Defaults to `/` |
 
 ## Supported Interfaces
 

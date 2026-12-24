@@ -6,28 +6,36 @@
 
 ## Install
 
-```go
-go get go.beyondstorage.io/services/ftp
+```bash
+go get github.com/rgglez/go-storage/services/ftp
 ```
 
 ## Usage
 
 ```go
+package main
+
 import (
 	"log"
+	"strings"
 
-	_ "go.beyondstorage.io/services/ftp"
-	"go.beyondstorage.io/v5/services"
+	_ "github.com/rgglez/go-storage/services/ftp"
+	"github.com/rgglez/go-storage/v5/services"
 )
 
 func main() {
-	store, err := services.NewStoragerFromString("ftp:///path/to/workdir?credential=basic:<user>:<password>&endpoint=tcp:<host>:<port>")
+	store, err := services.NewStoragerFromString("ftp:///pub/?endpoint=tcp:ftp.example.com:21")
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	// Write data from io.Reader into hello.txt
-	n, err := store.Write("hello.txt", r, length)
+	content := "Hello, world"
+	n, err := store.Write("hello.txt", strings.NewReader(content), int64(len(content)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("wrote %d bytes", n)
 }
 ```
 

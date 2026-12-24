@@ -6,28 +6,36 @@
 
 ## Install
 
-```go
-go get go.beyondstorage.io/services/qingstor/v4
+```bash
+go get github.com/rgglez/go-storage/services/qingstor/v4
 ```
 
 ## Usage
 
 ```go
+package main
+
 import (
 	"log"
+	"strings"
 
-	_ "go.beyondstorage.io/services/qingstor/v4"
-	"go.beyondstorage.io/v5/services"
+	_ "github.com/rgglez/go-storage/services/qingstor/v4"
+	"github.com/rgglez/go-storage/v5/services"
 )
 
 func main() {
-	store, err := services.NewStoragerFromString("qingstor://bucket_name/path/to/workdir?credential=hmac:access_key_id:secret_access_key&endpoint=https:qingstor.com")
+	store, err := services.NewStoragerFromString("qingstor://my-bucket/data/?credential=hmac:ACCESS_KEY_ID:SECRET_ACCESS_KEY&endpoint=https://qingstor.com&location=pek3b")
 	if err != nil {
 		log.Fatal(err)
 	}
-	
+
 	// Write data from io.Reader into hello.txt
-	n, err := store.Write("hello.txt", r, length)
+	content := "Hello, world"
+	n, err := store.Write("hello.txt", strings.NewReader(content), int64(len(content)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("wrote %d bytes", n)
 }
 ```
 

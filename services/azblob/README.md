@@ -6,28 +6,36 @@ Azure azblob service support for [go-storage](https://github.com/rgglez/go-stora
 
 ## Install
 
-```go
+```bash
 go get github.com/rgglez/go-storage/services/azblob/v3
 ```
 
 ## Usage
 
 ```go
+package main
+
 import (
 	"log"
+	"strings"
 
 	_ "github.com/rgglez/go-storage/services/azblob/v3"
 	"github.com/rgglez/go-storage/v5/services"
 )
 
 func main() {
-	store, err := services.NewStoragerFromString("azblob://container_name/path/to/workdir?credential=hmac:<account_name>:<account_key>&endpoint=https:<account_name>.<endpoint_suffix>")
+	store, err := services.NewStoragerFromString("azblob://my-container/prefix/?credential=hmac:ACCOUNT_NAME:ACCOUNT_KEY&endpoint=https://ACCOUNT_NAME.blob.core.windows.net")
 	if err != nil {
 		log.Fatal(err)
 	}
-	
+
 	// Write data from io.Reader into hello.txt
-	n, err := store.Write("hello.txt", r, length)
+	content := "Hello, world"
+	n, err := store.Write("hello.txt", strings.NewReader(content), int64(len(content)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("wrote %d bytes", n)
 }
 ```
 

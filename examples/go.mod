@@ -9,7 +9,7 @@ require (
 	github.com/rgglez/go-storage/services/minio v0.0.0-00010101000000-000000000000
 	github.com/rgglez/go-storage/services/oss/v3 v3.0.0-00010101000000-000000000000
 	github.com/rgglez/go-storage/services/s3/v3 v3.0.0-00010101000000-000000000000
-	github.com/rgglez/go-storage/v5 v5.0.0
+	github.com/rgglez/go-storage/v5 v5.0.1
 )
 
 require (
@@ -58,6 +58,8 @@ require (
 )
 
 replace (
+	github.com/rgglez/go-storage/credential => ../credential
+	github.com/rgglez/go-storage/endpoint => ../endpoint
 	github.com/rgglez/go-storage/services/fs/v4 => ../services/fs
 	github.com/rgglez/go-storage/services/kodo/v3 => ../services/kodo
 	github.com/rgglez/go-storage/services/memory => ../services/memory

@@ -23,7 +23,7 @@ import (
 srv, sto, err := gcs.New(
     ps.WithCredential("file:/path/to/service-account.json"),
     ps.WithName("<bucket_name>"),
-    ps.WithProjectID("my-gcp-project"),
+    gcs.WithProjectID("my-gcp-project"),
     ps.WithWorkDir("/optional/prefix/"),
 )
 
@@ -31,14 +31,14 @@ srv, sto, err := gcs.New(
 srv, sto, err := gcs.New(
     ps.WithCredential("base64:<base64-encoded-json>"),
     ps.WithName("<bucket_name>"),
-    ps.WithProjectID("my-gcp-project"),
+    gcs.WithProjectID("my-gcp-project"),
 )
 
 // Using Application Default Credentials (ADC)
 srv, sto, err := gcs.New(
     ps.WithCredential("env"),
     ps.WithName("<bucket_name>"),
-    ps.WithProjectID("my-gcp-project"),
+    gcs.WithProjectID("my-gcp-project"),
 )
 
 // Create Storager only
@@ -143,7 +143,7 @@ Customer-supplied encryption key (CSEK):
 
 ```go
 n, err := sto.Write("path", r, size,
-    gcs.WithEncryptionKey([]byte{...32 bytes...}),
+    gcs.WithEncryptionKey(key), // 32 bytes
 )
 ```
 
