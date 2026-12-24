@@ -149,9 +149,11 @@ type Storager interface {
 	//   - Service DON'T NEED to support copy a non-empty directory or copy files recursively.
 	//   - User NEED to implement copy a non-empty directory and copy recursively by themself.
 	//   - Copy a file to a directory SHOULD return ErrObjectModeInvalid.
+	//
 	// - Copy SHOULD NOT return an error as dst object exists.
 	//   - Service that has native support for overwrite doesn't NEED to check the dst object exists or not.
 	//   - Service that doesn't have native support for overwrite SHOULD check and delete the dst object
+	//
 	// if exists.
 	// - A successful copy opration should be complete, which means the dst object's content and metadata
 	// should be the same as src object.
@@ -164,9 +166,11 @@ type Storager interface {
 	//   - Service DON'T NEED to support copy a non-empty directory or copy files recursively.
 	//   - User NEED to implement copy a non-empty directory and copy recursively by themself.
 	//   - Copy a file to a directory SHOULD return ErrObjectModeInvalid.
+	//
 	// - Copy SHOULD NOT return an error as dst object exists.
 	//   - Service that has native support for overwrite doesn't NEED to check the dst object exists or not.
 	//   - Service that doesn't have native support for overwrite SHOULD check and delete the dst object
+	//
 	// if exists.
 	// - A successful copy opration should be complete, which means the dst object's content and metadata
 	// should be the same as src object.
@@ -225,8 +229,10 @@ type Storager interface {
 	// - If target not exists, CreateLink will still create a link object to path.
 	// - If path exists:
 	//   - If path is a symlink object, CreateLink will remove the symlink object and create a new link object
+	//
 	// to path.
 	//   - If path is not a symlink object, CreateLink will return an ErrObjectModeInvalid error when the
+	//
 	// service does not support overwrite.
 	// - A link object COULD be returned in Stat or List.
 	// - CreateLink COULD implement virtual_link feature when service without native support.
@@ -240,8 +246,10 @@ type Storager interface {
 	// - If target not exists, CreateLink will still create a link object to path.
 	// - If path exists:
 	//   - If path is a symlink object, CreateLink will remove the symlink object and create a new link object
+	//
 	// to path.
 	//   - If path is not a symlink object, CreateLink will return an ErrObjectModeInvalid error when the
+	//
 	// service does not support overwrite.
 	// - A link object COULD be returned in Stat or List.
 	// - CreateLink COULD implement virtual_link feature when service without native support.
@@ -281,6 +289,7 @@ type Storager interface {
 	// - Delete only delete one and only one object.
 	//   - Service DON'T NEED to support remove all.
 	//   - User NEED to implement remove_all by themself.
+	//
 	// - Delete is idempotent.
 	//   - Successful delete always return nil error.
 	//   - Delete SHOULD never return ObjectNotExist
@@ -293,6 +302,7 @@ type Storager interface {
 	// - Delete only delete one and only one object.
 	//   - Service DON'T NEED to support remove all.
 	//   - User NEED to implement remove_all by themself.
+	//
 	// - Delete is idempotent.
 	//   - Successful delete always return nil error.
 	//   - Delete SHOULD never return ObjectNotExist
@@ -354,9 +364,11 @@ type Storager interface {
 	//   - Service DON'T NEED to support move a non-empty directory.
 	//   - User NEED to implement move a non-empty directory by themself.
 	//   - Move a file to a directory SHOULD return ErrObjectModeInvalid.
+	//
 	// - Move SHOULD NOT return an error as dst object exists.
 	//   - Service that has native support for overwrite doesn't NEED to check the dst object exists or not.
 	//   - Service that doesn't have native support for overwrite SHOULD check and delete the dst object
+	//
 	// if exists.
 	// - A successful move operation SHOULD be complete, which means the dst object's content and metadata
 	// should be the same as src object.
@@ -369,9 +381,11 @@ type Storager interface {
 	//   - Service DON'T NEED to support move a non-empty directory.
 	//   - User NEED to implement move a non-empty directory by themself.
 	//   - Move a file to a directory SHOULD return ErrObjectModeInvalid.
+	//
 	// - Move SHOULD NOT return an error as dst object exists.
 	//   - Service that has native support for overwrite doesn't NEED to check the dst object exists or not.
 	//   - Service that doesn't have native support for overwrite SHOULD check and delete the dst object
+	//
 	// if exists.
 	// - A successful move operation SHOULD be complete, which means the dst object's content and metadata
 	// should be the same as src object.
@@ -452,12 +466,15 @@ type Storager interface {
 	//
 	// - Write SHOULD support users pass nil io.Reader.
 	//   - Service that has native support for pass nil io.Reader doesn't NEED to check the io.Reader is nil
+	//
 	// or not.
 	//   - Service that doesn't have native support for pass nil io.Reader SHOULD check and create an empty
+	//
 	// io.Reader if it is nil.
 	// - Write SHOULD NOT return an error as the object exist.
 	//   - Service that has native support for overwrite doesn't NEED to check the object exists or not.
 	//   - Service that doesn't have native support for overwrite SHOULD check and delete the object if exists.
+	//
 	// - A successful write operation SHOULD be complete, which means the object's content and metadata
 	// should be the same as specified in write request.
 	Write(path string, r io.Reader, size int64, pairs ...Pair) (n int64, err error)
@@ -467,12 +484,15 @@ type Storager interface {
 	//
 	// - Write SHOULD support users pass nil io.Reader.
 	//   - Service that has native support for pass nil io.Reader doesn't NEED to check the io.Reader is nil
+	//
 	// or not.
 	//   - Service that doesn't have native support for pass nil io.Reader SHOULD check and create an empty
+	//
 	// io.Reader if it is nil.
 	// - Write SHOULD NOT return an error as the object exist.
 	//   - Service that has native support for overwrite doesn't NEED to check the object exists or not.
 	//   - Service that doesn't have native support for overwrite SHOULD check and delete the object if exists.
+	//
 	// - A successful write operation SHOULD be complete, which means the object's content and metadata
 	// should be the same as specified in write request.
 	WriteWithContext(ctx context.Context, path string, r io.Reader, size int64, pairs ...Pair) (n int64, err error)
