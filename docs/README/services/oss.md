@@ -62,6 +62,7 @@ store, err := services.NewStoragerFromString(
 | work_dir | `/data/` | Optional key prefix |
 | `credential` | `hmac:ID:SECRET` or `env` | Static HMAC keys or STS env-var credentials |
 | `endpoint` | `https://oss-cn-hangzhou.aliyuncs.com` | OSS regional endpoint URL |
+| `location` | `cn-hangzhou` | Region used to sign requests. Only needed for other endpoints |
 
 ## Configuration
 
@@ -69,8 +70,34 @@ store, err := services.NewStoragerFromString(
 |------|------|----------|-------------|
 | `credential` | string | Yes | Authentication method. See [Credential formats](#credential-formats) below |
 | `endpoint` | string | Yes | OSS endpoint URL (e.g. `https://oss-cn-hangzhou.aliyuncs.com`) |
+| `location` | string | See below | Region used to sign requests, without the `oss-` prefix (e.g. `cn-hangzhou`). See [Signature version](#signature-version) |
 | `name` | string | Yes | Bucket name |
 | `work_dir` | string | No | Working directory (key prefix). Defaults to `/` |
+
+### Signature version
+
+The adapter signs with V4 when it knows the region. It reads the region from
+regional endpoints such as `https://oss-us-west-1.aliyuncs.com`, including the
+`-internal` ones. With any other endpoint, such as a custom domain, transfer
+acceleration, dual-stack or finance cloud, set `location`:
+
+```go
+sto, err := oss.NewStorager(
+    ps.WithCredential("hmac:<access_key_id>:<access_key_secret>"),
+    ps.WithEndpoint("https://files.example.com"),
+    ps.WithLocation("us-west-1"),
+    ps.WithName("<bucket_name>"),
+)
+```
+
+Without a region the adapter falls back to V1. Alibaba Cloud
+[discontinued V1](https://www.alibabacloud.com/en/notice/notice_on_the_discontinuation_of_the_oss_v1_signature_algorithm_40f)
+for new accounts and new buckets in 2025, so those requests fail with
+`V1 signature is forbidden`. An explicit `location` takes precedence over the
+endpoint and must match the region of the bucket.
+
+V4 URLs are valid for seven days at most. Longer periods return
+`services.ErrRestrictionDissatisfied`.
 
 ### Credential formats
 

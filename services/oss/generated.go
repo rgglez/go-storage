@@ -136,6 +136,7 @@ type Factory struct {
 	defaultStoragePairs *types.DefaultStoragePairs
 	EnableVirtualDir    bool
 	Endpoint            string
+	Location            string
 	Name                string
 	WorkDir             string
 }
@@ -150,6 +151,7 @@ func (f *Factory) FromString(conn string) (err error) {
 		"default_storage_pairs": "types.DefaultStoragePairs",
 		"enable_virtual_dir":    "bool",
 		"endpoint":              "string",
+		"location":              "string",
 		"name":                  "string",
 		"work_dir":              "string",
 	}, nil)
@@ -198,6 +200,9 @@ func (f *Factory) setOption(key string, value interface{}, strict bool) error {
 		expected = "bool"
 	case "endpoint":
 		f.Endpoint, ok = value.(string)
+		expected = "string"
+	case "location":
+		f.Location, ok = value.(string)
 		expected = "string"
 	case "name":
 		f.Name, ok = value.(string)

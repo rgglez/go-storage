@@ -86,7 +86,7 @@ describe the rest.
 | [obs](services/obs.md) | `Write` accepts up to 5 GiB. |
 | [ocios](services/ocios.md) | API key profiles and commercial regions only. No session tokens or instance principals. |
 | [onedrive](services/onedrive.md) | `Write` rejects a whole-file MD5. |
-| [oss](services/oss.md) | `Write` accepts up to 5 GiB. `CreateAppend` deletes the existing object. |
+| [oss](services/oss.md) | `Write` accepts up to 5 GiB. `CreateAppend` deletes the existing object. Endpoints that do not name the region need `location`, or new buckets reject the requests. |
 | [qingstor](services/qingstor.md) | `Write` accepts up to 5 GiB. Part listings cannot be resumed. `CreateAppend` deletes the existing object. |
 | [s3](services/s3.md) | `Write` and `Copy` accept up to 5 GiB. `Servicer.Get` does not check that the bucket exists. |
 | [storj](services/storj.md) | Needs a serialized access grant. Hosted satellites and QUIC were not tested. |

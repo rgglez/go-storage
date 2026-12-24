@@ -34,6 +34,7 @@ var Metadata = def.Metadata{
 	Factory: []def.Pair{
 		def.PairCredential,
 		def.PairEndpoint,
+		def.PairLocation,
 		def.PairName,
 		def.PairWorkDir,
 	},

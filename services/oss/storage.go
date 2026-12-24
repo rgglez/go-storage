@@ -718,45 +718,26 @@ func (s *Storage) writeAppend(ctx context.Context, o *types.Object, r io.Reader,
 }
 
 func (s *Storage) querySignHTTPRead(ctx context.Context, path string, expire time.Duration, opt pairStorageQuerySignHTTPRead) (req *http.Request, err error) {
-	rp := s.getAbsPath(path)
-	signedURL, err := s.bucket.SignURL(rp, oss.HTTPGet, int64(expire.Seconds()))
-	if err != nil {
-		return
-	}
-	req, err = http.NewRequest("GET", signedURL, nil)
-	return
+	return s.signRequest(ctx, s.getAbsPath(path), oss.HTTPGet, expire, nil, nil)
 }
 
 func (s *Storage) querySignHTTPWrite(ctx context.Context, path string, size int64, expire time.Duration, opt pairStorageQuerySignHTTPWrite) (req *http.Request, err error) {
-	rp := s.getAbsPath(path)
-
-	options := make([]oss.Option, 0, 2)
+	// OSS signatures include Content-MD5 and Content-Type, so the client must
+	// replay these headers verbatim, and must not send them at all when they
+	// were not signed.
+	h := make(http.Header)
 	if opt.HasContentMd5 {
-		options = append(options, oss.ContentMD5(opt.ContentMd5))
+		h.Set("Content-MD5", opt.ContentMd5)
 	}
 	if opt.HasContentType {
-		options = append(options, oss.ContentType(opt.ContentType))
+		h.Set("Content-Type", opt.ContentType)
 	}
-
-	signedURL, err := s.bucket.SignURL(rp, oss.HTTPPut, int64(expire.Seconds()), options...)
+	req, err = s.signRequest(ctx, s.getAbsPath(path), oss.HTTPPut, expire, h, nil)
 	if err != nil {
-		return
-	}
-	req, err = http.NewRequest("PUT", signedURL, nil)
-	if err != nil {
-		return
-	}
-	// OSS v1 signatures include Content-MD5 and Content-Type in the string to
-	// sign, so the client must replay these headers verbatim, and must not send
-	// them at all when they were not signed.
-	if opt.HasContentMd5 {
-		req.Header.Set("Content-MD5", opt.ContentMd5)
-	}
-	if opt.HasContentType {
-		req.Header.Set("Content-Type", opt.ContentType)
+		return nil, err
 	}
 	req.ContentLength = size
-	return
+	return req, nil
 }
 
 func (s *Storage) writeMultipart(ctx context.Context, o *types.Object, r io.Reader, size int64, index int, opt pairStorageWriteMultipart) (n int64, part *types.Part, err error) {

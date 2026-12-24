@@ -1054,3 +1054,14 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 **Límites.** No se ha comprobado contra Azure. La escritura no es atómica: un fallo deja el archivo con su tamaño final y ceros en los rangos que faltan. Está descrito en la [ficha](docs/README/services/azfile.md#writing-files), y la comprobación real en [CONTRIBUTING.md](docs/README/CONTRIBUTING.md).
 
 **Siguiente paso.** Integrar la rama en `master` y publicar las versiones de [F7.4](#2026-12-23--f74--preparación-de-la-publicación).
+
+### 2026-12-24 · Firma V4 de OSS
+
+**Completada con pruebas locales** en `maintenance/api-audit` sobre `5284101`. El adaptador solo firmaba con V1, que Alibaba Cloud [retiró](https://www.alibabacloud.com/en/notice/notice_on_the_discontinuation_of_the_oss_v1_signature_algorithm_40f) en 2025 para cuentas y buckets nuevos.
+
+- **Región.** [El cliente](services/oss/utils.go) firma con V4 si conoce la región. La deduce del endpoint regional o la recibe con el par `location`, que es nuevo en OSS.
+- **Compatibilidad.** Los endpoints que no indican la región siguen con V1 si no se define `location`: dominios propios, aceleración, doble pila y nube financiera. Los buckets antiguos detrás de esos endpoints no cambian.
+- **SDK.** Se actualizó de v3.0.1 a v3.0.2. La versión anterior no admite V4 en las URL y las habría devuelto sin firmar.
+- **Caducidad.** Las URL con V4 duran siete días como máximo. Un plazo mayor devuelve `ErrRestrictionDissatisfied`. Las URL de lectura y escritura exigen además un segundo como mínimo, igual que las demás.
+
+**Límites.** No se ha comprobado contra OSS. La prueba con la cuenta real está prevista para el 29 de diciembre de 2026, con los pasos de la [sección 7.1](ENTORNO-PRUEBAS.md#71-preparación-de-las-cuentas-reales).

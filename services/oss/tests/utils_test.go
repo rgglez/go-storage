@@ -31,6 +31,7 @@ func setupTest(t *testing.T) types.Storager {
 		ps.WithCredential(os.Getenv("STORAGE_OSS_CREDENTIAL")),
 		ps.WithName(os.Getenv("STORAGE_OSS_NAME")),
 		ps.WithEndpoint(os.Getenv("STORAGE_OSS_ENDPOINT")),
+		ps.WithLocation(os.Getenv("STORAGE_OSS_LOCATION")),
 		ps.WithWorkDir("/"+uuid.New().String()+"/"),
 		ps.WithEnableVirtualDir(),
 	)

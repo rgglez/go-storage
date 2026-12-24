@@ -39,6 +39,7 @@ No exported API was removed or changed since the published versions. Some behavi
 - Signed HTTP deletion and multipart requests for S3, OSS and QingStor.
 - Resumable listings in more services. See the continuation contract in [ARCHITECTURE.md](ARCHITECTURE.md#72-continuable-interface).
 - [SERVICE-STATUS.md](SERVICE-STATUS.md) defines the Alpha, Beta and Stable rules. Twelve services, including S3, move from Stable to Beta until they are tested against the real provider.
+- `services/oss`: the `location` pair sets the signing region for custom domains and other endpoints that do not name it.
 
 ### Changed
 
@@ -48,6 +49,7 @@ No exported API was removed or changed since the published versions. Some behavi
 - Listings: restart any listing saved with a continuation token from an earlier version.
 - `services/minio`, `services/cos`: a leading slash in a path selects the bucket root, as in the other services.
 - `services/azfile`: `NewStorager` no longer tries to create the root directory.
+- `services/oss`: requests are signed with V4 when the region is known. Signed URLs then last seven days at most, and all signed URLs need at least one second.
 
 ### Fixed
 
@@ -62,6 +64,7 @@ No exported API was removed or changed since the published versions. Some behavi
 - Windows: `tar://` and `zip://` connection strings accept paths with a drive letter.
 - `services/azfile`: `Write` sent the file in a single range, but Azure accepts up to 4 MiB per range. Larger files are now split into ranges.
 - `services/azfile`: `Write` sent an empty body when the SDK retried a failed range.
+- `services/oss`: new accounts and buckets rejected every request because the adapter only signed with V1.
 
 ## 2026-07-23
 

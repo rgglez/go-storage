@@ -297,6 +297,7 @@ store, err := services.NewStoragerFromString(
 | Credential | `credential` | `hmac:<access_key_id>:<access_key_secret>` or `env` |
 | Bucket | `name` (path component) | Bucket name — place it immediately after `://` |
 | Endpoint | `endpoint` | OSS regional endpoint URL |
+| Region | `location` | Only for endpoints that do not name the region, such as custom domains. See [Signature version](services/oss.md#signature-version) |
 
 **Optional parameters for OSS**
 

@@ -42,7 +42,7 @@ func TestQuerySignHTTPWriteContentType(t *testing.T) {
 	store := newTestStorager(t)
 
 	var withCT, withoutCT = func() (a, b string) {
-		// Expires is second-granular: retry so a tick between the two calls
+		// The date is second-granular: retry so a tick between the two calls
 		// cannot be mistaken for a signature difference.
 		for i := 0; i < 3; i++ {
 			reqA, err := store.QuerySignHTTPWrite("hello.txt", 42, time.Hour, pairs.WithContentType("image/png"))
@@ -62,11 +62,11 @@ func TestQuerySignHTTPWriteContentType(t *testing.T) {
 			}
 
 			qa, qb := reqA.URL.Query(), reqB.URL.Query()
-			if qa.Get("Expires") == qb.Get("Expires") {
-				return qa.Get("Signature"), qb.Get("Signature")
+			if qa.Get("x-oss-date") == qb.Get("x-oss-date") {
+				return qa.Get("x-oss-signature"), qb.Get("x-oss-signature")
 			}
 		}
-		t.Fatal("Expires kept drifting between calls")
+		t.Fatal("The date kept drifting between calls")
 		return "", ""
 	}()
 

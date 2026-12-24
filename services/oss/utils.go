@@ -18,7 +18,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	neturl "net/url"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/aliyun/aliyun-oss-go-sdk/oss"
@@ -164,11 +166,36 @@ func (f *Factory) newService() (srv *Service, err error) {
 		copts = append(copts, oss.SecurityToken(at))
 	}
 
+	// OSS rejects signature V1 on new buckets. V4 needs the region.
+	region := f.Location
+	if region == "" {
+		region = endpointRegion(url)
+	}
+	if region != "" {
+		copts = append(copts, oss.Region(region), oss.AuthVersion(oss.AuthV4))
+	}
+
 	srv.service, err = oss.New(url, ak, sk, copts...)
 	if err != nil {
 		return nil, err
 	}
 	return
+}
+
+var regionalHost = regexp.MustCompile(`^oss-([a-z]{2}-[a-z]+(?:-[0-9]+)?)(?:-internal)?\.aliyuncs\.com$`)
+
+// endpointRegion returns the region of a regional endpoint, or an empty string
+// if the host does not identify it. Finance endpoints use a different name.
+func endpointRegion(endpoint string) string {
+	u, err := neturl.Parse(endpoint)
+	if err != nil {
+		return ""
+	}
+	m := regionalHost.FindStringSubmatch(u.Hostname())
+	if m == nil || strings.HasSuffix(m[1], "finance") {
+		return ""
+	}
+	return m[1]
 }
 
 // All available storage classes are listed here.

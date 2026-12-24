@@ -26,7 +26,8 @@ func (s *Storage) signRequest(ctx context.Context, key string, method oss.HTTPMe
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if expire < time.Second {
+	// OSS accepts V4 URLs for seven days at most.
+	if expire < time.Second || s.bucket.GetConfig().AuthVersion == oss.AuthV4 && expire > 7*24*time.Hour {
 		return nil, services.ErrRestrictionDissatisfied
 	}
 	for name := range headers {

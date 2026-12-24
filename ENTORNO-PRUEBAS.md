@@ -640,7 +640,7 @@ Pasos para probar Amazon S3, Azure Blob, Azure Files, Alibaba Cloud OSS, Google 
 | --- | --- | --- |
 | [Amazon S3](#amazon-s3) | Bucket, usuario IAM y clave de acceso | Ninguna |
 | [Azure Blob y Azure Files](#azure-blob-y-azure-files) | Una cuenta de almacenamiento con un contenedor y un recurso compartido | Sirve la misma cuenta para ambos |
-| [Alibaba Cloud OSS](#alibaba-cloud-oss) | Bucket, usuario RAM y clave de acceso | **Bloqueado en buckets nuevos** por la versión de firma |
+| [Alibaba Cloud OSS](#alibaba-cloud-oss) | Bucket, usuario RAM y clave de acceso | Región fuera de China continental |
 | [Google Cloud Storage](#google-cloud-storage) | Proyecto con facturación, bucket y cuenta de servicio | La organización puede impedir crear claves |
 | [Google Drive](#google-drive) | Cliente OAuth y token de renovación | No sirve una cuenta de servicio. El token caduca a los 7 días |
 
@@ -732,10 +732,7 @@ El endpoint se escribe `https:servidor`, sin `//`. No hace falta instalar ningun
 
 #### Alibaba Cloud OSS
 
-**Bloqueo conocido.** El [adaptador](services/oss/utils.go) firma con V1, el valor predeterminado de su SDK. Alibaba Cloud [retiró esa firma](https://www.alibabacloud.com/en/notice/notice_on_the_discontinuation_of_the_oss_v1_signature_algorithm_40f) para las cuentas nuevas desde el 1 de marzo de 2025 y para los [buckets nuevos](https://www.alibabacloud.com/help/en/oss/developer-reference/guidelines-for-upgrading-v1-signatures-to-v4-signatures) desde el 1 de septiembre de 2025. Con un bucket creado ahora se espera un error 403 `V1 signature is forbidden`. Antes de probar hay que hacer una de estas dos cosas:
-
-- Adaptar el módulo a la firma V4. Es lo recomendable, porque el problema afecta a cualquier usuario con un bucket nuevo.
-- Usar un bucket vacío creado antes de septiembre de 2025, si existe. Solo comprobaría el comportamiento con V1.
+**Firma.** Alibaba Cloud [retiró la firma V1](https://www.alibabacloud.com/en/notice/notice_on_the_discontinuation_of_the_oss_v1_signature_algorithm_40f) para las cuentas nuevas desde el 1 de marzo de 2025 y para los [buckets nuevos](https://www.alibabacloud.com/help/en/oss/developer-reference/guidelines-for-upgrading-v1-signatures-to-v4-signatures) desde el 1 de septiembre de 2025. El adaptador firma con V4 cuando conoce la región, que deduce del endpoint regional. Conviene usar un bucket nuevo, porque confirma que se acepta V4.
 
 Pasos en la cuenta:
 
@@ -822,7 +819,7 @@ probar_cuenta() (
 | `SignatureDoesNotMatch`, `RequestTimeTooSkewed` o `AuthenticationFailed` | Clave mal copiada o reloj desviado |
 | `PermanentRedirect` o `AuthorizationHeaderMalformed` en S3 | La región no coincide con la del bucket |
 | `KeyBasedAuthenticationNotPermitted` en Azure | Acceso con clave de cuenta desactivado |
-| `V1 signature is forbidden` en OSS | Bucket nuevo con la firma V1 |
+| `V1 signature is forbidden` en OSS | Endpoint sin región. Usar el regional o definir `STORAGE_OSS_LOCATION` |
 | `PublicEndpointForbidden` en OSS | Bucket en China continental |
 | `invalid_grant` en Google Drive | Token caducado o revocado |
 | `accessNotConfigured` en Google Drive | API sin habilitar en el proyecto del cliente OAuth |
@@ -2009,3 +2006,14 @@ go vet ./... && go test -race -count=1 ./...
 El servidor HTTP simulado rechaza ahora los rangos de más de 4 MiB y los MD5 incorrectos. Con el código anterior, [TestWriteRanges](services/azfile/service_test.go) falló con 4 MiB + 1 byte, 8 MiB y 8 MiB + 1 byte, y también con una entrada corta. `TestWriteRetry` mostró cuerpos vacíos en los reintentos. Con el cambio pasan todas.
 
 No requiere instalar nada ni usa el laboratorio. No se ha probado contra Azure.
+
+### 2026-12-24 · Firma V4 de OSS
+
+```bash
+(cd services/oss && go vet ./... && go test -race -count=1 ./...)
+```
+
+- **Unitarias.** [Las pruebas de firma](services/oss/signature_test.go) fallaron con el código anterior y pasan con el cambio. Comprueban la versión, la región y la caducidad en cabeceras y URL.
+- **OSS Emulator.** Con una instancia temporal como la de la [sección 4.2](#42-repetir-la-prueba-con-datos-aislados), en el puerto 18080, pasaron el subconjunto compatible de `TestStorage` y `TestResumeListing`: 26 pruebas y subpruebas con V1 y otras 26 con V4 (`STORAGE_OSS_LOCATION=us-west-1`). El emulador no valida las firmas.
+
+La aceptación de la firma solo puede confirmarse con OSS, según la [sección 7.1](#alibaba-cloud-oss). No se instaló ningún programa. Go descargó el SDK v3.0.2.
