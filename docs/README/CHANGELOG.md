@@ -60,10 +60,8 @@ No exported API was removed or changed since the published versions. Some behavi
 - `services/bos`: `Stat` of a missing object now returns `ErrObjectNotExist`.
 - Windows: OneDrive, FTP, HDFS, Azure Files, Storj and IPFS applied Windows path rules to remote paths. OneDrive could not read or write any object.
 - Windows: `tar://` and `zip://` connection strings accept paths with a drive letter.
-
-### Known limitations
-
-- `services/azfile`: `Write` sends the file in a single range. Azure accepts up to 4 MiB per range, so larger files are expected to fail after the destination has been created or replaced.
+- `services/azfile`: `Write` sent the file in a single range, but Azure accepts up to 4 MiB per range. Larger files are now split into ranges.
+- `services/azfile`: `Write` sent an empty body when the SDK retried a failed range.
 
 ## 2026-07-23
 

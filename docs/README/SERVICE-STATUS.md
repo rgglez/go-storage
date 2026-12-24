@@ -69,7 +69,7 @@ describe the rest.
 | Service | Restrictions |
 |---|---|
 | [azblob](services/azblob.md) | `Write` accepts up to 5,000 MiB. Copy, multipart, block and page operations reject customer-provided keys. `Servicer.Get` does not check that the container exists. |
-| [azfile](services/azfile.md) | `Write` sends the whole file as one range, and Azure accepts [at most 4 MiB per range](https://learn.microsoft.com/en-us/rest/api/storageservices/put-range). Use the append operations for larger files. Appends need a single writer. |
+| [azfile](services/azfile.md) | `Write` replaces files in place, so an interrupted transfer can leave a partial file. Appends need a single writer. |
 | [bos](services/bos.md) | `Write` accepts up to 5 GiB. Pending uploads cannot be resumed with a listing token. |
 | [cephfs](services/cephfs.md) | Linux kernel mount only. Append needs a single writer. `Delete` is not recursive. |
 | [cos](services/cos.md) | `Copy` accepts up to 5 GB and rejects appendable objects. `CreateAppend` deletes the existing object. |

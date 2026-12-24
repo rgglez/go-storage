@@ -16,6 +16,7 @@ package azfile
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -295,20 +296,39 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 	}
 
 	if size > 0 {
-		body := iowrap.SizedReadSeekCloser(r, size)
-
-		var transactionalMD5 []byte
+		var digest []byte
 		if opt.HasContentMd5 {
-			transactionalMD5, err = base64.StdEncoding.DecodeString(opt.ContentMd5)
+			digest, err = base64.StdEncoding.DecodeString(opt.ContentMd5)
 			if err != nil {
 				return 0, err
 			}
 		}
 
 		// Since `Create' only initializes the file, we need to call `UploadRange' to write the contents to the file.
-		_, err = s.client.NewFileURL(relativePath).UploadRange(ctx, 0, body, transactionalMD5)
-		if err != nil {
-			return 0, err
+		// Buffer each range so that the SDK can rewind it when it retries a request.
+		file := s.client.NewFileURL(relativePath)
+		buf := make([]byte, min(size, azfile.FileMaxUploadRangeBytes))
+		sum := md5.New()
+		for offset := int64(0); offset < size; offset += int64(len(buf)) {
+			buf = buf[:min(size-offset, int64(len(buf)))]
+			if _, err = io.ReadFull(r, buf); err != nil {
+				if err == io.EOF {
+					err = io.ErrUnexpectedEOF
+				}
+				return 0, err
+			}
+			// Azure checks the MD5 of one range. Check the whole content here when it needs several.
+			rangeMD5 := digest
+			if opt.HasContentMd5 && size > azfile.FileMaxUploadRangeBytes {
+				rangeMD5 = nil
+				sum.Write(buf)
+				if offset+int64(len(buf)) == size && !bytes.Equal(sum.Sum(nil), digest) {
+					return 0, errors.New("content does not match content_md5")
+				}
+			}
+			if _, err = file.UploadRange(ctx, offset, bytes.NewReader(buf), rangeMD5); err != nil {
+				return 0, err
+			}
 		}
 	}
 

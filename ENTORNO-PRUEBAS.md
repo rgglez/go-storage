@@ -1789,3 +1789,14 @@ En una copia del repositorio, `make build` terminó bien en los 31 módulos que 
 **Windows.** Se compilaron las pruebas unitarias con `GOOS=windows` y se ejecutaron con Wine 12, sin `-race`. Antes fallaban ftp, onedrive, tar y zip, igual que en GitHub, y después pasaron. También fallaron `TestEvalSymlinks` de FS y `TestReadAndLink` de CephFS por el tratamiento de los enlaces simbólicos en Wine. La primera había pasado en GitHub con Windows. La segunda no se ha ejecutado allí.
 
 No se instaló nada. Los contenedores del proyecto `gostorage-ci` quedaron detenidos y el proyecto `gostorage-lab` no se modificó.
+
+### 2026-12-24 · Escritura por rangos en Azure Files
+
+```bash
+cd services/azfile
+go vet ./... && go test -race -count=1 ./...
+```
+
+El servidor HTTP simulado rechaza ahora los rangos de más de 4 MiB y los MD5 incorrectos. Con el código anterior, [TestWriteRanges](services/azfile/service_test.go) falló con 4 MiB + 1 byte, 8 MiB y 8 MiB + 1 byte, y también con una entrada corta. `TestWriteRetry` mostró cuerpos vacíos en los reintentos. Con el cambio pasan todas.
+
+No requiere instalar nada ni usa el laboratorio. No se ha probado contra Azure.

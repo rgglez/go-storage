@@ -16,6 +16,8 @@ package azfile
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -210,10 +212,20 @@ func fixture(t *testing.T) *Service {
 				status = 200
 			case "range":
 				body, err := io.ReadAll(r.Body)
-				offset := len(data) - len(body)
-				if err != nil || offset < 0 || r.Header.Get("x-ms-range") != fmt.Sprintf("bytes=%d-%d", offset, len(data)-1) || r.Header.Get("x-ms-write") != "update" {
-					t.Errorf("bad range %v", err)
+				var offset, end int
+				_, scanErr := fmt.Sscanf(r.Header.Get("x-ms-range"), "bytes=%d-%d", &offset, &end)
+				if err != nil || scanErr != nil || offset < 0 || end >= len(data) || end-offset+1 != len(body) || r.Header.Get("x-ms-write") != "update" {
+					t.Errorf("bad range %v, %v", err, scanErr)
 					fail(400, "InvalidRange")
+					return
+				}
+				if len(body) > 4<<20 {
+					fail(413, "RequestBodyTooLarge")
+					return
+				}
+				sum := md5.Sum(body)
+				if v := r.Header.Get("Content-MD5"); v != "" && v != base64.StdEncoding.EncodeToString(sum[:]) {
+					fail(400, "Md5Mismatch")
 					return
 				}
 				if string(body) == "abc" && r.Header.Get("Content-MD5") != "kAFQmDzST7DWlj99KOF/cg==" {
@@ -428,5 +440,75 @@ func TestWriteStat(t *testing.T) {
 	}
 	if _, err := s.Stat("file"); !errors.Is(err, services.ErrObjectNotExist) {
 		t.Fatalf("stat after delete: %v", err)
+	}
+}
+
+func TestWriteRanges(t *testing.T) {
+	s, err := fixture(t).Get("share")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const limit = 4 << 20
+	content := make([]byte, 2*limit+1)
+	for i := range content {
+		content[i] = byte(i % 251) // Not a divisor of the range size, so swapped ranges differ.
+	}
+	digest := func(b []byte) types.Pair {
+		sum := md5.Sum(b)
+		return pairs.WithContentMd5(base64.StdEncoding.EncodeToString(sum[:]))
+	}
+	for _, size := range []int{limit, limit + 1, 2 * limit, 2*limit + 1} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			want := content[:size]
+			var seen int
+			n, err := s.Write("file", bytes.NewReader(content), int64(size), digest(want), pairs.WithIoCallback(func(b []byte) { seen += len(b) }))
+			if err != nil || n != int64(size) || seen != size {
+				t.Fatalf("wrote %d, callback saw %d: %v", n, seen, err)
+			}
+			var buf bytes.Buffer
+			if _, err := s.Read("file", &buf); err != nil || !bytes.Equal(buf.Bytes(), want) {
+				t.Fatalf("content differs, read %d bytes: %v", buf.Len(), err)
+			}
+		})
+	}
+	t.Run("short input", func(t *testing.T) {
+		if _, err := s.Write("file", bytes.NewReader(content[:limit]), limit+1); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatal(err)
+		}
+	})
+	t.Run("wrong MD5", func(t *testing.T) {
+		for _, size := range []int{limit, limit + 1} {
+			if _, err := s.Write("file", bytes.NewReader(content), int64(size), digest(nil)); err == nil {
+				t.Fatalf("accepted %d bytes with a wrong MD5", size)
+			}
+		}
+	})
+}
+
+func TestWriteRetry(t *testing.T) {
+	t.Parallel() // The SDK waits about four seconds before retrying.
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("comp") == "range" {
+			body, _ := io.ReadAll(r.Body)
+			bodies = append(bodies, string(body))
+			if len(bodies) == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer server.Close()
+	srv, err := NewServicer(pairs.WithCredential("hmac:audit:dGVzdA=="), pairs.WithEndpoint(server.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The root directory always exists, so the only requests are the creation and the ranges.
+	if _, err = srv.(*Service).storageFor("share").Write("file", strings.NewReader("hello"), 5); err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 2 || bodies[1] != "hello" {
+		t.Fatalf("range bodies %q", bodies)
 	}
 }

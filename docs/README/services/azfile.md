@@ -96,6 +96,17 @@ Both modes and `srv.List()` for shares support resumption. Save a nonempty
 with `ps.WithContinuationToken(token)`. Keep the share, working directory,
 path and listing mode unchanged when listing files.
 
+## Writing files
+
+`Write` creates the file with its final size, replacing any previous contents,
+and then uploads it in [ranges of up to 4 MiB](https://learn.microsoft.com/en-us/rest/api/storageservices/put-range).
+It holds one range in memory at a time. If the write fails, the file keeps its
+new size and the missing ranges read as zeros. Write it again before using it.
+
+With `ps.WithContentMd5`, Azure checks the digest of content up to 4 MiB. For
+larger content the adapter computes the digest itself and returns an error
+before sending the last range if it does not match.
+
 ## Appending to files
 
 Use one writer per file. `CreateAppend` creates a zero-length file,

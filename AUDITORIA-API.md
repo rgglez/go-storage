@@ -965,7 +965,7 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 - **Módulos.** Los README de FTP, HDFS y QingStor importaban `go.beyondstorage.io`. La cadena de Google Drive tenía dos `?` y las de BOS, COS y S3 omitían opciones necesarias. Los 17 README con ejemplo contienen ahora un programa completo.
 - **Fragmentos internos.** Los extractos de código interno se marcan `go ignore` y no se comprueban. Los de errores, objetos y métodos generados de [la arquitectura](docs/README/ARCHITECTURE.md) se corrigieron a mano.
 - **Programas de `examples`.** El módulo no compilaba porque resolvía una versión publicada de `credential` sin `ProtocolSTS`. Se añadieron los `replace` locales de `credential` y `endpoint` en [go.mod](examples/go.mod).
-- **CI.** `docs-test.yml` (sustituido por [module-test.yml](.github/workflows/module-test.yml) en F1.3) ejecuta la comprobación en cada push y pull request. Aún no se ha ejecutado en GitHub.
+- **CI.** `docs-test.yml` (sustituido por [module-test.yml](.github/workflows/module-test.yml) en F1.3) ejecuta la comprobación en cada push y pull request.
 
 **Límites.** Los fragmentos pueden omitir importaciones comunes, repetir `:=` y dejar variables sin usar. La prueba automática no los ejecuta contra servicios. Los constructores de CephFS, FS, FTP, HDFS e IPFS no se abren porque crean directorios o necesitan un servidor, así que en ellos solo se analiza la cadena.
 
@@ -987,7 +987,7 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 - [Fetch de FS](services/fs/storage.go) rechazaba las respuestas sin `Content-Length`. Ahora copia hasta el final del cuerpo.
 - `Stat` de un objeto inexistente en [BOS](services/bos/utils.go) devolvía `ErrUnexpected`. El SDK deduce el código `NotFound` cuando la respuesta a `HEAD` no tiene cuerpo, y ahora se traduce a `ErrObjectNotExist`.
 
-**Pendiente.** `Write` en [Azure Files](services/azfile/storage.go) envía el archivo en un solo rango, y Azure admite 4 MiB por rango. Un archivo mayor debería fallar después de crear o reemplazar el destino. No se ha comprobado contra Azure. Conviene dividir la escritura en rangos.
+**Pendiente.** `Write` en [Azure Files](services/azfile/storage.go) envía el archivo en un solo rango, y Azure admite 4 MiB por rango. Un archivo mayor debería fallar después de crear o reemplazar el destino. [Corregido el 2026-12-24](#2026-12-24--escritura-por-rangos-en-azure-files).
 
 **Límites.** La prueba comprueba que alguna prueba llama a cada operación, no que se haya ejecutado ni aprobado. El nivel de evidencia y los pendientes se declaran a mano a partir de la [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-23--f73--estado-de-los-servicios). WebDAV y FTP se probaron con un solo servidor, y CephFS y HDFS con un solo nodo.
 
@@ -1013,7 +1013,7 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 
 ### 2026-12-23 · F1.3 · Pruebas por módulo en CI
 
-**Completada** en `maintenance/api-audit` sobre `c6e53ca`. El workflow nuevo todavía no se ha ejecutado en GitHub.
+**Completada** en `maintenance/api-audit` sobre `c6e53ca`. El workflow nuevo pasó en GitHub sobre `bac9831`, con los 32 módulos.
 
 - **Informe.** [testreport](internal/cmd/testreport/main.go) compila y prueba cada módulo y separa lo aprobado, lo fallido y lo omitido con su razón. A partir de la cobertura del código generado indica qué operaciones habilitadas llegaron a su implementación. En local se usa con `make test-report`.
 - **Workflow.** [module-test.yml](.github/workflows/module-test.yml) ejecuta un trabajo por módulo y une los resultados. Falla si un módulo falla o no entrega resultado. Diez servicios usan un servidor de [.github/lab](.github/lab/up.sh), cuya definición antes estaba dentro de [ENTORNO-PRUEBAS.md](ENTORNO-PRUEBAS.md#52-archivo-de-compose).
@@ -1038,4 +1038,19 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 
 **Límites.** Una operación ejecutada no equivale a una operación correcta ni probada contra el proveedor real. CephFS, Storj y los proveedores sin emulador siguen omitiendo su integración en CI.
 
-**Siguiente paso.** Enviar la rama y revisar la primera ejecución de module-test y de Unit Test en Windows. Con F1.3 quedan completadas las tareas del plan. Sigue pendiente publicar las versiones de [F7.4](#2026-12-23--f74--preparación-de-la-publicación).
+**Resultado en GitHub.** Sobre `bac9831` pasaron Build Test, Cross Build, Module Test y Unit Test en Linux y Windows. El trabajo de macOS se canceló porque GitHub no le asignó un runner.
+
+**Siguiente paso.** Con F1.3 quedan completadas las tareas del plan. Sigue pendiente publicar las versiones de [F7.4](#2026-12-23--f74--preparación-de-la-publicación).
+
+### 2026-12-24 · Escritura por rangos en Azure Files
+
+**Completada con pruebas locales** en `maintenance/api-audit` sobre `bac9831`. Resuelve el pendiente anotado en F7.3.
+
+- **Tamaño.** [Write](services/azfile/storage.go) enviaba el archivo en un solo rango y Azure admite 4 MiB. Ahora lo divide y mantiene en memoria un rango cada vez.
+- **Reintentos.** Cuando el SDK repetía un rango enviaba el cuerpo vacío, porque el lector no se podía rebobinar. Afectaba a archivos de cualquier tamaño.
+- **MD5.** Azure comprueba `content_md5` hasta 4 MiB. Por encima lo calcula el adaptador, que devuelve un error antes del último rango si no coincide.
+- **Entrada corta.** Si el lector entrega menos bytes de los indicados se devuelve `io.ErrUnexpectedEOF`, sin reintentos.
+
+**Límites.** No se ha comprobado contra Azure. La escritura no es atómica: un fallo deja el archivo con su tamaño final y ceros en los rangos que faltan. Está descrito en la [ficha](docs/README/services/azfile.md#writing-files), y la comprobación real en [CONTRIBUTING.md](docs/README/CONTRIBUTING.md).
+
+**Siguiente paso.** Integrar la rama en `master` y publicar las versiones de [F7.4](#2026-12-23--f74--preparación-de-la-publicación).
