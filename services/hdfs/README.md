@@ -1,4 +1,4 @@
-[![Services Test Hdfs](https://github.com/rgglez/go-storage/actions/workflows/services-test-hdfs.yml/badge.svg)](https://github.com/rgglez/go-storage/actions/workflows/services-test-hdfs.yml)
+[![Module Test](https://github.com/rgglez/go-storage/actions/workflows/module-test.yml/badge.svg)](https://github.com/rgglez/go-storage/actions/workflows/module-test.yml)
 
 # hdfs 
 

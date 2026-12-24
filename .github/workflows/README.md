@@ -8,7 +8,6 @@ For now, we have the following workflows running:
 - build-test
 - cross-build
 - module-test
-- docs-test (type-checks the examples in the documentation and checks the service status and the module paths and versions)
 - unit-test
 - services-test
 
@@ -62,6 +61,8 @@ Every case will be tested on our supported go versions (for now, they are go 1.1
 1. Runs `go build` and `go test -race` through [testreport](../../internal/cmd/testreport/main.go).
 
 The last job joins the results in the run summary: what passed, failed and was skipped with the reason, and which enabled operations ran. It fails if any module failed or has no result.
+
+The root module job also type-checks the examples in the documentation and checks the service status, the module paths and the required versions.
 
 An operation counts as executed when a test reached the implementation behind the generated method. That does not mean the call succeeded or that it ran against the real provider.
 

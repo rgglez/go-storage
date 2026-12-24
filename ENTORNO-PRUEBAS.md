@@ -350,7 +350,7 @@ Un listado vacío puede ser correcto en una cuenta nueva. Se redujo el rango pas
 
 ### 6.5. Kubo para IPFS
 
-El [workflow de IPFS](.github/workflows/services-test-ipfs.yml) utiliza las series antiguas 0.8 y 0.9. La propuesta usa [Kubo en Docker](https://docs.ipfs.tech/install/run-ipfs-inside-docker/) en modo sin conexión a la red pública, con la API y el gateway disponibles localmente. La compatibilidad del cliente Go con esta versión se debe comprobar.
+El antiguo workflow de IPFS, retirado en F1.3, utilizaba las series antiguas 0.8 y 0.9. La propuesta usa [Kubo en Docker](https://docs.ipfs.tech/install/run-ipfs-inside-docker/) en modo sin conexión a la red pública, con la API y el gateway disponibles localmente. La compatibilidad del cliente Go con esta versión se debe comprobar.
 
 ```bash
 almacen_lab pull ipfs
@@ -372,7 +372,7 @@ El gateway debería devolver `prueba local`. El puerto 8081 evita colisionar con
 
 ### 6.6. Hadoop HDFS en un solo nodo
 
-El [workflow de HDFS](.github/workflows/services-test-hdfs.yml) utiliza Java 11 y varias versiones de Hadoop entre 2.10.1 y 3.3.1. La [imagen de Apache Hadoop 3.4.1](https://hub.docker.com/r/apache/hadoop/tags) incluye su propia JVM. La receta adapta el [modo de un solo nodo](https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-common/SingleCluster.html) a un contenedor sin YARN. Para reproducir exactamente la matriz histórica de CI se necesitarían entornos adicionales con esas versiones.
+El antiguo workflow de HDFS, retirado en F1.3, utilizaba Java 11 y varias versiones de Hadoop entre 2.10.1 y 3.3.1. La [imagen de Apache Hadoop 3.4.1](https://hub.docker.com/r/apache/hadoop/tags) incluye su propia JVM. La receta adapta el [modo de un solo nodo](https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-common/SingleCluster.html) a un contenedor sin YARN. Para reproducir exactamente la matriz histórica de CI se necesitarían entornos adicionales con esas versiones.
 
 ```bash
 almacen_lab pull hdfs

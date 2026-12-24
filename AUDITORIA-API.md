@@ -965,7 +965,7 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 - **Módulos.** Los README de FTP, HDFS y QingStor importaban `go.beyondstorage.io`. La cadena de Google Drive tenía dos `?` y las de BOS, COS y S3 omitían opciones necesarias. Los 17 README con ejemplo contienen ahora un programa completo.
 - **Fragmentos internos.** Los extractos de código interno se marcan `go ignore` y no se comprueban. Los de errores, objetos y métodos generados de [la arquitectura](docs/README/ARCHITECTURE.md) se corrigieron a mano.
 - **Programas de `examples`.** El módulo no compilaba porque resolvía una versión publicada de `credential` sin `ProtocolSTS`. Se añadieron los `replace` locales de `credential` y `endpoint` en [go.mod](examples/go.mod).
-- **CI.** [docs-test.yml](.github/workflows/docs-test.yml) ejecuta la comprobación en cada push y pull request. Aún no se ha ejecutado en GitHub.
+- **CI.** `docs-test.yml` (sustituido por [module-test.yml](.github/workflows/module-test.yml) en F1.3) ejecuta la comprobación en cada push y pull request. Aún no se ha ejecutado en GitHub.
 
 **Límites.** Los fragmentos pueden omitir importaciones comunes, repetir `:=` y dejar variables sin usar. La prueba automática no los ejecuta contra servicios. Los constructores de CephFS, FS, FTP, HDFS e IPFS no se abren porque crean directorios o necesitan un servidor, así que en ellos solo se analiza la cadena.
 
@@ -978,7 +978,7 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 **Completada** en `maintenance/api-audit` sobre `f4ccbc2`. [SERVICE-STATUS.md](docs/README/SERVICE-STATUS.md) recoge las reglas, la evidencia, las operaciones sin cubrir y las restricciones de los 27 servicios.
 
 - **Reglas.** El estado combina el nivel de evidencia (real, sustituto, simulado o local) con las operaciones habilitadas que llaman las pruebas de ese nivel. Stable exige evidencia real o local, todas las operaciones cubiertas y ningún pendiente. Alpha significa que falta probar alguna operación básica.
-- **Comprobación.** [TestServiceStatus](internal/cmd/audit/status_test.go) analiza las pruebas con `go/types`, aplica las reglas y compara el resultado con el [README](README.md), la [arquitectura](docs/README/ARCHITECTURE.md) y las insignias de las [fichas](docs/README/services/). Se ejecuta en [docs-test.yml](.github/workflows/docs-test.yml), que sigue sin probarse en GitHub.
+- **Comprobación.** [TestServiceStatus](internal/cmd/audit/status_test.go) analiza las pruebas con `go/types`, aplica las reglas y compara el resultado con el [README](README.md), la [arquitectura](docs/README/ARCHITECTURE.md) y las insignias de las [fichas](docs/README/services/). Se ejecuta en `docs-test.yml` (sustituido por [module-test.yml](.github/workflows/module-test.yml) en F1.3), que sigue sin probarse en GitHub.
 - **Pasan de Stable a Beta** azblob, azfile, bos, cos, dropbox, gcs, gdrive, kodo, obs, oss, qingstor y s3. Salvo Dropbox, ninguno se ha probado contra el servicio real en esta auditoría. En Dropbox falta una ejecución completa sin fallos.
 - **Pasan a Stable** cephfs, hdfs, tar, webdav y zip, que eran Beta, y storj, que era Alpha. OneDrive pasa de Alpha a Beta. No queda ningún servicio en Alpha.
 
@@ -1029,11 +1029,12 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 - OneDrive, FTP, HDFS, Azure Files, Storj e IPFS usaban `path/filepath` con rutas remotas. En OneDrive fallaban todas las lecturas y escrituras.
 - Las cadenas `tar://` y `zip://` rechazaban rutas con letra de unidad. Lo comprueba [TestParseArchiveDrivePath](services/connection_test.go).
 
-**Pendiente.** Decidir si se eliminan los workflows que module-test sustituye o que nunca terminan.
+**Workflows eliminados.** module-test los sustituye.
 
-- `services-test-hdfs.yml` y `services-test-ipfs.yml` no consiguen preparar su servidor. El trabajo de MinIO de `services-test-s3.yml` usa una imagen antigua que no admite un caso de `TestCopier`.
-- `docs-test.yml` repite pruebas que ya ejecuta el módulo raíz.
-- Los trabajos con cuentas reales piden un runner propio (`self-hosted`). En las ejecuciones consultadas acabaron cancelados.
+- `services-test-hdfs.yml` y `services-test-ipfs.yml` no conseguían preparar su servidor. El trabajo de MinIO de `services-test-s3.yml` usaba una imagen antigua que no admite un caso de `TestCopier`.
+- `docs-test.yml` repetía pruebas que ya ejecuta el módulo raíz.
+
+**Pendiente.** Los trabajos con cuentas reales piden un runner propio (`self-hosted`). En las ejecuciones consultadas acabaron cancelados.
 
 **Límites.** Una operación ejecutada no equivale a una operación correcta ni probada contra el proveedor real. CephFS, Storj y los proveedores sin emulador siguen omitiendo su integración en CI.
 

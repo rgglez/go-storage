@@ -1,4 +1,4 @@
-[![Services Test Ipfs](https://github.com/rgglez/go-storage/actions/workflows/services-test-ipfs.yml/badge.svg)](https://github.com/rgglez/go-storage/actions/workflows/services-test-ipfs.yml)
+[![Module Test](https://github.com/rgglez/go-storage/actions/workflows/module-test.yml/badge.svg)](https://github.com/rgglez/go-storage/actions/workflows/module-test.yml)
 
 # ipfs
 
