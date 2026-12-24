@@ -67,13 +67,16 @@ store, err := services.NewStoragerFromString(
 
 ## Supported Interfaces
 
-| Interface | Supported |
-|-----------|-----------|
-| `Storager` | Yes |
-| `Servicer` | Yes |
-| `Multiparter` | Yes |
-| `Appender` | Yes |
-| `Copier` | Yes |
+<!-- Generated from internal/cmd/meta.go. Update with: go run ./internal/cmd/audit -docs -->
+
+| Interface | Supported | Operations |
+|-----------|-----------|------------|
+| `Storager` | Yes | `Create`, `Delete`, `List`, `Metadata`, `Read`, `Stat`, `Write` |
+| `Servicer` | Yes | `Create`, `Delete`, `Get`, `List` |
+| `Multiparter` | Yes | `CompleteMultipart`, `CreateMultipart`, `ListMultipart`, `WriteMultipart` |
+| `Appender` | Yes | `CommitAppend`, `CreateAppend`, `WriteAppend` |
+| `Copier` | Yes | `Copy` |
+| `Direr` | With `pairs.WithEnableVirtualDir()` | `CreateDir` |
 
 Paths that start with `/` are taken from the bucket root; other paths are relative to `work_dir`.
 

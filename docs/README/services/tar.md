@@ -61,9 +61,11 @@ takes precedence over `WithName`. Close the archive when finished using
 
 ## Supported Interfaces
 
-| Interface | Supported |
-|-----------|-----------|
-| `Storager` | Yes (read-only) |
+<!-- Generated from internal/cmd/meta.go. Update with: go run ./internal/cmd/audit -docs -->
+
+| Interface | Supported | Operations |
+|-----------|-----------|------------|
+| `Storager` | Partial | `List`, `Read`, `Stat` |
 
 ## References
 

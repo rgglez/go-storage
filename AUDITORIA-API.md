@@ -42,6 +42,14 @@ Los identificadores y los nombres de los símbolos permiten localizar cada tarea
 
 Regenerar [API-MATRIX.csv](docs/README/API-MATRIX.csv) cuando cambien las interfaces públicas, los proveedores, sus capacidades, el despacho generado, las implementaciones, los constructores o las tablas de interfaces de las [fichas de servicio](docs/README/services/). Hacerlo también si cambia el [comando de auditoría](internal/cmd/audit/). Si se modificaron los metadatos o el generador, regenerar primero cada adaptador afectado con `go generate -mod=readonly ./...` y `gofmt -w generated.go` desde su módulo.
 
+Actualizar después las tablas de interfaces de las fichas, que también proceden de los metadatos. No editarlas a mano.
+
+```bash
+go run -mod=readonly ./internal/cmd/audit -docs
+```
+
+`TestPublishedCapabilities` se ejecuta con las pruebas normales de la raíz y falla si las tablas o las columnas del CSV obtenidas del código quedan desactualizadas. La columna `constructor` solo se comprueba al regenerar el CSV.
+
 Desde la raíz, con las dependencias en caché, generar el CSV en un archivo temporal para conservar la matriz actual si falla alguna sonda.
 
 ```bash
@@ -352,7 +360,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 
 **Transversal · Esfuerzo medio · 4 a 7 días-persona.** Actualizar la documentación al cerrar cada tarea. La reclasificación de los servicios que fallan al iniciarse puede hacerse desde la primera fase.
 
-- [ ] **F7.1** Generar las tablas de capacidades a partir de los metadatos y comprobarlas contra la matriz de F1.1.
+- [x] **F7.1** Generar las tablas de capacidades a partir de los metadatos y comprobarlas contra la matriz de F1.1. [Generación y diferencias corregidas](#2026-12-23--f71--tablas-de-capacidades).
 - [ ] **F7.2** Corregir ejemplos con firmas obsoletas, opciones inexistentes o cadenas incompatibles. Compilar los ejemplos en CI.
 - [ ] **F7.3** Establecer criterios verificables para Alpha, Beta y Stable. Documentar restricciones y pruebas de integración por proveedor.
 - [ ] **F7.4** Preparar la publicación del núcleo y los submódulos respetando sus dependencias y [el procedimiento de versionado](docs/README/TAGS_AND_SUBMODULES.md). Registrar las versiones publicadas cuando corresponda.
@@ -504,7 +512,7 @@ STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -v ./...
 
 | Columna | Interpretación |
 |---|---|
-| `docs` | Interfaz de la tabla de la ficha. `Storager` agrupa las siete operaciones básicas. Las fichas de solo lectura se limitan a List, Read y Stat. Una celda vacía indica ausencia de una declaración en la tabla. |
+| `docs` | Grupo y estado de la fila de la ficha que enumera la operación. `Storager` agrupa las siete operaciones básicas. Una celda vacía indica que la tabla no la enumera. |
 | `meta` | Bandera de la operación en `internal/cmd/meta.go`. |
 | `public` | El método generado delega, devuelve un error o un valor cero, o está ausente. Se sigue la variante `WithContext` cuando corresponde. |
 | `internal` | Clasificación del cuerpo de la función interna. `body` solo indica que se encontró código. El análisis no sigue llamadas auxiliares. Los cinco `CommitAppend` vacíos son válidos según la [revisión de F6.5](#2026-12-23--f65--confirmación-de-los-anexados). |
@@ -934,3 +942,16 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 **Verificación.** Antes del cambio, [TestChainInterceptorIsolation](types/interceptor_test.go) mostró que el error de `read` llegaba a los cierres de `write`, y `TestChainInterceptorConcurrency` activó el detector de carreras. Ambas pasaron después 20 veces seguidas con `-race`. Los resultados de la raíz están en la [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-23--f66--interceptores). La [matriz](docs/README/API-MATRIX.csv) permaneció idéntica.
 
 **Siguiente paso.** Con F6.6 terminan las tareas de la fase 6. Continuar con la [fase 7](#fase-7-sincronizar-documentación-y-publicación). F1.3 sigue pendiente para la integración continua por módulo.
+
+### 2026-12-23 · F7.1 · Tablas de capacidades
+
+**Completada** en `maintenance/api-audit` sobre `3837890`. Las tablas de interfaces de las 27 [fichas](docs/README/services/) se generan desde `internal/cmd/meta.go` con el [comando de auditoría](internal/cmd/audit/main.go) y la opción `-docs`.
+
+- **Diferencias corregidas.** Las fichas omitían 46 operaciones habilitadas en 12 proveedores. Entre ellas estaban `Move` en HDFS, los anexados de Dropbox y Memory y las URL firmadas de IPFS, OSS, QingStor y S3. Ninguna ficha anunciaba operaciones deshabilitadas.
+- **Formato.** Cada fila enumera sus operaciones. `Partial` queda reservado a los grupos incompletos. OneDrive y Storj pasan a `Yes` porque tienen habilitadas las siete operaciones básicas. TAR y ZIP figuran como `Partial` con sus operaciones de lectura.
+- **Opciones virtuales.** Las tablas indican los proveedores que emulan directorios o enlaces solo con `WithEnableVirtualDir` o `WithEnableVirtualLink`. El dato procede de la implementación, porque la bandera de los metadatos no dice qué método la consulta.
+- **Comprobación.** [TestPublishedCapabilities](internal/cmd/audit/probe_test.go) compara las fichas y las columnas de la [matriz](docs/README/API-MATRIX.csv) obtenidas del código. No necesita servidores ni compilar los proveedores.
+
+**Verificación.** La matriz conserva sus 972 filas y solo cambió la columna `docs`. Ya no hay diferencias entre `docs` y `meta`. Los resultados están en la [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-23--f71--tablas-de-capacidades).
+
+**Siguiente paso.** F7.2. Compilar los ejemplos del [README](README.md) y de las [fichas](docs/README/services/). Empezar por `store.(Multiparter)` y `store.(Appender)` en el README. Son [interfaces obsoletas](types/operation.deprecated.go) que S3 y Azure Blob no satisfacen aunque admitan las operaciones, por lo que esa aserción provoca un pánico. Sustituirlas por la comprobación de `Features()` y la llamada directa. F1.3 sigue pendiente para la integración continua por módulo.

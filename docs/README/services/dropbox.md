@@ -54,11 +54,15 @@ store, err := services.NewStoragerFromString(
 
 ## Supported Interfaces
 
-| Interface | Supported |
-|-----------|-----------|
-| `Storager` | Yes |
-| `Copier` | Yes |
-| `Mover` | Yes |
+<!-- Generated from internal/cmd/meta.go. Update with: go run ./internal/cmd/audit -docs -->
+
+| Interface | Supported | Operations |
+|-----------|-----------|------------|
+| `Storager` | Yes | `Create`, `Delete`, `List`, `Metadata`, `Read`, `Stat`, `Write` |
+| `Appender` | Yes | `CommitAppend`, `CreateAppend`, `WriteAppend` |
+| `Copier` | Yes | `Copy` |
+| `Mover` | Yes | `Move` |
+| `Direr` | Yes | `CreateDir` |
 
 ## Resuming a listing
 

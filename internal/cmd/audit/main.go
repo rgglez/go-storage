@@ -1,13 +1,16 @@
 // Command audit compares provider documentation, source and offline feature probes.
 // Run from the repository root. The CSV is written to stdout.
+// With -docs it rewrites the provider capability tables from the metadata instead.
 package main
 
 import (
 	"encoding/csv"
+	"flag"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -46,35 +49,77 @@ var groups = map[string]string{
 	"CreatePage": "Pager", "WritePage": "Pager",
 	"CreateAppend": "Appender", "WriteAppend": "Appender", "CommitAppend": "Appender",
 	"CreateMultipart": "Multiparter", "WriteMultipart": "Multiparter", "CompleteMultipart": "Multiparter", "ListMultipart": "Multiparter",
+	"QuerySignHTTPRead": "StorageHTTPSigner", "QuerySignHTTPWrite": "StorageHTTPSigner", "QuerySignHTTPDelete": "StorageHTTPSigner",
+	"QuerySignHTTPCreateMultipart": "MultipartHTTPSigner", "QuerySignHTTPWriteMultipart": "MultipartHTTPSigner",
+	"QuerySignHTTPListMultipart": "MultipartHTTPSigner", "QuerySignHTTPCompleteMultipart": "MultipartHTTPSigner",
 	"Copy": "Copier", "Move": "Mover", "CreateDir": "Direr", "CreateLink": "Linker", "Fetch": "Fetcher",
 }
 
-var docRow = regexp.MustCompile("(?m)^\\| `(\\w+er)` \\| ([^|]+)\\|")
+// groupOrder is the row order of the capability tables.
+var groupOrder = []string{
+	"Storager", "Servicer", "Multiparter", "Appender", "Blocker", "Pager", "Copier", "Mover",
+	"Direr", "Linker", "Fetcher", "StorageHTTPSigner", "MultipartHTTPSigner",
+}
 
-func documentation(data []byte, op operation) string {
-	group := groups[op.name]
+func (op operation) group() string {
 	if op.kind == "Service" {
-		group = "Servicer"
+		return "Servicer"
 	}
+	return groups[op.name]
+}
+
+const tableHeader = "| Interface | Supported | Operations |\n|-----------|-----------|------------|\n"
+
+var (
+	docTable = regexp.MustCompile(`(?m)^\| Interface \| Supported \|.*\n(?:\|.*\n)+`)
+	docRow   = regexp.MustCompile("(?m)^\\| `(\\w+er)` \\| ([^|]+) \\| ([^|]+) \\|")
+)
+
+// documentation returns the claim of the table row that lists op.
+func documentation(data []byte, op operation) string {
 	for _, row := range docRow.FindAllSubmatch(data, -1) {
-		if string(row[1]) != group {
-			continue
+		if string(row[1]) == op.group() && strings.Contains(string(row[3]), "`"+op.name+"`") {
+			return op.group() + " " + string(row[2])
 		}
-		claim := strings.TrimSpace(string(row[2]))
-		if strings.Contains(claim, "read-only") {
-			switch op.name {
-			case "List", "Read", "Stat":
-			case "Metadata":
-				if !strings.Contains(claim, "Metadata") {
-					return ""
-				}
-			default:
-				return ""
-			}
-		}
-		return group + " " + claim
 	}
 	return ""
+}
+
+// table lists the operations that the metadata enables.
+func (s source) table() string {
+	var b strings.Builder
+	b.WriteString(tableHeader)
+	for _, group := range groupOrder {
+		var enabled []string
+		claim := "Yes"
+		for _, op := range operations() {
+			if op.group() != group {
+				continue
+			}
+			if !s.meta[op] {
+				claim = "Partial"
+				continue
+			}
+			enabled = append(enabled, "`"+op.name+"`")
+			// Directories and links are emulated only when the option is set.
+			if op.name == "CreateDir" || op.name == "CreateLink" {
+				if _, virtual := s.implementation(op); virtual != "" {
+					claim = "With `pairs.WithEnable" + virtual + "()`"
+				}
+			}
+		}
+		if len(enabled) > 0 {
+			fmt.Fprintf(&b, "| `%s` | %s | %s |\n", group, claim, strings.Join(enabled, ", "))
+		}
+	}
+	return b.String()
+}
+
+func (s source) updateTable(doc []byte) ([]byte, error) {
+	if n := len(docTable.FindAll(doc, -1)); n != 1 {
+		return nil, fmt.Errorf("found %d capability tables, want 1", n)
+	}
+	return docTable.ReplaceAllLiteral(doc, []byte(s.table())), nil
 }
 
 type source struct {
@@ -223,9 +268,16 @@ func (s source) implementation(op operation) (string, string) {
 	return state, strings.Join(flags, "+")
 }
 
-func report(w *csv.Writer, dir string) error {
+// row returns the matrix columns that come from the documentation and source.
+func (s source) row(name string, doc []byte, op operation) []string {
+	impl, flags := s.implementation(op)
+	return []string{name, op.kind, op.name, documentation(doc, op), strconv.FormatBool(s.meta[op]), s.dispatch(op), impl, flags}
+}
+
+func report(w *csv.Writer, dir string, docs bool) error {
 	name := filepath.Base(dir)
-	doc, err := os.ReadFile(filepath.Join("docs/README/services", name+".md"))
+	docName := filepath.Join("docs/README/services", name+".md")
+	doc, err := os.ReadFile(docName)
 	if err != nil {
 		return err
 	}
@@ -233,18 +285,24 @@ func report(w *csv.Writer, dir string) error {
 	if err != nil {
 		return err
 	}
+	if docs {
+		doc, err = s.updateTable(doc)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(docName, doc, 0644)
+	}
 	obs, err := probe(dir, false)
 	if err != nil {
 		return err
 	}
 	for _, op := range operations() {
 		o := obs[op.kind]
-		impl, flags := s.implementation(op)
 		feature := ""
 		if v, ok := o.features[op.name]; ok {
 			feature = strconv.FormatBool(v)
 		}
-		if err := w.Write([]string{name, op.kind, op.name, documentation(doc, op), strconv.FormatBool(s.meta[op]), s.dispatch(op), impl, flags, o.status, feature}); err != nil {
+		if err := w.Write(append(s.row(name, doc, op), o.status, feature)); err != nil {
 			return err
 		}
 	}
@@ -252,11 +310,17 @@ func report(w *csv.Writer, dir string) error {
 }
 
 func main() {
+	docs := flag.Bool("docs", false, "rewrite the capability tables in docs/README/services")
+	flag.Parse()
 	files, err := filepath.Glob("services/*/go.mod")
 	if err != nil || len(files) == 0 {
 		log.Fatal("run from the repository root")
 	}
-	w := csv.NewWriter(os.Stdout)
+	out := io.Writer(os.Stdout)
+	if *docs {
+		out = io.Discard
+	}
+	w := csv.NewWriter(out)
 	if err := w.Write([]string{"provider", "receiver", "operation", "docs", "meta", "public", "internal", "virtual", "constructor", "feature"}); err != nil {
 		log.Fatal(err)
 	}
@@ -265,7 +329,7 @@ func main() {
 		if filepath.Base(dir) == "example" {
 			continue
 		}
-		if err := report(w, dir); err != nil {
+		if err := report(w, dir, *docs); err != nil {
 			log.Fatalf("%s: %v", dir, err)
 		}
 	}

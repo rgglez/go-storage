@@ -61,14 +61,16 @@ paths or absolute paths inside the working directory. Parent traversal is reject
 
 ## Supported Interfaces
 
-| Interface | Supported |
-|-----------|-----------|
-| `Storager` | Yes |
-| `Direr` | Yes |
-| `Copier` | Yes |
-| `Mover` | Yes |
-| `Linker` | Yes |
-| `Appender` | Yes |
+<!-- Generated from internal/cmd/meta.go. Update with: go run ./internal/cmd/audit -docs -->
+
+| Interface | Supported | Operations |
+|-----------|-----------|------------|
+| `Storager` | Yes | `Create`, `Delete`, `List`, `Metadata`, `Read`, `Stat`, `Write` |
+| `Appender` | Yes | `CommitAppend`, `CreateAppend`, `WriteAppend` |
+| `Copier` | Yes | `Copy` |
+| `Mover` | Yes | `Move` |
+| `Direr` | Yes | `CreateDir` |
+| `Linker` | Yes | `CreateLink` |
 
 - `Create` constructs a local handle. `Stat` reports file sizes, modification
   times and link targets. `Read` accepts byte offsets and size limits.

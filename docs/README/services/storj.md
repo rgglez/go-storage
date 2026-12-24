@@ -62,10 +62,12 @@ store, err := services.NewStoragerFromString(
 
 ## Supported Interfaces
 
-| Interface | Supported |
-|-----------|-----------|
-| `Storager` | Partial |
-| `Servicer` | Yes |
+<!-- Generated from internal/cmd/meta.go. Update with: go run ./internal/cmd/audit -docs -->
+
+| Interface | Supported | Operations |
+|-----------|-----------|------------|
+| `Storager` | Yes | `Create`, `Delete`, `List`, `Metadata`, `Read`, `Stat`, `Write` |
+| `Servicer` | Yes | `Create`, `Delete`, `Get`, `List` |
 
 ## Resuming a listing
 

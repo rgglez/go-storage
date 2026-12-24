@@ -206,6 +206,29 @@ if features.Copy {
 }
 ```
 
+The "Supported Interfaces" table of each [provider page](services/) is generated
+from the same metadata. Its rows group related operations under the names of
+the [deprecated interfaces](../../types/operation.deprecated.go). Do not use a
+type assertion to detect support. For example, S3 supports multipart uploads
+but does not satisfy `types.Multiparter`. Check `Features()` and call the method
+on the `Storager`.
+
+- `Partial` means that only the listed operations are available. Groups without
+  any enabled operation are omitted.
+- ``With `pairs.WithEnableVirtualDir()` `` means that the provider emulates
+  directories only when that option is set. Without it, `CreateDir` returns an
+  error. `pairs.WithEnableVirtualLink()` works differently: without it,
+  `CreateLink` stores an object but does not report it as a link.
+
+After changing `meta.go`, run this command from the repository root:
+
+```bash
+go run ./internal/cmd/audit -docs
+```
+
+`TestPublishedCapabilities` fails if a table or the
+[API matrix](API-MATRIX.csv) no longer matches the metadata.
+
 ### 3.5 Append Lifecycle
 
 Call `CreateAppend`, then `WriteAppend` as often as needed, then `CommitAppend`.
@@ -897,6 +920,12 @@ To add a new backend, a developer follows these steps:
    - `errors.go` — map backend errors to `go-storage` error codes
 
 5. **Write tests** in `services/mybackend/tests/`.
+
+6. **Document the provider** in `docs/README/services/mybackend.md`. Copy the
+   "Supported Interfaces" section of another page and update it with
+   `go run ./internal/cmd/audit -docs`. Then regenerate the API matrix with
+   `go run ./internal/cmd/audit > /tmp/matrix.csv` and copy the result to
+   `docs/README/API-MATRIX.csv`.
 
 Only the private lowercase methods need to be written by hand. All public API surface, pair parsing, and feature gating is generated.
 

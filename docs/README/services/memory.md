@@ -56,9 +56,15 @@ No credential or endpoint is required. All data lives in process memory.
 
 ## Supported Interfaces
 
-| Interface | Supported |
-|-----------|-----------|
-| `Storager` | Yes |
+<!-- Generated from internal/cmd/meta.go. Update with: go run ./internal/cmd/audit -docs -->
+
+| Interface | Supported | Operations |
+|-----------|-----------|------------|
+| `Storager` | Yes | `Create`, `Delete`, `List`, `Metadata`, `Read`, `Stat`, `Write` |
+| `Appender` | Yes | `CommitAppend`, `CreateAppend`, `WriteAppend` |
+| `Copier` | Yes | `Copy` |
+| `Mover` | Yes | `Move` |
+| `Direr` | Yes | `CreateDir` |
 
 ## Notes
 

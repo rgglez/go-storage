@@ -1723,3 +1723,21 @@ STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -timeout=4m -
 ```
 
 Pasó `go vet` en la raíz y la matriz conservó sus 972 filas de datos.
+
+### 2026-12-23 · F7.1 · Tablas de capacidades
+
+Se usaron Go 1.27.5, la revisión `3837890` con los cambios de F7.1 y los contenedores ya activos de FTP, HDFS e IPFS. No hizo falta instalar software.
+
+[TestPublishedCapabilities](internal/cmd/audit/probe_test.go) falló con las fichas y la matriz anteriores y pasó después de regenerarlas. También falló al desactivar temporalmente `Move` en los metadatos de HDFS. Una segunda generación de la ficha de S3 produjo el mismo archivo. La raíz registró 229 pruebas y subpruebas aprobadas y una omitida, la sonda de CephFS, porque el volumen no estaba montado. Los módulos de los servicios no se repitieron porque su código no cambió.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+go run -mod=readonly ./internal/cmd/audit -docs
+go test -mod=readonly -race -count=1 ./internal/cmd/audit
+# Raíz, con las variables de las sondas de FTP, HDFS e IPFS
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
+```
+
+Pasó `go vet` en la raíz. La matriz conservó sus 972 filas de datos y solo cambió la columna `docs`.
+
+Una comprobación aparte de las interfaces obsoletas mostró que `*s3.Storage` y `*azblob.Storage` no satisfacen `types.Multiparter`, a diferencia de los tipos de OSS y QingStor. El ejemplo del README queda pendiente para F7.2.

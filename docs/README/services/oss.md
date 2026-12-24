@@ -119,14 +119,18 @@ The security token is forwarded to the OSS SDK via `oss.SecurityToken(token)`. R
 
 ## Supported Interfaces
 
-| Interface | Supported |
-|-----------|-----------|
-| `Storager` | Yes |
-| `Servicer` | Yes |
-| `Appender` | Yes |
-| `Multiparter` | Yes |
-| `Direr` | Yes |
-| `Linker` | Yes |
+<!-- Generated from internal/cmd/meta.go. Update with: go run ./internal/cmd/audit -docs -->
+
+| Interface | Supported | Operations |
+|-----------|-----------|------------|
+| `Storager` | Yes | `Create`, `Delete`, `List`, `Metadata`, `Read`, `Stat`, `Write` |
+| `Servicer` | Yes | `Create`, `Delete`, `Get`, `List` |
+| `Multiparter` | Yes | `CompleteMultipart`, `CreateMultipart`, `ListMultipart`, `WriteMultipart` |
+| `Appender` | Yes | `CommitAppend`, `CreateAppend`, `WriteAppend` |
+| `Direr` | With `pairs.WithEnableVirtualDir()` | `CreateDir` |
+| `Linker` | Yes | `CreateLink` |
+| `StorageHTTPSigner` | Yes | `QuerySignHTTPDelete`, `QuerySignHTTPRead`, `QuerySignHTTPWrite` |
+| `MultipartHTTPSigner` | Yes | `QuerySignHTTPCompleteMultipart`, `QuerySignHTTPCreateMultipart`, `QuerySignHTTPListMultipart`, `QuerySignHTTPWriteMultipart` |
 
 ## Appending
 

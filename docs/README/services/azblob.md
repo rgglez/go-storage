@@ -67,15 +67,18 @@ store, err := services.NewStoragerFromString(
 
 ## Supported Interfaces
 
-| Interface | Supported |
-|-----------|-----------|
-| `Storager` | Yes |
-| `Servicer` | Yes |
-| `Appender` | Yes |
-| `Blocker` | Yes |
-| `Pager` | Yes |
-| `Multiparter` | Yes |
-| `Copier` | Yes |
+<!-- Generated from internal/cmd/meta.go. Update with: go run ./internal/cmd/audit -docs -->
+
+| Interface | Supported | Operations |
+|-----------|-----------|------------|
+| `Storager` | Yes | `Create`, `Delete`, `List`, `Metadata`, `Read`, `Stat`, `Write` |
+| `Servicer` | Yes | `Create`, `Delete`, `Get`, `List` |
+| `Multiparter` | Yes | `CompleteMultipart`, `CreateMultipart`, `ListMultipart`, `WriteMultipart` |
+| `Appender` | Yes | `CommitAppend`, `CreateAppend`, `WriteAppend` |
+| `Blocker` | Yes | `CombineBlock`, `CreateBlock`, `ListBlock`, `WriteBlock` |
+| `Pager` | Yes | `CreatePage`, `WritePage` |
+| `Copier` | Yes | `Copy` |
+| `Direr` | With `pairs.WithEnableVirtualDir()` | `CreateDir` |
 
 ## Storage Classes
 

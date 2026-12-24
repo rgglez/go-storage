@@ -82,9 +82,11 @@ also ends in `.zip`.
 
 ## Supported Interfaces
 
-| Interface | Supported |
-|-----------|-----------|
-| `Storager` | Yes (read-only, including Metadata) |
+<!-- Generated from internal/cmd/meta.go. Update with: go run ./internal/cmd/audit -docs -->
+
+| Interface | Supported | Operations |
+|-----------|-----------|------------|
+| `Storager` | Partial | `List`, `Metadata`, `Read`, `Stat` |
 
 - `Metadata` returns the archive filename and working directory. `Stat` exposes
   the entry mode, uncompressed size and modification time for explicit members.

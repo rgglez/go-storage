@@ -74,12 +74,14 @@ percent-encode reserved query characters such as `&` in connection strings.
 
 ## Supported Interfaces
 
-| Interface | Supported |
-|-----------|-----------|
-| `Storager` | Yes |
-| `Direr` | Yes |
-| `Copier` | Yes |
-| `Mover` | Yes |
+<!-- Generated from internal/cmd/meta.go. Update with: go run ./internal/cmd/audit -docs -->
+
+| Interface | Supported | Operations |
+|-----------|-----------|------------|
+| `Storager` | Yes | `Create`, `Delete`, `List`, `Metadata`, `Read`, `Stat`, `Write` |
+| `Copier` | Yes | `Copy` |
+| `Mover` | Yes | `Move` |
+| `Direr` | Yes | `CreateDir` |
 
 - `Metadata` exposes the base URL and working directory. Paths are relative
   to that directory. Absolute paths must include it. Pass decoded filenames.

@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"encoding/csv"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -39,24 +43,101 @@ func TestDocumentedOperationGroups(t *testing.T) {
 	}
 }
 
-func TestReadOnlyDocumentation(t *testing.T) {
-	for _, tc := range []struct {
-		claim    string
-		metadata bool
-	}{
-		{"Yes (read-only)", false},
-		{"Yes (read-only, including Metadata)", true},
-	} {
-		row := []byte("| `Storager` | " + tc.claim + " |")
+func TestCapabilityTable(t *testing.T) {
+	src := source{meta: map[operation]bool{
+		{"Storage", "Read"}:      true,
+		{"Storage", "List"}:      true,
+		{"Storage", "Copy"}:      true,
+		{"Storage", "CreateDir"}: false,
+	}}
+	table := src.table()
+	want := tableHeader +
+		"| `Storager` | Partial | `List`, `Read` |\n" +
+		"| `Copier` | Yes | `Copy` |\n"
+	if table != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", table, want)
+	}
+	for _, op := range operations() {
+		if got := documentation([]byte(table), op) != ""; got != src.meta[op] {
+			t.Errorf("%s.%s: documented=%v, meta=%v", op.kind, op.name, got, src.meta[op])
+		}
+	}
+}
+
+// Every public operation must appear in some row, or the tables would hide it.
+func TestOperationGroups(t *testing.T) {
+	for _, op := range operations() {
+		if !slices.Contains(groupOrder, op.group()) {
+			t.Errorf("%s.%s has no documented group", op.kind, op.name)
+		}
+	}
+}
+
+// The provider tables and the source columns of the matrix must match the
+// metadata. The constructor column needs the probes run by the audit command.
+func TestPublishedCapabilities(t *testing.T) {
+	const root = "../../../"
+	file, err := os.Open(root + "docs/README/API-MATRIX.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	records, err := csv.NewReader(file).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	matrix := map[string][]string{}
+	for _, r := range records[1:] {
+		matrix[strings.Join(r[:3], " ")] = r
+	}
+	if len(matrix) != len(records)-1 {
+		t.Error("API-MATRIX.csv has duplicate rows")
+	}
+	modules, err := filepath.Glob(root + "services/*/go.mod")
+	if err != nil || len(modules) == 0 {
+		t.Fatal("provider modules not found", err)
+	}
+	rows := 0
+	for _, mod := range modules {
+		dir := filepath.Dir(mod)
+		name := filepath.Base(dir)
+		if name == "example" {
+			continue
+		}
+		src, err := readSource(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := os.ReadFile(root + "docs/README/services/" + name + ".md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Git may check out CRLF line endings on Windows.
+		doc = bytes.ReplaceAll(doc, []byte("\r\n"), []byte("\n"))
+		updated, err := src.updateTable(doc)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else if !bytes.Equal(doc, updated) {
+			t.Errorf("%s.md is out of date, run go run ./internal/cmd/audit -docs", name)
+		}
 		for _, op := range operations() {
-			if op.kind != "Storage" {
+			rows++
+			want := src.row(name, doc, op)
+			got := matrix[strings.Join(want[:3], " ")]
+			if got == nil {
+				t.Errorf("API-MATRIX.csv is missing %v", want[:3])
 				continue
 			}
-			want := op.name == "Read" || op.name == "List" || op.name == "Stat" || op.name == "Metadata" && tc.metadata
-			if got := documentation(row, op) != ""; got != want {
-				t.Errorf("%s: %s documented=%v, want %v", tc.claim, op.name, got, want)
+			if !slices.Equal(got[:len(want)], want) {
+				t.Errorf("API-MATRIX.csv is out of date: got %q, want %q", got[:len(want)], want)
+			}
+			if feature := got[len(got)-1]; feature != "" && feature != strconv.FormatBool(src.meta[op]) {
+				t.Errorf("API-MATRIX.csv: %v feature=%s, meta=%v", want[:3], feature, src.meta[op])
 			}
 		}
+	}
+	if len(matrix) != rows {
+		t.Errorf("API-MATRIX.csv has %d rows, want %d", len(matrix), rows)
 	}
 }
 
