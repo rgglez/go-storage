@@ -16,6 +16,7 @@ package ftp
 import (
 	"fmt"
 	"net/textproto"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -160,13 +161,13 @@ func (s *Storage) connect() error {
 // LIST on a directory returns its children. Look in its parent to stat
 // the directory itself, even when it is empty.
 func (s *Storage) lookup(rp string) (*ftp.Entry, error) {
-	rp = filepath.Clean(rp)
-	entries, err := s.connection.List(filepath.Dir(rp))
+	rp = path.Clean(rp)
+	entries, err := s.connection.List(path.Dir(rp))
 	if err != nil {
 		return nil, err
 	}
 	for _, entry := range entries {
-		if entry.Name == filepath.Base(rp) {
+		if entry.Name == path.Base(rp) {
 			return entry, nil
 		}
 	}
@@ -174,9 +175,9 @@ func (s *Storage) lookup(rp string) (*ftp.Entry, error) {
 }
 
 func (s *Storage) makeDir(rp string) error {
-	rp = filepath.Clean(rp)
-	parent := filepath.Dir(rp)
-	if rp == filepath.Clean(s.workDir) || rp == parent {
+	rp = path.Clean(rp)
+	parent := path.Dir(rp)
+	if rp == path.Clean(s.workDir) || rp == parent {
 		return nil
 	}
 	if err := s.makeDir(parent); err != nil {
@@ -195,15 +196,15 @@ func (s *Storage) makeDir(rp string) error {
 }
 
 // getAbsPath will calculate object storage's abs path(include workDir).
-func (s *Storage) getAbsPath(path string) string {
-	if filepath.IsAbs(path) {
-		return path
+func (s *Storage) getAbsPath(p string) string {
+	if path.IsAbs(p) {
+		return p
 	}
-	absPath := filepath.Join(s.workDir, path)
+	absPath := path.Join(s.workDir, p)
 
 	// Join will clean the trailing "/", we need to append it back.
-	if strings.HasSuffix(path, string(filepath.Separator)) {
-		absPath += string(filepath.Separator)
+	if strings.HasSuffix(p, "/") {
+		absPath += "/"
 	}
 	return absPath
 }
@@ -239,14 +240,14 @@ func (s *Storage) mapMode(fet ftp.EntryType) types.ObjectMode {
 }
 
 func (s *Storage) formatFileObject(fe *ftp.Entry, parent string) (obj *types.Object, err error) {
-	path := filepath.Join(parent, fe.Name)
+	id := path.Join(parent, fe.Name)
 	obj = types.NewObject(s, false)
-	obj.SetID(path)
+	obj.SetID(id)
 	obj.SetMode(s.mapMode(fe.Type))
-	obj.SetPath(s.getRelPath(path))
+	obj.SetPath(s.getRelPath(id))
 	if fe.Type == ftp.EntryTypeFile {
 		obj.SetContentLength(int64(fe.Size))
-		obj.SetContentType(mime.DetectFilePath(path))
+		obj.SetContentType(mime.DetectFilePath(id))
 	}
 	obj.SetLastModified(fe.Time)
 	return

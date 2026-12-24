@@ -19,6 +19,7 @@ import (
 	"errors"
 	"io"
 	"net/textproto"
+	stdpath "path"
 	"path/filepath"
 	"strconv"
 
@@ -49,7 +50,7 @@ func (s *Storage) create(path string, opt pairStorageCreate) (o *types.Object) {
 		o.Mode = types.ModeRead
 	}
 	path = filepath.ToSlash(path)
-	o.ID = filepath.Join(s.workDir, path)
+	o.ID = stdpath.Join(s.workDir, path)
 	o.Path = path
 	return o
 }
@@ -174,7 +175,7 @@ func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int6
 	} else if r == nil {
 		return 0, services.ErrObjectNotExist
 	}
-	if err = s.makeDir(filepath.Dir(rp)); err != nil {
+	if err = s.makeDir(stdpath.Dir(rp)); err != nil {
 		return 0, err
 	}
 	if opt.HasIoCallback {

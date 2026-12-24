@@ -284,7 +284,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 
 - [x] **F1.1** Generar una matriz por servicio y operación que compare documentación, `meta.go`, método público generado, implementación interna y `Features()` de la instancia. Distinguir capacidades condicionales y comprobaciones pendientes.
 - [x] **F1.2** Crear pruebas de inicialización y de detección de stubs alcanzables. Incluir constructores, métodos con `panic`, errores de capacidad y retornos vacíos de operaciones locales.
-- [ ] **F1.3** Ejecutar compilación y pruebas por módulo en CI. Separar resultados satisfactorios, fallidos y omitidos, con la razón de cada omisión.
+- [x] **F1.3** Ejecutar compilación y pruebas por módulo en CI. Separar resultados satisfactorios, fallidos y omitidos, con la razón de cada omisión. [Informe por módulo](#2026-12-23--f13--pruebas-por-módulo-en-ci).
 
 **Cierre.** El informe automatizado cubre los 27 proveedores, reproduce las discrepancias conocidas y permite identificar qué operaciones se ejecutaron realmente.
 
@@ -1010,3 +1010,31 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 **Límites.** `TestReleaseModules` no detecta si la versión exigida contiene los símbolos que usa el servicio. Eso se comprobó con la [simulación](ENTORNO-PRUEBAS.md#2026-12-23--f74--simulación-de-la-publicación), que no forma parte del repositorio. La instalación desde el proxy público solo puede verificarse después de publicar.
 
 **Siguiente paso.** Integrar la rama en `master`, publicar según el procedimiento y registrar las versiones. De las tareas del plan solo queda F1.3, la integración continua por módulo.
+
+### 2026-12-23 · F1.3 · Pruebas por módulo en CI
+
+**Completada** en `maintenance/api-audit` sobre `c6e53ca`. El workflow nuevo todavía no se ha ejecutado en GitHub.
+
+- **Informe.** [testreport](internal/cmd/testreport/main.go) compila y prueba cada módulo y separa lo aprobado, lo fallido y lo omitido con su razón. A partir de la cobertura del código generado indica qué operaciones habilitadas llegaron a su implementación. En local se usa con `make test-report`.
+- **Workflow.** [module-test.yml](.github/workflows/module-test.yml) ejecuta un trabajo por módulo y une los resultados. Falla si un módulo falla o no entrega resultado. Diez servicios usan un servidor de [.github/lab](.github/lab/up.sh), cuya definición antes estaba dentro de [ENTORNO-PRUEBAS.md](ENTORNO-PRUEBAS.md#52-archivo-de-compose).
+
+**Defectos encontrados en el CI anterior.**
+
+- `make build-all` y `make test-all` devolvían el resultado del último módulo. El fallo de cualquier otro quedaba oculto.
+- Las comprobaciones de `gofmt` y `git diff` de [build-test.yml](.github/workflows/build-test.yml) no podían fallar, porque `tee >&2` dejaba vacía la tubería que contaba las líneas. Había seis archivos generados del núcleo sin formatear.
+- `make release-next` de los módulos creaba y enviaba etiquetas sin las comprobaciones de F7.4. Ahora usa los objetivos del Makefile principal.
+
+**Defectos corregidos en Windows.** Aparecían en la última ejecución de Unit Test.
+
+- OneDrive, FTP, HDFS, Azure Files, Storj e IPFS usaban `path/filepath` con rutas remotas. En OneDrive fallaban todas las lecturas y escrituras.
+- Las cadenas `tar://` y `zip://` rechazaban rutas con letra de unidad. Lo comprueba [TestParseArchiveDrivePath](services/connection_test.go).
+
+**Pendiente.** Decidir si se eliminan los workflows que module-test sustituye o que nunca terminan.
+
+- `services-test-hdfs.yml` y `services-test-ipfs.yml` no consiguen preparar su servidor. El trabajo de MinIO de `services-test-s3.yml` usa una imagen antigua que no admite un caso de `TestCopier`.
+- `docs-test.yml` repite pruebas que ya ejecuta el módulo raíz.
+- Los trabajos con cuentas reales piden un runner propio (`self-hosted`). En las ejecuciones consultadas acabaron cancelados.
+
+**Límites.** Una operación ejecutada no equivale a una operación correcta ni probada contra el proveedor real. CephFS, Storj y los proveedores sin emulador siguen omitiendo su integración en CI.
+
+**Siguiente paso.** Enviar la rama y revisar la primera ejecución de module-test y de Unit Test en Windows. Con F1.3 quedan completadas las tareas del plan. Sigue pendiente publicar las versiones de [F7.4](#2026-12-23--f74--preparación-de-la-publicación).

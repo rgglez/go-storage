@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"io"
 	"path"
-	"path/filepath"
+	stdpath "path"
 	"strconv"
 	"strings"
 	"time"
@@ -262,7 +262,7 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 
 func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int64, opt pairStorageWrite) (n int64, err error) {
 	relativePath := s.getRelativePath(path)
-	err = s.mkDirs(ctx, filepath.Dir(relativePath))
+	err = s.mkDirs(ctx, stdpath.Dir(relativePath))
 	if err != nil {
 		return
 	}

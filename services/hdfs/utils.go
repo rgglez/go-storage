@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"path/filepath"
 
 	"github.com/colinmarc/hdfs/v2"
 
@@ -133,7 +132,7 @@ func formatError(err error) error {
 }
 
 func (s *Storage) getAbsPath(fp string) string {
-	if filepath.IsAbs(fp) {
+	if path.IsAbs(fp) {
 		return fp
 	}
 	return path.Join(s.workDir, fp)

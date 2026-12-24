@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"path/filepath"
 	"strings"
 
 	"github.com/rgglez/go-storage/credential"
@@ -165,16 +164,16 @@ func formatError(err error) error {
 }
 
 // getAbsPath return absolute path
-func (s *Storage) getAbsPath(path string) string {
-	if filepath.IsAbs(path) {
-		return path
+func (s *Storage) getAbsPath(p string) string {
+	if path.IsAbs(p) {
+		return p
 	}
 
 	// join path
-	absPath := filepath.Join(s.workDir, path)
+	absPath := path.Join(s.workDir, p)
 
 	// append again
-	if strings.HasSuffix(path, "/") {
+	if strings.HasSuffix(p, "/") {
 		absPath += "/"
 	}
 	return absPath
@@ -199,7 +198,7 @@ func (s *Storage) formatFolderObject(v *Item, dir, rp string) (o *typ.Object) {
 
 	folderName := path.Base(v.Name)
 
-	o.ID = filepath.Join(rp, folderName)
+	o.ID = path.Join(rp, folderName)
 	o.Path = path.Join(dir, folderName)
 
 	o.Mode |= typ.ModeDir
@@ -213,7 +212,7 @@ func (s *Storage) formatFileObject(v *Item, dir, rp string) (o *typ.Object) {
 
 	fileName := path.Base(v.Name)
 
-	o.ID = filepath.Join(rp, fileName)
+	o.ID = path.Join(rp, fileName)
 	o.Path = path.Join(dir, fileName)
 
 	o.Mode |= typ.ModeRead

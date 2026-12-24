@@ -28,7 +28,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -330,8 +329,8 @@ func (o *onedriveClient) List(ctx context.Context, absPath string, skipToken str
 	return
 }
 
-func isRoot(path string) bool {
-	if filepath.Join("/", path) == "/" {
+func isRoot(p string) bool {
+	if path.Join("/", p) == "/" {
 		return true
 	}
 

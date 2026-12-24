@@ -158,16 +158,15 @@ Para repetir el diagnóstico completo, sustituir las dos últimas líneas de `go
 
 Los puertos del archivo de Compose se publican en la interfaz de bucle local. Los valores de autenticación son exclusivos de este laboratorio y se incluyen para poder repetir las pruebas. Los ejemplos crean y eliminan objetos. Verificar el endpoint antes de ejecutar una suite y evitar utilizar cuentas, directorios o buckets de producción.
 
-### 5.2. Archivo de Compose incorporado
+### 5.2. Archivo de Compose
 
-El siguiente comando extrae el bloque YAML de este documento en un directorio temporal vacío y define la función `almacen_lab` para la terminal actual. La función fija el proyecto y el archivo de Compose, de modo que los comandos se pueden ejecutar desde cualquier subdirectorio. Al abrir una terminal nueva se puede recuperar la ruta impresa y volver a definir la función. Usar un nombre de proyecto distinto si ya hay otro laboratorio en ejecución.
+La definición está en [.github/lab/compose.yaml](.github/lab/compose.yaml). El siguiente comando la copia en un directorio temporal vacío y define la función `almacen_lab` para la terminal actual. La función fija el proyecto y el archivo de Compose, de modo que los comandos se pueden ejecutar desde cualquier subdirectorio. Al abrir una terminal nueva se puede recuperar la ruta impresa y volver a definir la función. Usar un nombre de proyecto distinto si ya hay otro laboratorio en ejecución.
 
 ```bash
 LAB_STORAGE="$(mktemp -d)" || exit 1
 export LAB_STORAGE
 printf 'Directorio de Compose: %s\n' "$LAB_STORAGE"
-awk '/^```yaml$/ {copiar=1; next} copiar && /^```$/ {exit} copiar' \
-  "$GO_STORAGE_ROOT/ENTORNO-PRUEBAS.md" > "$LAB_STORAGE/compose.yaml"
+cp "$GO_STORAGE_ROOT/.github/lab/compose.yaml" "$LAB_STORAGE/compose.yaml"
 almacen_lab() {
   docker compose -p gostorage-lab -f "$LAB_STORAGE/compose.yaml" "$@"
 }
@@ -175,114 +174,14 @@ almacen_lab --profile herramientas config --quiet
 almacen_lab --profile herramientas config --services
 ```
 
-También se puede copiar el YAML manualmente a `compose.yaml` dentro del directorio temporal. El servicio MinIO se construye desde el código oficial mediante [dockerfile_inline](https://docs.docker.com/reference/compose-file/build/). El directorio vacío evita enviar el repositorio o archivos de configuración personales al proceso de construcción.
+El servicio MinIO se construye desde el código oficial mediante [dockerfile_inline](https://docs.docker.com/reference/compose-file/build/). El directorio vacío evita enviar el repositorio o archivos de configuración personales al proceso de construcción.
 
-```yaml
-services:
-  minio:
-    build:
-      context: .
-      dockerfile_inline: |
-        FROM golang:1.25-bookworm AS build
-        RUN CGO_ENABLED=0 GOBIN=/out go install github.com/minio/minio@RELEASE.2025-10-15T17-29-55Z
-        FROM debian:bookworm-slim
-        COPY --from=build /out/minio /usr/local/bin/minio
-        ENV HOME=/tmp
-        USER 65534:65534
-        ENTRYPOINT ["/usr/local/bin/minio"]
-    command: ["server", "/tmp/objetos", "--console-address", ":9001"]
-    environment:
-      MINIO_ROOT_USER: gostoragelab
-      MINIO_ROOT_PASSWORD: local-minio-pruebas
-    ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9002:9001"
+Para preparar un solo servidor, crear su bucket y obtener las variables de las pruebas existe además [up.sh](.github/lab/up.sh), que es lo que usa la integración continua. Trabaja en el proyecto `gostorage-test` y falla si los puertos ya están ocupados por otro laboratorio. En ese caso se puede usar otra dirección local con `LAB_HOST=127.0.0.2`, salvo con Azurite.
 
-  aws:
-    image: public.ecr.aws/aws-cli/aws-cli:2.27.41
-    profiles: ["herramientas"]
-    environment:
-      AWS_ACCESS_KEY_ID: gostoragelab
-      AWS_SECRET_ACCESS_KEY: local-minio-pruebas
-      AWS_DEFAULT_REGION: us-east-1
-      AWS_EC2_METADATA_DISABLED: "true"
-      AWS_PAGER: ""
-
-  azurite:
-    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
-    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--location", "/data"]
-    ports:
-      - "127.0.0.1:10000:10000"
-
-  azcli:
-    image: mcr.microsoft.com/azure-cli:2.77.0
-    profiles: ["herramientas"]
-    network_mode: "service:azurite"
-    entrypoint: ["az"]
-
-  gcs:
-    image: fsouza/fake-gcs-server:1.52.3
-    command: ["-scheme", "http", "-backend", "memory", "-external-url", "http://127.0.0.1:4443", "-public-host", "127.0.0.1:4443"]
-    ports:
-      - "127.0.0.1:4443:4443"
-
-  ftp:
-    image: fauria/vsftpd@sha256:6d71d7c7f1b0ab2844ec7dc7999a30aef6d758b6d8179cf5967513f87c79c177
-    environment:
-      FTP_USER: user
-      FTP_PASS: password
-      PASV_ADDRESS: "127.0.0.1"
-      PASV_MIN_PORT: "21000"
-      PASV_MAX_PORT: "21009"
-    ports:
-      - "127.0.0.1:2121:21"
-      - "127.0.0.1:21000-21009:21000-21009"
-
-  ipfs:
-    image: ipfs/kubo:v0.43.1
-    command: ["daemon", "--offline"]
-    ports:
-      - "127.0.0.1:5001:5001"
-      - "127.0.0.1:8081:8080"
-
-  webdav:
-    image: rclone/rclone:1.70.3
-    command: ["serve", "webdav", "/data", "--addr", ":8080", "--user", "lab", "--pass", "local-dav"]
-    ports:
-      - "127.0.0.1:8082:8080"
-
-  hdfs:
-    image: apache/hadoop:3.4.1
-    entrypoint: ["/bin/bash", "-ec"]
-    command:
-      - |
-        base=$$(mktemp -d)
-        cp -R /opt/hadoop/etc/hadoop "$$base/conf"
-        export HADOOP_CONF_DIR="$$base/conf"
-        export HADOOP_LOG_DIR="$$base/logs"
-        mkdir -p "$$HADOOP_LOG_DIR"
-        cat > "$$HADOOP_CONF_DIR/core-site.xml" <<XML
-        <configuration>
-          <property><name>fs.defaultFS</name><value>hdfs://hdfs:8020</value></property>
-          <property><name>hadoop.tmp.dir</name><value>$$base/datos</value></property>
-        </configuration>
-        XML
-        cat > "$$HADOOP_CONF_DIR/hdfs-site.xml" <<XML
-        <configuration>
-          <property><name>dfs.replication</name><value>1</value></property>
-          <property><name>dfs.permissions.enabled</name><value>false</value></property>
-          <property><name>dfs.namenode.rpc-bind-host</name><value>0.0.0.0</value></property>
-          <property><name>dfs.namenode.http-address</name><value>0.0.0.0:9870</value></property>
-          <property><name>dfs.datanode.address</name><value>0.0.0.0:9866</value></property>
-        </configuration>
-        XML
-        hdfs namenode -format -nonInteractive
-        hdfs --daemon start namenode
-        exec hdfs datanode
-    ports:
-      - "127.0.0.1:8020:8020"
-      - "127.0.0.1:9866:9866"
-      - "127.0.0.1:9870:9870"
+```bash
+set -a; source <(.github/lab/up.sh services/s3); set +a
+make test-report MODULES=services/s3
+docker compose -p gostorage-test -f .github/lab/compose.yaml down
 ```
 
 Los datos del laboratorio son desechables. En particular, Hadoop crea un directorio nuevo y formatea **únicamente el NameNode temporal dentro del contenedor** en cada arranque. Se desactivan los permisos HDFS para permitir que las pruebas creen directorios de primer nivel. Esta configuración está destinada a una máquina de desarrollo aislada.
@@ -1848,3 +1747,45 @@ Pasaron `go vet` y las pruebas con `-race` en la raíz, `examples`, `credential`
 export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
 go test -mod=readonly -count=1 -run TestReleaseModules ./internal/cmd/audit
 ```
+
+### 2026-12-23 · F1.3 · Pruebas por módulo en CI
+
+Se ejecutó `testreport` con un proceso por módulo, con `-race` y `GOPROXY=off`, de dos maneras: con servidores recién creados mediante [up.sh](.github/lab/up.sh) en `127.0.0.2` y contra el laboratorio ya iniciado, que incluye CephFS. En ambas pasaron los 32 módulos. La tabla corresponde a la segunda.
+
+| Servicio | Pasaron | Fallaron | Omitidas | Operaciones ejecutadas |
+|---|---:|---:|---:|---:|
+| azblob | 61 | 0 | 0 | 23 de 26 |
+| azfile | 11 | 0 | 4 | 13 de 15 |
+| bos | 8 | 0 | 5 | 13 de 18 |
+| cephfs | 42 | 0 | 0 | 14 de 14 |
+| cos | 11 | 0 | 6 | 13 de 20 |
+| dropbox | 7 | 0 | 6 | 8 de 13 |
+| fs | 163 | 0 | 0 | 15 de 15 |
+| ftp | 31 | 0 | 0 | 8 de 8 |
+| gcs | 47 | 0 | 0 | 14 de 17 |
+| gdrive | 6 | 0 | 3 | 8 de 10 |
+| hdfs | 41 | 0 | 0 | 9 de 9 |
+| ipfs | 31 | 0 | 0 | 10 de 11 |
+| kodo | 8 | 0 | 4 | 10 de 16 |
+| memory | 53 | 0 | 0 | 13 de 13 |
+| minio | 39 | 0 | 1 | 16 de 16 |
+| obs | 48 | 0 | 1 | 11 de 15 |
+| ocios | 39 | 0 | 5 | 15 de 15 |
+| onedrive | 6 | 0 | 1 | 6 de 7 |
+| oss | 14 | 0 | 8 | 18 de 27 |
+| qingstor | 71 | 0 | 9 | 22 de 30 |
+| s3 | 71 | 0 | 0 | 24 de 25 |
+| storj | 5 | 0 | 6 | 6 de 11 |
+| tar | 7 | 0 | 0 | 3 de 3 |
+| us3 | 44 | 0 | 2 | 15 de 15 |
+| uss | 11 | 0 | 2 | 10 de 12 |
+| webdav | 39 | 0 | 0 | 10 de 10 |
+| zip | 13 | 0 | 0 | 4 de 4 |
+
+El módulo raíz pasó 289 pruebas sin omisiones. `examples` y `services/example` solo se compilan. Las operaciones de Azure Blob con los servidores nuevos se probaron contra el Azurite del laboratorio anterior, porque su nombre de host siempre apunta a `127.0.0.1`.
+
+En una copia del repositorio, `make build` terminó bien en los 31 módulos que lo ofrecen, y los pasos de `gofmt` y `git diff` no encontraron cambios.
+
+**Windows.** Se compilaron las pruebas unitarias con `GOOS=windows` y se ejecutaron con Wine 12, sin `-race`. Antes fallaban ftp, onedrive, tar y zip, igual que en GitHub, y después pasaron. También fallaron `TestEvalSymlinks` de FS y `TestReadAndLink` de CephFS por el tratamiento de los enlaces simbólicos en Wine. La primera había pasado en GitHub con Windows. La segunda no se ha ejecutado allí.
+
+No se instaló nada. Los contenedores del proyecto `gostorage-ci` quedaron detenidos y el proyecto `gostorage-lab` no se modificó.

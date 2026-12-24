@@ -45,14 +45,4 @@ clean:
 	find . -type f -name 'generated.go' -delete
 
 release-next:
-	@git_root=$$(git rev-parse --show-toplevel); \
-	mod_path=$$(realpath --relative-to="$$git_root" .); \
-	current=$$(git tag | grep -E "^$${mod_path}/v[0-9]+\.[0-9]+\.[0-9]+$$" | sort -V | tail -1); \
-	if [ -z "$$current" ]; then echo "No tag found for $${mod_path}"; exit 1; fi; \
-	version=$${current#$${mod_path}/}; \
-	major=$$(echo "$$version" | cut -d. -f1 | tr -d 'v'); \
-	minor=$$(echo "$$version" | cut -d. -f2); \
-	patch=$$(echo "$$version" | cut -d. -f3); \
-	next_tag="$${mod_path}/v$${major}.$${minor}.$$(( patch + 1 ))"; \
-	echo "Tagging: $$next_tag"; \
-	git tag "$$next_tag" && git push origin "$$next_tag"
+	$(MAKE) -C ../.. next-tag-service push-tag-service SERVICE=$(notdir $(CURDIR))

@@ -17,7 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
+	"strings"
 	"sync"
 
 	"storj.io/uplink"
@@ -185,7 +185,7 @@ func formatError(err error) error {
 }
 
 func (s *Storage) getAbsPath(path string) string {
-	if filepath.IsAbs(path) {
+	if strings.HasPrefix(path, "/") {
 		return path
 	}
 

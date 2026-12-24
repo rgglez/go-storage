@@ -1,0 +1,107 @@
+# Disposable servers for integration tests. The credentials are for local use only.
+# Start one with .github/lab/up.sh. LAB_HOST selects another loopback address.
+services:
+  minio:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM golang:1.25-bookworm AS build
+        RUN CGO_ENABLED=0 GOBIN=/out go install github.com/minio/minio@RELEASE.2025-10-15T17-29-55Z
+        FROM debian:bookworm-slim
+        COPY --from=build /out/minio /usr/local/bin/minio
+        ENV HOME=/tmp
+        USER 65534:65534
+        ENTRYPOINT ["/usr/local/bin/minio"]
+    command: ["server", "/tmp/objetos", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: gostoragelab
+      MINIO_ROOT_PASSWORD: local-minio-pruebas
+    ports:
+      - "${LAB_HOST:-127.0.0.1}:9000:9000"
+      - "${LAB_HOST:-127.0.0.1}:9002:9001"
+
+  aws:
+    image: public.ecr.aws/aws-cli/aws-cli:2.27.41
+    profiles: ["herramientas"]
+    environment:
+      AWS_ACCESS_KEY_ID: gostoragelab
+      AWS_SECRET_ACCESS_KEY: local-minio-pruebas
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+      AWS_PAGER: ""
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--location", "/data"]
+    ports:
+      - "${LAB_HOST:-127.0.0.1}:10000:10000"
+
+  azcli:
+    image: mcr.microsoft.com/azure-cli:2.77.0
+    profiles: ["herramientas"]
+    network_mode: "service:azurite"
+    entrypoint: ["az"]
+
+  gcs:
+    image: fsouza/fake-gcs-server:1.52.3
+    command: ["-scheme", "http", "-backend", "memory", "-external-url", "http://${LAB_HOST:-127.0.0.1}:4443", "-public-host", "${LAB_HOST:-127.0.0.1}:4443"]
+    ports:
+      - "${LAB_HOST:-127.0.0.1}:4443:4443"
+
+  ftp:
+    image: fauria/vsftpd@sha256:6d71d7c7f1b0ab2844ec7dc7999a30aef6d758b6d8179cf5967513f87c79c177
+    environment:
+      FTP_USER: user
+      FTP_PASS: password
+      PASV_ADDRESS: "${LAB_HOST:-127.0.0.1}"
+      PASV_MIN_PORT: "21000"
+      PASV_MAX_PORT: "21009"
+    ports:
+      - "${LAB_HOST:-127.0.0.1}:2121:21"
+      - "${LAB_HOST:-127.0.0.1}:21000-21009:21000-21009"
+
+  ipfs:
+    image: ipfs/kubo:v0.43.1
+    command: ["daemon", "--offline"]
+    ports:
+      - "${LAB_HOST:-127.0.0.1}:5001:5001"
+      - "${LAB_HOST:-127.0.0.1}:8081:8080"
+
+  webdav:
+    image: rclone/rclone:1.70.3
+    command: ["serve", "webdav", "/data", "--addr", ":8080", "--user", "lab", "--pass", "local-dav"]
+    ports:
+      - "${LAB_HOST:-127.0.0.1}:8082:8080"
+
+  hdfs:
+    image: apache/hadoop:3.4.1
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        base=$$(mktemp -d)
+        cp -R /opt/hadoop/etc/hadoop "$$base/conf"
+        export HADOOP_CONF_DIR="$$base/conf"
+        export HADOOP_LOG_DIR="$$base/logs"
+        mkdir -p "$$HADOOP_LOG_DIR"
+        cat > "$$HADOOP_CONF_DIR/core-site.xml" <<XML
+        <configuration>
+          <property><name>fs.defaultFS</name><value>hdfs://hdfs:8020</value></property>
+          <property><name>hadoop.tmp.dir</name><value>$$base/datos</value></property>
+        </configuration>
+        XML
+        cat > "$$HADOOP_CONF_DIR/hdfs-site.xml" <<XML
+        <configuration>
+          <property><name>dfs.replication</name><value>1</value></property>
+          <property><name>dfs.permissions.enabled</name><value>false</value></property>
+          <property><name>dfs.namenode.rpc-bind-host</name><value>0.0.0.0</value></property>
+          <property><name>dfs.namenode.http-address</name><value>0.0.0.0:9870</value></property>
+          <property><name>dfs.datanode.address</name><value>0.0.0.0:9866</value></property>
+        </configuration>
+        XML
+        hdfs namenode -format -nonInteractive
+        hdfs --daemon start namenode
+        exec hdfs datanode
+    ports:
+      - "${LAB_HOST:-127.0.0.1}:8020:8020"
+      - "${LAB_HOST:-127.0.0.1}:9866:9866"
+      - "${LAB_HOST:-127.0.0.1}:9870:9870"

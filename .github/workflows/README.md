@@ -7,6 +7,7 @@ For now, we have the following workflows running:
 - auto-merge
 - build-test
 - cross-build
+- module-test
 - docs-test (type-checks the examples in the documentation and checks the service status and the module paths and versions)
 - unit-test
 - services-test
@@ -32,7 +33,7 @@ With this workflow's help, our maintainer only needs to care about failed PRs.
 In this PR, we will:
 
 - `golangci-lint` for static check.
-- `gofmt` for format check. (exit with 1 if changes found)
+- `gofmt` for format check (exit with 1 if changes found).
 - `make build-all` to build all packages.
 - `git diff` to make sure no code changes after build (exit with 1 if changes found)
 
@@ -51,12 +52,25 @@ Every case will be tested on our supported go versions (for now, they are go 1.1
 
 ## Unit Test
 
-Unit test is used to run all unit tests in go-storage. In this workflow, we will
+`unit-test.yml` builds and tests every module on Linux, Windows and macOS with the same report as Module Test. It starts no servers, so the integration tests are skipped.
 
-- `make build-all`
-- `make test-all`
+## Module Test
 
-on all our supported go versions and systems.
+`module-test.yml` runs one job per Go module on Linux. The list of modules comes from Git, so new modules are included automatically. Each job:
+
+1. Starts the test server of the module, if [.github/lab/up.sh](../lab/up.sh) has one: MinIO for `s3`, `minio`, `obs` and `us3`, Azurite for `azblob`, fake-gcs-server for `gcs`, vsftpd for `ftp`, Kubo for `ipfs`, Hadoop for `hdfs` and rclone for `webdav`.
+1. Runs `go build` and `go test -race` through [testreport](../../internal/cmd/testreport/main.go).
+
+The last job joins the results in the run summary: what passed, failed and was skipped with the reason, and which enabled operations ran. It fails if any module failed or has no result.
+
+An operation counts as executed when a test reached the implementation behind the generated method. That does not mean the call succeeded or that it ran against the real provider.
+
+To get the same report locally, without servers or for a single module:
+
+```bash
+make test-report
+make test-report MODULES=services/fs
+```
 
 ## Services Test
 

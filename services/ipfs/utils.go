@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	ipfs "github.com/ipfs/go-ipfs-api"
@@ -185,7 +184,7 @@ func (s *Storage) formatError(op string, err error, path ...string) error {
 func (s *Storage) getAbsPath(path string) string {
 	path = strings.ReplaceAll(path, "\\", "/")
 
-	if filepath.IsAbs(path) {
+	if strings.HasPrefix(path, "/") {
 		return path
 	}
 

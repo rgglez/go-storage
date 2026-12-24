@@ -176,6 +176,7 @@ The root [Makefile](Makefile) provides the following targets:
 | `make build-all` | Iterates over every `go.mod` in the monorepo and runs `make build` in each sub-module directory. |
 | `make test` | Runs the unit test suite with race detection and produces `coverage.txt` and `coverage.html` reports. |
 | `make test-all` | Iterates over every `go.mod` in the monorepo and runs `make test` in each sub-module directory. |
+| `make test-report` | Builds and tests every module and lists failures, skipped tests with their reasons, and the operations that ran. Use `MODULES="services/fs services/tar"` to choose modules. |
 | `make tidy` | Runs `go mod tidy` and `go mod verify` for the current module. |
 | `make tidy-all` | Iterates over every `go.mod` in the monorepo and runs `make tidy` in each sub-module directory. |
 | `make latest-tags` | Shows the highest git tag published for each Go module in the monorepo, or `(no tags)` if none exist yet. |
@@ -205,7 +206,7 @@ Each sub-module under [`credential/`](credential/), [`endpoint/`](endpoint/), an
 | `make integration_test` | Runs integration tests under `./tests`. |
 | `make tidy` | Runs `go mod tidy` and `go mod verify`. |
 | `make clean` | Deletes all `generated.go` files in the sub-module. |
-| `make release-next` | Increments the patch version of the sub-module's latest git tag and pushes it to `origin`. For example, if the current tag is `services/oss/v3.0.5`, it creates and pushes `services/oss/v3.0.6`. |
+| `make release-next` | Creates the next tag of the sub-module and pushes it to `origin`, like `next-tag-service` and `push-tag-service`. Accepts `BUMP=minor`. |
 
 ## ✨ Features
 

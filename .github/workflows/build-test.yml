@@ -28,10 +28,10 @@ jobs:
           version: latest
 
       - name: Format
-        run: if [ "$(gofmt -l . | tee >&2 | wc -l)" -gt 0 ]; then exit 1; fi
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
 
       - name: Build
         run: make build-all
 
       - name: Git Diff
-        run: if [ "$(git diff | tee >&2 | wc -l)" -gt 0 ]; then exit 1; fi
+        run: git diff --exit-code

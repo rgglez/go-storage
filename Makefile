@@ -3,7 +3,7 @@ SHELL := /bin/bash
 SERVICE ?=
 BUMP ?= patch
 
-.PHONY: all check format vet build test generate tidy integration_test build-all latest-tags \
+.PHONY: all check format vet build test generate tidy integration_test build-all test-all tidy-all test-report latest-tags \
 	next-tag-service push-tag-service next-tag-credential push-tag-credential \
 	next-tag-endpoint push-tag-endpoint next-tag push-next-tag
 
@@ -14,6 +14,7 @@ help:
 	@echo "  generate            to generate code"
 	@echo "  test                to run test"
 	@echo "  build-all           to build all packages"
+	@echo "  test-report         to test every module and summarize the results"
 	@echo "  latest-tags         to show the highest git tag for each Go module"
 	@echo "  next-tag-service    create next tag for services/SERVICE (e.g. make next-tag-service SERVICE=oss BUMP=minor)"
 	@echo "  push-tag-service    push latest services/SERVICE tag to origin"
@@ -40,37 +41,42 @@ build: tidy generate format check
 	go build ./...
 
 build-all:
-	for f in $$(find . -name go.mod); do  \
+	@status=0; for f in $$(find . -name go.mod); do  \
 		d=$$(dirname $$f);                \
 		if [ -f "$$d/Makefile" ]; then    \
-			$(MAKE) -C $$d build;         \
+			$(MAKE) -C $$d build || status=1;         \
 		else                               \
 			echo "skip $$d (no Makefile)"; \
 		fi;                                \
-	done
+	done; exit $$status
 
 test:
 	go test -race -coverprofile=coverage.txt -covermode=atomic -v ./...
 	go tool cover -html="coverage.txt" -o "coverage.html"
 
 test-all:
-	for f in $$(find . -name go.mod); do  \
+	@status=0; for f in $$(find . -name go.mod); do  \
 		d=$$(dirname $$f);                \
 		if [ -f "$$d/Makefile" ]; then    \
-			$(MAKE) -C $$d test;          \
+			$(MAKE) -C $$d test || status=1;          \
 		else                               \
 			echo "skip $$d (no Makefile)"; \
 		fi;                                \
-	done
+	done; exit $$status
+
+# Builds and tests every module and lists the failures, the skipped tests and the
+# operations that ran. MODULES limits the run, e.g. MODULES=services/fs.
+test-report:
+	@go run ./internal/cmd/testreport $(MODULES)
 
 tidy:
 	go mod tidy
 	go mod verify
 
 tidy-all:
-	for f in $$(find . -name go.mod);     \
-		do make -C $$(dirname $$f) tidy;  \
-	done
+	@status=0; for f in $$(find . -name go.mod); do \
+		(cd $$(dirname $$f) && go mod tidy && go mod verify) || status=1; \
+	done; exit $$status
 
 latest-tags:
 	@for f in $$(find . -name go.mod | sort); do                              \

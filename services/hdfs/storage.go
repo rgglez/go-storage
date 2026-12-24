@@ -19,7 +19,7 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
+	stdpath "path"
 	"time"
 
 	"github.com/colinmarc/hdfs/v2"
@@ -170,7 +170,7 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (o
 
 func (s *Storage) write(ctx context.Context, path string, r io.Reader, size int64, opt pairStorageWrite) (n int64, err error) {
 	rp := s.getAbsPath(path)
-	dir := filepath.Dir(rp)
+	dir := stdpath.Dir(rp)
 
 	if size == 0 {
 		r = bytes.NewReader([]byte{})

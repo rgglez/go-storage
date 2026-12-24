@@ -58,6 +58,8 @@ No exported API was removed or changed since the published versions. Some behavi
 - Append offsets in FS and Memory.
 - `services/fs`: `Fetch` rejected responses without `Content-Length`.
 - `services/bos`: `Stat` of a missing object now returns `ErrObjectNotExist`.
+- Windows: OneDrive, FTP, HDFS, Azure Files, Storj and IPFS applied Windows path rules to remote paths. OneDrive could not read or write any object.
+- Windows: `tar://` and `zip://` connection strings accept paths with a drive letter.
 
 ### Known limitations
 

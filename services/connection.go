@@ -18,6 +18,9 @@ import (
 func ParseFactoryString(body string, schema map[string]string, parsePath func(string)) ([]types.Pair, error) {
 	path, query, _ := strings.Cut(body, "?")
 	head, dir := splitPath(path)
+	if parsePath != nil && len(path) > 2 && path[1] == ':' && strings.ContainsRune(`/\`, rune(path[2])) {
+		head, dir = "", path // A Windows drive, not an endpoint.
+	}
 	hasName := schema["name"] != "" && parsePath == nil
 	hasEndpoint := schema["endpoint"] != ""
 	hasCredential := schema["credential"] != ""

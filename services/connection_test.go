@@ -92,3 +92,14 @@ func FuzzConnectionString(f *testing.F) {
 		}
 	})
 }
+
+func TestParseArchiveDrivePath(t *testing.T) {
+	schema := map[string]string{"endpoint": "string", "name": "string", "work_dir": "string"}
+	for _, body := range []string{`C:\files\a.tar/dir/`, "C:/files/a.tar/dir/", "/files/a.tar/dir/"} {
+		var got string
+		ps, err := ParseFactoryString(body, schema, func(path string) { got = path })
+		if err != nil || len(ps) != 0 || got != body {
+			t.Errorf("%s: got %q, %v, %v", body, got, ps, err)
+		}
+	}
+}
