@@ -812,7 +812,7 @@ probar_cuenta() (
 1. Empezar por una suite, para comprobar las credenciales y los permisos: `probar_cuenta s3 -run '^TestStorage$'`.
 2. Si pasa, ejecutar el módulo completo: `probar_cuenta s3`.
 3. Repetir con `azblob`, `azfile`, `oss`, `gcs` y `gdrive`, de uno en uno.
-4. Hacer las comprobaciones adicionales de [CONTRIBUTING.md](docs/README/CONTRIBUTING.md#checks-that-need-provider-access). La lectura y escritura de archivos de más de 4 MiB en Azure Files aún no tiene una prueba de integración.
+4. Hacer las comprobaciones adicionales de [CONTRIBUTING.md](docs/README/CONTRIBUTING.md#checks-that-need-provider-access). En Azure Files, `TestWriteRanges` ya comprueba los archivos de más de 4 MiB.
 
 | Error | Causa probable |
 | --- | --- |
@@ -2004,6 +2004,8 @@ go vet ./... && go test -race -count=1 ./...
 ```
 
 El servidor HTTP simulado rechaza ahora los rangos de más de 4 MiB y los MD5 incorrectos. Con el código anterior, [TestWriteRanges](services/azfile/service_test.go) falló con 4 MiB + 1 byte, 8 MiB y 8 MiB + 1 byte, y también con una entrada corta. `TestWriteRetry` mostró cuerpos vacíos en los reintentos. Con el cambio pasan todas.
+
+La [prueba de integración](services/azfile/tests/storage_test.go) del mismo nombre escribe y lee archivos de 4 MiB, 4 MiB + 1 byte y 8 MiB + 1 byte, con y sin MD5. Se comprobó con un servidor FileREST simulado que aplica el límite por rango: falla con el adaptador anterior y pasa con el actual.
 
 No requiere instalar nada ni usa el laboratorio. No se ha probado contra Azure.
 
