@@ -1,11 +1,9 @@
 # storj — Storj Decentralized Cloud Storage
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/storj.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/storj)
-[![Status](https://img.shields.io/badge/status-alpha-red)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stable-brightgreen)](../SERVICE-STATUS.md)
 
 Backend for [Storj Decentralized Cloud Storage](https://www.storj.io/).
-
-> **Alpha**: still under active development; API may change and some operations may not be implemented.
 
 ## Install
 

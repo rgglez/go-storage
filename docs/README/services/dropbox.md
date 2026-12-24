@@ -1,7 +1,7 @@
 # dropbox — Dropbox
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/dropbox/v3.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/dropbox/v3)
-[![Status](https://img.shields.io/badge/status-stable-brightgreen)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-beta-yellow)](../SERVICE-STATUS.md)
 
 Backend for [Dropbox](https://www.dropbox.com/).
 

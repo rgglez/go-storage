@@ -1,7 +1,7 @@
 # kodo — Qiniu Kodo
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/kodo/v3.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/kodo/v3)
-[![Status](https://img.shields.io/badge/status-stable-brightgreen)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-beta-yellow)](../SERVICE-STATUS.md)
 
 Backend for [Qiniu Kodo Object Storage](https://www.qiniu.com/en/products/kodo).
 

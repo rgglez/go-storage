@@ -36,9 +36,11 @@ All **27** service backends live in [`services/`](../../services/) as independen
 
 | Tier | Services |
 |------|----------|
-| Stable (17) | azblob, azfile, bos, cos, dropbox, fs, ftp, gcs, gdrive, ipfs, kodo, memory, minio, obs, oss, qingstor, s3 |
-| Beta (8) | cephfs, hdfs, ocios, tar, us3, uss, webdav, zip |
-| Alpha (2) | onedrive, storj |
+| Stable (11) | cephfs, fs, ftp, hdfs, ipfs, memory, minio, storj, tar, webdav, zip |
+| Beta (16) | azblob, azfile, bos, cos, dropbox, gcs, gdrive, kodo, obs, ocios, onedrive, oss, qingstor, s3, us3, uss |
+| Alpha (0) | None |
+
+The rules and the evidence for each service are in [SERVICE-STATUS.md](SERVICE-STATUS.md).
 
 ---
 
@@ -938,6 +940,9 @@ To add a new backend, a developer follows these steps:
    `go run ./internal/cmd/audit -docs`. Then regenerate the API matrix with
    `go run ./internal/cmd/audit > /tmp/matrix.csv` and copy the result to
    `docs/README/API-MATRIX.csv`.
+
+7. **Set the status** by adding a row to [SERVICE-STATUS.md](SERVICE-STATUS.md).
+   `TestServiceStatus` checks it against the tests of the module.
 
 Only the private lowercase methods need to be written by hand. All public API surface, pair parsing, and feature gating is generated.
 

@@ -1,7 +1,7 @@
 # qingstor — QingStor Object Storage
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/qingstor/v4.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/qingstor/v4)
-[![Status](https://img.shields.io/badge/status-stable-brightgreen)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-beta-yellow)](../SERVICE-STATUS.md)
 
 Backend for [QingStor Object Storage](https://www.qingcloud.com/products/qingstor/).
 

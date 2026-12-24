@@ -1,7 +1,7 @@
 # us3 — UCloud Object Storage
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/us3.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/us3)
-[![Status](https://img.shields.io/badge/status-beta-yellow)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-beta-yellow)](../SERVICE-STATUS.md)
 
 Backend for [UCloud US3 (formerly UFile) Object Storage](https://www.ucloud.cn/site/product/ufile.html).
 

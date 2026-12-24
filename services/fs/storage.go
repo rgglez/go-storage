@@ -212,6 +212,20 @@ func (s *Storage) fetch(ctx context.Context, path string, url string, opt pairSt
 		}
 		return fmt.Errorf("%w: fetch from url %s expected %d, but got %d", err, url, http.StatusOK, resp.StatusCode)
 	}
+	if resp.ContentLength < 0 {
+		// The server did not announce the size, so read until the end of the body.
+		f, needClose, err := s.createFile(s.getAbsPath(path))
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(f, resp.Body)
+		if needClose {
+			if closeErr := f.Close(); err == nil {
+				err = closeErr
+			}
+		}
+		return err
+	}
 	_, err = s.WriteWithContext(ctx, path, resp.Body, resp.ContentLength)
 	if err != nil {
 		return err

@@ -1,7 +1,7 @@
 # ftp — FTP
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/ftp.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/ftp)
-[![Status](https://img.shields.io/badge/status-stable-brightgreen)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stable-brightgreen)](../SERVICE-STATUS.md)
 
 Backend for FTP servers (File Transfer Protocol).
 

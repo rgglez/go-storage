@@ -1778,3 +1778,51 @@ STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -json ./...
 ```
 
 Pasó `go vet` en la raíz y en `examples`. La matriz conservó sus 972 filas de datos.
+
+### 2026-12-23 · F7.3 · Estado de los servicios
+
+Se usaron Go 1.27.5, la revisión `f4ccbc2` con los cambios de F7.3 y el laboratorio que ya estaba activo. No hizo falta instalar software ni usar cuentas comerciales.
+
+**Pruebas añadidas.** Antes de corregir el código, `TestFetch` de FS falló con una respuesta sin `Content-Length`, y `TestWriteStat` de BOS falló al consultar un objeto eliminado. `TestWriteStat` cubre también Azure Files, Kodo y OSS con servidores HTTP locales. `TestServicer` de MinIO crea, lista y elimina un bucket temporal.
+
+| Módulo, con `-race -count=1` | Servidor | Pasaron | Omitidas |
+|---|---|---:|---:|
+| S3 | MinIO | 71 | 0 |
+| MinIO | MinIO | 39 | 1 |
+| OBS | MinIO | 48 | 1 |
+| US3 | MinIO | 44 | 2 |
+| Azure Blob | Azurite | 61 | 0 |
+| GCS | fake-gcs-server | 47 | 0 |
+| FTP | vsftpd | 31 | 0 |
+| IPFS | Kubo | 31 | 0 |
+| HDFS | Hadoop 3.4.1 | 41 | 0 |
+| WebDAV | rclone | 39 | 0 |
+| CephFS | MicroCeph | 42 | 0 |
+| Storj | TestPlanet | 31 | 1 |
+| FS | Directorios temporales | 163 | 0 |
+| Memory | Sin servidor | 53 | 0 |
+| TAR | Archivos temporales | 7 | 0 |
+| ZIP | Archivos temporales | 13 | 0 |
+| Azure Files | HTTP local | 11 | 4 |
+| BOS | HTTP local | 8 | 5 |
+| COS | HTTP local | 11 | 6 |
+| Dropbox | HTTP local | 7 | 6 |
+| Google Drive | HTTP local | 6 | 3 |
+| Kodo | HTTP local | 8 | 4 |
+| OCI | HTTPS local | 39 | 5 |
+| OneDrive | HTTP local | 6 | 1 |
+| OSS | HTTP local | 14 | 8 |
+| QingStor | HTTP local y simulaciones | 71 | 9 |
+| USS | HTTP local | 11 | 2 |
+| Raíz | Sondas del laboratorio | 286 | 0 |
+
+No hubo fallos. En MinIO, OBS, US3 y Storj se omitió `TestListEmptyDir` porque no declaran `CreateDir`. En US3 se omitió además `TestBucketLookup`. En los módulos con HTTP local se omitieron las suites que necesitan una cuenta.
+
+En una copia del repositorio se cambió S3 a Stable y se retiraron pruebas de FS, Kodo y MinIO. `TestServiceStatus` detectó los cuatro casos. La [matriz](docs/README/API-MATRIX.csv) permaneció idéntica y pasó `go vet` en la raíz y en los módulos modificados.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+STORAGE_AUDIT_TEST=on go test -mod=readonly -count=1 -run TestServiceStatus ./internal/cmd/audit
+# Desde cada módulo, con las variables de su servidor
+go test -mod=readonly -race -count=1 -json ./...
+```

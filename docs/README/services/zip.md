@@ -1,6 +1,6 @@
 # zip — ZIP archive files
 
-[![Status](https://img.shields.io/badge/status-beta-yellow)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stable-brightgreen)](../SERVICE-STATUS.md)
 
 Read-only access to a local ZIP archive through Go's `archive/zip` package.
 The adapter indexes the central directory when opened and streams each member

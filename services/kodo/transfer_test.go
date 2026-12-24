@@ -65,6 +65,20 @@ func kodoFixture(t *testing.T) *Storage {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Reqid", "test")
 		out := json.NewEncoder(w)
+		if r.Method == "POST" && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+			file, head, err := r.FormFile("file")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			b, err := io.ReadAll(file)
+			if err != nil || r.FormValue("token") == "" || head.Header.Get("Content-Type") != "text/plain" {
+				t.Errorf("bad form upload %v %v", head.Header, err)
+			}
+			objects[r.FormValue("key")] = b
+			fmt.Fprint(w, `{"hash":"form"}`)
+			return
+		}
 		if !strings.HasPrefix(r.URL.Path, "/buckets/bucket/objects/") {
 			// BucketManager's stat and delete operations use the v1 management API.
 			if r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/work/") {
@@ -194,7 +208,7 @@ func kodoFixture(t *testing.T) *Storage {
 	s.domain = server.URL
 	uplog.DisableUplog()
 	t.Cleanup(uplog.EnableUplog)
-	s.bucket = qs.NewBucketManagerEx(s.bucket.Mac, &qs.Config{Region: &qs.Region{RsHost: server.URL, RsfHost: server.URL}}, s.bucket.Client)
+	s.bucket = qs.NewBucketManagerEx(s.bucket.Mac, &qs.Config{Region: &qs.Region{RsHost: server.URL, RsfHost: server.URL, SrcUpHosts: []string{server.URL}}}, s.bucket.Client)
 	s.multipartAPI = apis.NewStorage(&qhttp.Options{
 		BasicHTTPClient: uploadClient{server.Client()}, UseInsecureProtocol: true,
 		Regions: &region.Region{Up: region.Endpoints{Preferred: []string{server.URL}}},
@@ -263,5 +277,33 @@ func TestResumeObjects(t *testing.T) {
 	}
 	for _, mode := range []types.ListMode{types.ListModeDir, types.ListModePrefix} {
 		tests.TestResumeObjectPage(t, s, "sub/", mode, [3]string{"sub/a", "sub/b", "sub/c"})
+	}
+}
+
+func TestWriteStat(t *testing.T) {
+	s := kodoFixture(t)
+	content := []byte("contents")
+	for _, size := range []int{len(content), 3, 0} { // Overwrite with shorter data.
+		n, err := s.Write("file", bytes.NewReader(content), int64(size), pairs.WithContentType("text/plain"))
+		if err != nil || n != int64(size) {
+			t.Fatal(n, err)
+		}
+		o, err := s.Stat("file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := o.GetContentLength(); !ok || got != int64(size) {
+			t.Fatalf("stat size %d, want %d", got, size)
+		}
+		var buf bytes.Buffer
+		if _, err := s.Read("file", &buf); err != nil || !bytes.Equal(buf.Bytes(), content[:size]) {
+			t.Fatalf("read %q, %v", buf.Bytes(), err)
+		}
+	}
+	if err := s.Delete("file"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Stat("file"); !errors.Is(err, services.ErrObjectNotExist) {
+		t.Fatalf("stat after delete: %v", err)
 	}
 }

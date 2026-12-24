@@ -1,11 +1,9 @@
 # onedrive — Microsoft OneDrive
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/onedrive.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/onedrive)
-[![Status](https://img.shields.io/badge/status-alpha-red)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-beta-yellow)](../SERVICE-STATUS.md)
 
 Backend for [Microsoft OneDrive](https://www.microsoft.com/en-ww/microsoft-365/onedrive/online-cloud-storage).
-
-> **Alpha**: still under active development; API may change and some operations may not be implemented.
 
 ## Install
 

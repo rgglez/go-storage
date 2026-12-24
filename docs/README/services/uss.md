@@ -1,11 +1,9 @@
 # uss — UPYUN Storage Service
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/uss/v3.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/uss/v3)
-[![Status](https://img.shields.io/badge/status-beta-yellow)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-beta-yellow)](../SERVICE-STATUS.md)
 
 Backend for [UPYUN Storage Service (USS)](https://www.upyun.com/products/file-storage).
-
-> **Beta**: implemented but not fully integration-tested.
 
 ## Install
 

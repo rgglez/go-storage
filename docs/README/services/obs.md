@@ -1,7 +1,7 @@
 # obs — Huawei Object Storage Service
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/obs/v2.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/obs/v2)
-[![Status](https://img.shields.io/badge/status-stable-brightgreen)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-beta-yellow)](../SERVICE-STATUS.md)
 
 Backend for [Huawei Cloud Object Storage Service (OBS)](https://www.huaweicloud.com/intl/en-us/product/obs.html).
 

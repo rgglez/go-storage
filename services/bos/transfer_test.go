@@ -153,6 +153,12 @@ func bosFixture(t *testing.T) *Storage {
 			}
 			objects[key] = append(objects[key], body...)
 			w.Header().Set("x-bce-next-append-offset", strconv.Itoa(len(objects[key])))
+		case r.Method == "PUT":
+			if r.Header.Get("Content-Type") != "text/plain" {
+				t.Error("lost content type")
+			}
+			objects[key] = body
+			w.Header().Set("ETag", "\"object\"")
 		case r.Method == "DELETE":
 			delete(objects, key)
 			w.WriteHeader(204)
@@ -288,5 +294,33 @@ func TestResumeObjects(t *testing.T) {
 	}
 	for _, mode := range []types.ListMode{types.ListModeDir, types.ListModePrefix} {
 		tests.TestResumeObjectPage(t, s, "sub/", mode, [3]string{"sub/a", "sub/b", "sub/c"})
+	}
+}
+
+func TestWriteStat(t *testing.T) {
+	s := bosFixture(t)
+	content := []byte("contents")
+	for _, size := range []int{len(content), 3, 0} { // Overwrite with shorter data.
+		n, err := s.Write("file", bytes.NewReader(content), int64(size), pairs.WithContentType("text/plain"))
+		if err != nil || n != int64(size) {
+			t.Fatal(n, err)
+		}
+		o, err := s.Stat("file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := o.GetContentLength(); !ok || got != int64(size) {
+			t.Fatalf("stat size %d, want %d", got, size)
+		}
+		var buf bytes.Buffer
+		if _, err := s.Read("file", &buf); err != nil || !bytes.Equal(buf.Bytes(), content[:size]) {
+			t.Fatalf("read %q, %v", buf.Bytes(), err)
+		}
+	}
+	if err := s.Delete("file"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Stat("file"); !errors.Is(err, services.ErrObjectNotExist) {
+		t.Fatalf("stat after delete: %v", err)
 	}
 }

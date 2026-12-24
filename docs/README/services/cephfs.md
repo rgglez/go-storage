@@ -1,7 +1,7 @@
 # cephfs — Ceph Filesystem
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/cephfs.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/cephfs)
-[![Status](https://img.shields.io/badge/status-beta-yellow)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stable-brightgreen)](../SERVICE-STATUS.md)
 
 This adapter opens an existing directory on a Linux kernel mount of
 [CephFS](https://docs.ceph.com/en/latest/cephfs/). The host manages the

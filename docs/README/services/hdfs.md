@@ -1,11 +1,9 @@
 # hdfs — Hadoop Distributed File System
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/hdfs.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/hdfs)
-[![Status](https://img.shields.io/badge/status-beta-yellow)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stable-brightgreen)](../SERVICE-STATUS.md)
 
 Backend for [Hadoop Distributed File System (HDFS)](https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-hdfs/HdfsDesign.html).
-
-> **Beta**: implemented but not fully integration-tested.
 
 ## Install
 

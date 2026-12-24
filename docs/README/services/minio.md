@@ -1,7 +1,7 @@
 # minio — MinIO
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/minio.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/minio)
-[![Status](https://img.shields.io/badge/status-stable-brightgreen)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stable-brightgreen)](../SERVICE-STATUS.md)
 
 Backend for [MinIO](https://min.io) object storage.
 

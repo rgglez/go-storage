@@ -362,7 +362,7 @@ Se propone conservar la compatibilidad con la API v5 y documentar las decisiones
 
 - [x] **F7.1** Generar las tablas de capacidades a partir de los metadatos y comprobarlas contra la matriz de F1.1. [Generación y diferencias corregidas](#2026-12-23--f71--tablas-de-capacidades).
 - [x] **F7.2** Corregir ejemplos con firmas obsoletas, opciones inexistentes o cadenas incompatibles. Compilar los ejemplos en CI. [Comprobación y correcciones](#2026-12-23--f72--ejemplos-de-la-documentación).
-- [ ] **F7.3** Establecer criterios verificables para Alpha, Beta y Stable. Documentar restricciones y pruebas de integración por proveedor.
+- [x] **F7.3** Establecer criterios verificables para Alpha, Beta y Stable. Documentar restricciones y pruebas de integración por proveedor. [Criterios y clasificación](#2026-12-23--f73--estado-de-los-servicios).
 - [ ] **F7.4** Preparar la publicación del núcleo y los submódulos respetando sus dependencias y [el procedimiento de versionado](docs/README/TAGS_AND_SUBMODULES.md). Registrar las versiones publicadas cuando corresponda.
 
 **Cierre.** La documentación coincide con los módulos publicados, los ejemplos compilan y cada clasificación de madurez tiene evidencia verificable.
@@ -972,3 +972,23 @@ La suite anterior solo leía el objeto después de confirmar. La nueva [TestImme
 **Verificación.** Los ejemplos del README principal y los programas de los módulos se ejecutaron aparte contra el laboratorio con 11 proveedores. Esa ejecución mostró que FTP exige un `work_dir` existente, dato que se añadió a su [ficha](docs/README/services/ftp.md). La [sonda](internal/cmd/audit/probe.go) ignora ahora `STORAGE_EMULATOR_HOST`, que hacía fallar la de GCS. Los resultados están en la [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-23--f72--ejemplos-de-la-documentación). La [matriz](docs/README/API-MATRIX.csv) permaneció idéntica.
 
 **Siguiente paso.** F7.3. Definir criterios verificables para Alpha, Beta y Stable a partir de las suites que ha pasado cada proveedor en [ENTORNO-PRUEBAS.md](ENTORNO-PRUEBAS.md). Contrastarlos con las tablas de estado del [README](README.md) y de [la arquitectura](docs/README/ARCHITECTURE.md). F1.3 sigue pendiente para la integración continua por módulo.
+
+### 2026-12-23 · F7.3 · Estado de los servicios
+
+**Completada** en `maintenance/api-audit` sobre `f4ccbc2`. [SERVICE-STATUS.md](docs/README/SERVICE-STATUS.md) recoge las reglas, la evidencia, las operaciones sin cubrir y las restricciones de los 27 servicios.
+
+- **Reglas.** El estado combina el nivel de evidencia (real, sustituto, simulado o local) con las operaciones habilitadas que llaman las pruebas de ese nivel. Stable exige evidencia real o local, todas las operaciones cubiertas y ningún pendiente. Alpha significa que falta probar alguna operación básica.
+- **Comprobación.** [TestServiceStatus](internal/cmd/audit/status_test.go) analiza las pruebas con `go/types`, aplica las reglas y compara el resultado con el [README](README.md), la [arquitectura](docs/README/ARCHITECTURE.md) y las insignias de las [fichas](docs/README/services/). Se ejecuta en [docs-test.yml](.github/workflows/docs-test.yml), que sigue sin probarse en GitHub.
+- **Pasan de Stable a Beta** azblob, azfile, bos, cos, dropbox, gcs, gdrive, kodo, obs, oss, qingstor y s3. Salvo Dropbox, ninguno se ha probado contra el servicio real en esta auditoría. En Dropbox falta una ejecución completa sin fallos.
+- **Pasan a Stable** cephfs, hdfs, tar, webdav y zip, que eran Beta, y storj, que era Alpha. OneDrive pasa de Alpha a Beta. No queda ningún servicio en Alpha.
+
+**Defectos corregidos.** Aparecieron al escribir las pruebas que faltaban.
+
+- [Fetch de FS](services/fs/storage.go) rechazaba las respuestas sin `Content-Length`. Ahora copia hasta el final del cuerpo.
+- `Stat` de un objeto inexistente en [BOS](services/bos/utils.go) devolvía `ErrUnexpected`. El SDK deduce el código `NotFound` cuando la respuesta a `HEAD` no tiene cuerpo, y ahora se traduce a `ErrObjectNotExist`.
+
+**Pendiente.** `Write` en [Azure Files](services/azfile/storage.go) envía el archivo en un solo rango, y Azure admite 4 MiB por rango. Un archivo mayor debería fallar después de crear o reemplazar el destino. No se ha comprobado contra Azure. Conviene dividir la escritura en rangos.
+
+**Límites.** La prueba comprueba que alguna prueba llama a cada operación, no que se haya ejecutado ni aprobado. El nivel de evidencia y los pendientes se declaran a mano a partir de la [bitácora de pruebas](ENTORNO-PRUEBAS.md#2026-12-23--f73--estado-de-los-servicios). WebDAV y FTP se probaron con un solo servidor, y CephFS y HDFS con un solo nodo.
+
+**Siguiente paso.** F7.4. Preparar la publicación del núcleo y los submódulos. F1.3 sigue pendiente para la integración continua por módulo.

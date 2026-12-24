@@ -1,7 +1,7 @@
 # fs — Local File System
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/fs/v4.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/fs/v4)
-[![Status](https://img.shields.io/badge/status-stable-brightgreen)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stable-brightgreen)](../SERVICE-STATUS.md)
 
 Backend for the local file system. Supports cross-platform operation (Linux, macOS, Windows).
 

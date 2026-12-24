@@ -1,7 +1,7 @@
 # webdav — WebDAV
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/webdav.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/webdav)
-[![Status](https://img.shields.io/badge/status-beta-yellow)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stable-brightgreen)](../SERVICE-STATUS.md)
 
 The adapter uses Go's HTTP client and WebDAV methods. It has been tested with
 rclone 1.70.3 on Linux. See the [module](../../../services/webdav/go.mod)

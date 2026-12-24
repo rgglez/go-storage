@@ -14,6 +14,7 @@
 package azfile
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -191,10 +192,12 @@ func fixture(t *testing.T) *Service {
 			status := 201
 			switch q.Get("comp") {
 			case "":
-				if r.Header.Get("x-ms-content-length") != "0" {
+				n, err := strconv.Atoi(r.Header.Get("x-ms-content-length"))
+				// Appendable files start empty. Write creates the file with its final size.
+				if err != nil || n != 0 && key != "share/work/file" {
 					t.Error("non-empty creation")
 				}
-				files[key] = nil
+				files[key] = make([]byte, n)
 			case "properties":
 				n, err := strconv.Atoi(r.Header.Get("x-ms-content-length"))
 				if !ok || err != nil || n < 0 || n > 16<<20 {
@@ -395,4 +398,35 @@ func TestResumeFiles(t *testing.T) {
 	t.Run("prefix", func(t *testing.T) {
 		tests.TestResumeObjectPage(t, s, "nested/file", types.ListModePrefix, [3]string{"nested/file1", "nested/file2", "nested/file3"})
 	})
+}
+
+func TestWriteStat(t *testing.T) {
+	s, err := fixture(t).Get("share")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := []byte("contents")
+	for _, size := range []int{len(content), 3, 0} { // Overwrite with shorter data.
+		n, err := s.Write("file", bytes.NewReader(content), int64(size), pairs.WithContentType("text/plain"))
+		if err != nil || n != int64(size) {
+			t.Fatal(n, err)
+		}
+		o, err := s.Stat("file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := o.GetContentLength(); !ok || got != int64(size) {
+			t.Fatalf("stat size %d, want %d", got, size)
+		}
+		var buf bytes.Buffer
+		if _, err := s.Read("file", &buf); err != nil || !bytes.Equal(buf.Bytes(), content[:size]) {
+			t.Fatalf("read %q, %v", buf.Bytes(), err)
+		}
+	}
+	if err := s.Delete("file"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Stat("file"); !errors.Is(err, services.ErrObjectNotExist) {
+		t.Fatalf("stat after delete: %v", err)
+	}
 }

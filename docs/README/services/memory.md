@@ -1,7 +1,7 @@
 # memory — In-Memory Storage
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/memory.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/memory)
-[![Status](https://img.shields.io/badge/status-stable-brightgreen)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stable-brightgreen)](../SERVICE-STATUS.md)
 
 In-memory storage backend. Useful for testing and ephemeral data.
 

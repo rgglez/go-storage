@@ -7,7 +7,7 @@ For now, we have the following workflows running:
 - auto-merge
 - build-test
 - cross-build
-- docs-test (type-checks the examples in the documentation)
+- docs-test (type-checks the examples in the documentation and checks the service status)
 - unit-test
 - services-test
 
@@ -60,7 +60,7 @@ on all our supported go versions and systems.
 
 ## Services Test
 
-Services test is used to test whether this service is implemented correctly. The test cases live at [tests](../../tests). Every service must pass the tests before they are marked as `stable`.
+Services test is used to test whether this service is implemented correctly. The test cases live at [tests](../../tests). A service is marked as `stable` only under the rules of [SERVICE-STATUS.md](../../docs/README/SERVICE-STATUS.md).
 
 To reduce the duplicated tests, we have the following filters:
 

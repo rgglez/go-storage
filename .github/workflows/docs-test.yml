@@ -20,7 +20,7 @@ jobs:
         with:
           go-version: "1.25"
 
-      - name: Compile examples and check connection strings
+      - name: Compile examples and check service status
         env:
           STORAGE_AUDIT_TEST: "on"
-        run: go test -mod=readonly -count=1 -run '^TestDocumentedExamples$' ./internal/cmd/audit
+        run: go test -mod=readonly -count=1 -run '^Test(DocumentedExamples|ServiceStatus)$' ./internal/cmd/audit

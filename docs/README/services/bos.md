@@ -1,7 +1,7 @@
 # bos — Baidu Object Storage
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/bos/v2.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/bos/v2)
-[![Status](https://img.shields.io/badge/status-stable-brightgreen)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-beta-yellow)](../SERVICE-STATUS.md)
 
 Backend for [Baidu Object Storage (BOS)](https://cloud.baidu.com/product/bos.html).
 

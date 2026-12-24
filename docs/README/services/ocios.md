@@ -1,12 +1,9 @@
 # ocios — Oracle Cloud Infrastructure Object Storage
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/ocios.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/ocios)
-[![Status](https://img.shields.io/badge/status-beta-yellow)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-beta-yellow)](../SERVICE-STATUS.md)
 
 Backend for [Oracle Cloud Infrastructure (OCI) Object Storage](https://www.oracle.com/cloud/storage/object-storage/).
-
-> **Beta**. The adapter passed local HTTPS tests with temporary API keys.
-> We still need verification against a hosted OCI tenancy.
 
 ## Install
 

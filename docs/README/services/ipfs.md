@@ -1,7 +1,7 @@
 # ipfs — InterPlanetary File System
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/ipfs.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/ipfs)
-[![Status](https://img.shields.io/badge/status-stable-brightgreen)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stable-brightgreen)](../SERVICE-STATUS.md)
 
 Backend for [IPFS (InterPlanetary File System)](https://ipfs.io).
 

@@ -195,7 +195,8 @@ func formatError(err error) error {
 		switch e.Code {
 		case "AccessDenied":
 			return fmt.Errorf("%w, %w", services.ErrPermissionDenied, err)
-		case "NoSuchKey", "NoSuchUpload", "Http404":
+		// The SDK derives "NotFound" from the status of a HEAD response, which has no body.
+		case "NoSuchKey", "NoSuchUpload", "Http404", "NotFound":
 			return fmt.Errorf("%w, %w", services.ErrObjectNotExist, err)
 		default:
 			return fmt.Errorf("%w, %w", services.ErrUnexpected, err)

@@ -1,11 +1,9 @@
 # tar — TAR Archive Files
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/tar.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/tar)
-[![Status](https://img.shields.io/badge/status-beta-yellow)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-stable-brightgreen)](../SERVICE-STATUS.md)
 
 Read-access backend for TAR archive files.
-
-> **Beta**: implemented but not fully integration-tested.
 
 ## Install
 

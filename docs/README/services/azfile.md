@@ -1,7 +1,7 @@
 # azfile — Azure File Storage
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/rgglez/go-storage/services/azfile.svg)](https://pkg.go.dev/github.com/rgglez/go-storage/services/azfile)
-[![Status](https://img.shields.io/badge/status-stable-brightgreen)](https://github.com/rgglez/go-storage)
+[![Status](https://img.shields.io/badge/status-beta-yellow)](../SERVICE-STATUS.md)
 
 Backend for [Azure File Storage](https://azure.microsoft.com/en-us/products/storage/files/).
 
