@@ -25,6 +25,7 @@ import (
 	"github.com/qingstor/qingstor-sdk-go/v4/service"
 
 	ps "github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
@@ -305,6 +306,7 @@ func (s *Storage) fetch(ctx context.Context, path string, url string, opt pairSt
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
 	input := &objectPageStatus{
+		marker: opt.ContinuationToken,
 		limit:  200,
 		prefix: s.getAbsPath(path),
 	}
@@ -319,6 +321,11 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 
 	switch {
 	case opt.ListMode.IsPart():
+		input.uploads = true
+		input.marker, input.partIdMarker, err = continuation.UploadMarkers(opt.ContinuationToken)
+		if err != nil {
+			return nil, err
+		}
 		nextFn = s.nextPartObjectPageByPrefix
 	case opt.ListMode.IsDir():
 		input.delimiter = "/"
@@ -410,18 +417,10 @@ func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPag
 		page.Data = append(page.Data, o)
 	}
 
-	if service.StringValue(output.NextMarker) == "" {
-		return types.IterateDone
-	}
 	if !service.BoolValue(output.HasMore) {
 		return types.IterateDone
 	}
-	if len(output.Keys) == 0 {
-		return types.IterateDone
-	}
-
-	input.marker = *output.NextMarker
-	return nil
+	return continuation.Advance(&input.marker, service.StringValue(output.NextMarker))
 }
 
 func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -445,18 +444,10 @@ func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.Object
 		page.Data = append(page.Data, o)
 	}
 
-	if service.StringValue(output.NextMarker) == "" {
-		return types.IterateDone
-	}
 	if !service.BoolValue(output.HasMore) {
 		return types.IterateDone
 	}
-	if len(output.Keys) == 0 {
-		return types.IterateDone
-	}
-
-	input.marker = *output.NextMarker
-	return nil
+	return continuation.Advance(&input.marker, service.StringValue(output.NextMarker))
 }
 
 func (s *Storage) nextPartObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -482,19 +473,10 @@ func (s *Storage) nextPartObjectPageByPrefix(ctx context.Context, page *types.Ob
 		page.Data = append(page.Data, o)
 	}
 
-	nextKeyMarker := service.StringValue(output.NextKeyMarker)
-	nextUploadIDMarker := service.StringValue(output.NextUploadIDMarker)
-
-	if nextKeyMarker == "" && nextUploadIDMarker == "" {
-		return types.IterateDone
-	}
 	if !service.BoolValue(output.HasMore) {
 		return types.IterateDone
 	}
-
-	input.marker = nextKeyMarker
-	input.partIdMarker = nextUploadIDMarker
-	return nil
+	return continuation.AdvanceUpload(&input.marker, &input.partIdMarker, service.StringValue(output.NextKeyMarker), service.StringValue(output.NextUploadIDMarker))
 }
 
 func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error {

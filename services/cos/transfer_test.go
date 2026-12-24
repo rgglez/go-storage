@@ -333,3 +333,46 @@ func TestListDirPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestResumeListings(t *testing.T) {
+	s, _ := newFakeStorage(t, "/work/")
+	multipart := tests.MultipartListingHandler(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Has("uploads") || q.Has("uploadId") {
+			multipart(w, r)
+			return
+		}
+		if q.Get("prefix") != "work/sub/" {
+			t.Errorf("prefix: %v", q)
+		}
+		switch q.Get("marker") {
+		case "":
+			fmt.Fprint(w, `<ListBucketResult><IsTruncated>true</IsTruncated><NextMarker>a+&amp;%</NextMarker><Contents><Key>work/sub/a</Key></Contents><Contents><Key>work/sub/b</Key></Contents></ListBucketResult>`)
+		case "a+&%":
+			fmt.Fprint(w, `<ListBucketResult><Contents><Key>work/sub/c</Key></Contents></ListBucketResult>`)
+		case "stuck":
+			fmt.Fprint(w, `<ListBucketResult><IsTruncated>true</IsTruncated><NextMarker>stuck</NextMarker></ListBucketResult>`)
+		default:
+			t.Errorf("unexpected marker: %v", q)
+		}
+	}))
+	defer server.Close()
+	u, _ := url.Parse(server.URL)
+	c := cos.NewClient(&cos.BaseURL{BucketURL: u}, server.Client())
+	s.bucket, s.object = c.Bucket, c.Object
+	for _, mode := range []types.ListMode{types.ListModePrefix, types.ListModeDir} {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			tests.TestResumeObjectPage(t, s, "sub/", mode, [3]string{"sub/a", "sub/b", "sub/c"})
+		})
+	}
+	t.Run("uploads", func(t *testing.T) { tests.TestResumeUploadPage(t, s, "file", "a+/=", "b") })
+	t.Run("parts", func(t *testing.T) { tests.TestResumePartPage(t, s, s.Create("file", ps.WithMultipartID("b")), 2, 8) })
+	it, err := s.List("sub/", ps.WithContinuationToken("stuck"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = it.Next(); !errors.Is(err, io.ErrNoProgress) {
+		t.Fatal(err)
+	}
+}

@@ -16,6 +16,7 @@ package us3
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -28,6 +29,11 @@ import (
 )
 
 func TestPagination(t *testing.T) {
+	for _, resume := range []bool{false, true} {
+		t.Run(fmt.Sprintf("resume=%t", resume), func(t *testing.T) { testPagination(t, resume) })
+	}
+}
+func testPagination(t *testing.T, resume bool) {
 	calls := 0
 	_, st := fixture(t, func(r *http.Request) *http.Response {
 		calls++
@@ -84,6 +90,15 @@ func TestPagination(t *testing.T) {
 		if err != nil || o.Path != path || o.Mode.IsDir() != (i == 0) {
 			t.Fatalf("item: %v %v", o, err)
 		}
+		if (i == 0) != (it.ContinuationToken() != "") {
+			t.Fatal("unexpected item checkpoint")
+		}
+		if resume && i == 0 {
+			it, err = st.List("folder", pairs.WithListMode(types.ListModeDir), pairs.WithContinuationToken(it.ContinuationToken()))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	if _, err := it.Next(); err != types.IterateDone {
 		t.Fatal(err)
@@ -98,6 +113,15 @@ func TestPagination(t *testing.T) {
 		if err != nil || upload.MustGetMultipartID() != id {
 			t.Fatalf("upload: %v %v", upload, err)
 		}
+		if (id == "id1") != (it.ContinuationToken() != "") {
+			t.Fatal("unexpected upload checkpoint")
+		}
+		if resume && id == "id1" {
+			it, err = st.List("folder", pairs.WithListMode(types.ListModePart), pairs.WithContinuationToken(it.ContinuationToken()))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	if _, err := it.Next(); err != types.IterateDone {
 		t.Fatal(err)
@@ -110,6 +134,15 @@ func TestPagination(t *testing.T) {
 		p, err := parts.Next()
 		if err != nil || p.Index != i || p.ETag != tag {
 			t.Fatalf("part: %v %v", p, err)
+		}
+		if (i == 0) != (parts.ContinuationToken() != "") {
+			t.Fatal("unexpected part checkpoint")
+		}
+		if resume && i == 0 {
+			parts, err = st.ListMultipart(upload, pairs.WithContinuationToken(parts.ContinuationToken()))
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if _, err := parts.Next(); err != types.IterateDone {

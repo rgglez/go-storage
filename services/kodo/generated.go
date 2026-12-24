@@ -857,9 +857,11 @@ func (s *Storage) FetchWithContext(ctx context.Context, path string, url string,
 }
 
 type pairStorageList struct {
-	pairs       []types.Pair
-	HasListMode bool
-	ListMode    types.ListMode
+	pairs                []types.Pair
+	HasContinuationToken bool
+	ContinuationToken    string
+	HasListMode          bool
+	ListMode             types.ListMode
 }
 
 func (s *Storage) parsePairStorageList(opts []types.Pair) (pairStorageList, error) {
@@ -868,6 +870,14 @@ func (s *Storage) parsePairStorageList(opts []types.Pair) (pairStorageList, erro
 
 	for _, v := range opts {
 		switch v.Key {
+		case "continuation_token":
+			if result.HasContinuationToken {
+				continue
+			}
+			result.ContinuationToken, result.HasContinuationToken = v.Value.(string)
+			if !result.HasContinuationToken {
+				return pairStorageList{}, services.ErrRestrictionDissatisfied
+			}
 		case "list_mode":
 			if result.HasListMode {
 				continue
@@ -927,7 +937,9 @@ func (s *Storage) ListBlockWithContext(ctx context.Context, o *types.Object, pai
 }
 
 type pairStorageListMultipart struct {
-	pairs []types.Pair
+	pairs                []types.Pair
+	HasContinuationToken bool
+	ContinuationToken    string
 }
 
 func (s *Storage) parsePairStorageListMultipart(opts []types.Pair) (pairStorageListMultipart, error) {
@@ -936,6 +948,14 @@ func (s *Storage) parsePairStorageListMultipart(opts []types.Pair) (pairStorageL
 
 	for _, v := range opts {
 		switch v.Key {
+		case "continuation_token":
+			if result.HasContinuationToken {
+				continue
+			}
+			result.ContinuationToken, result.HasContinuationToken = v.Value.(string)
+			if !result.HasContinuationToken {
+				return pairStorageListMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageListMultipart{}, services.PairUnsupportedError{Pair: v}
 		}

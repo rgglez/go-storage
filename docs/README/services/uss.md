@@ -70,6 +70,16 @@ size returns zero bytes. The read callback receives only bytes delivered to
 the destination. On writes, `ps.WithContentMd5` and `ps.WithContentType`
 supply the corresponding HTTP headers.
 
+## Resuming a listing
+
+Save a nonempty `it.ContinuationToken()` after processing an entry. Repeat
+the same call with `ps.WithContinuationToken(token)`. Prefix mode scans
+through the last path again and requires stable ordering. Directory mode,
+`ListModePart` and `ListMultipart` use UPYUN's directory marker after the
+last visible entry on a non-final page. Keep the same key and upload ID
+when listing parts. The next page may contain only a session manifest.
+In that case the iterator skips it and can return `types.IterateDone`.
+
 ## Multipart uploads
 
 Use a private working directory and reserve `.go-storage-multipart-v1/`

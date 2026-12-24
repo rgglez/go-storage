@@ -13,7 +13,10 @@
 // limitations under the License.
 package cos
 
+import "github.com/rgglez/go-storage/v5/pkg/continuation"
+
 type objectPageStatus struct {
+	uploads        bool
 	delimiter      string
 	maxKeys        int
 	prefix         string
@@ -22,16 +25,10 @@ type objectPageStatus struct {
 }
 
 func (i *objectPageStatus) ContinuationToken() string {
-	return ""
-}
-
-type storagePageStatus struct {
-	marker  string
-	maxKeys int
-}
-
-func (i *storagePageStatus) ContinuationToken() string {
-	return ""
+	if i.uploads {
+		return continuation.UploadToken(i.keyMarker, i.uploadIdMarker)
+	}
+	return i.keyMarker
 }
 
 type partPageStatus struct {
@@ -42,5 +39,5 @@ type partPageStatus struct {
 }
 
 func (i *partPageStatus) ContinuationToken() string {
-	return ""
+	return i.partNumberMarker
 }

@@ -56,3 +56,10 @@ func TestCopier(t *testing.T) {
 	tests.TestCopier(t, store)
 	tests.TestCopierWithVirtualDir(t, store)
 }
+
+func TestResumeListing(t *testing.T) {
+	if os.Getenv("STORAGE_COS_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_COS_INTEGRATION_TEST is not on")
+	}
+	tests.TestResumeListing(t, setupTest(t))
+}

@@ -76,6 +76,18 @@ store, err := services.NewStoragerFromString(
 | `Multiparter` | Yes |
 | `Appender` | Yes |
 
+## Resuming a listing
+
+After processing the last entry on a page, save a nonempty
+`it.ContinuationToken()`. Repeat the same call with the same path and
+options and add `ps.WithContinuationToken(token)`.
+
+Prefix and directory listings use the next object marker. `ListMultipart`
+resumes the parts of the same key and upload ID. Bucket listings use one
+response. For pending uploads, the SDK only supports a key marker. It cannot
+distinguish two uploads of the same key at a page boundary. `ListModePart`
+therefore provides no checkpoint and rejects a nonempty token.
+
 ## Multipart uploads and appends
 
 Use zero-based part indexes and keep the upload ID. To resume, call

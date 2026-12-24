@@ -30,6 +30,7 @@ import (
 	"github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/pkg/randbytes"
 	"github.com/rgglez/go-storage/v5/services"
+	"github.com/rgglez/go-storage/v5/tests"
 	"github.com/rgglez/go-storage/v5/types"
 )
 
@@ -571,4 +572,57 @@ func TestStorage_Create(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestResumeObjects(t *testing.T) {
+	for _, mode := range []types.ListMode{types.ListModeDir, types.ListModePrefix} {
+		t.Run(mode.String(), func(t *testing.T) {
+			b := NewMockBucket(gomock.NewController(t))
+			b.EXPECT().ListObjectsWithContext(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, in *service.ListObjectsInput) (*service.ListObjectsOutput, error) {
+				if *in.Prefix != "sub/" || (in.Delimiter != nil) != mode.IsDir() {
+					t.Fatal(in)
+				}
+				switch *in.Marker {
+				case "":
+					out := &service.ListObjectsOutput{HasMore: service.Bool(true), NextMarker: service.String("next")}
+					if mode.IsDir() {
+						out.CommonPrefixes = []*string{service.String("sub/a/"), service.String("sub/b/")}
+					} else {
+						out.Keys = []*service.KeyType{{Key: service.String("sub/a/")}, {Key: service.String("sub/b/")}}
+					}
+					return out, nil
+				case "next":
+					return &service.ListObjectsOutput{HasMore: service.Bool(true), NextMarker: service.String("gap")}, nil
+				case "gap":
+					return &service.ListObjectsOutput{Keys: []*service.KeyType{{Key: service.String("sub/c")}}}, nil
+				default:
+					t.Fatal(*in.Marker)
+					return nil, nil
+				}
+			}).Times(3)
+			tests.TestResumeObjectPage(t, &Storage{bucket: b}, "sub/", mode, [3]string{"sub/a/", "sub/b/", "sub/c"})
+		})
+	}
+}
+
+func TestResumeUploads(t *testing.T) {
+	b := NewMockBucket(gomock.NewController(t))
+	b.EXPECT().ListMultipartUploadsWithContext(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, in *service.ListMultipartUploadsInput) (*service.ListMultipartUploadsOutput, error) {
+		key := "a+&%"
+		id := "x+&"
+		out := &service.ListMultipartUploadsOutput{}
+		if *in.KeyMarker == "" {
+			out.HasMore = service.Bool(true)
+			out.NextKeyMarker = &key
+			out.NextUploadIDMarker = &id
+		} else {
+			if *in.KeyMarker != key || *in.UploadIDMarker != id {
+				t.Fatal(in)
+			}
+			id = "second"
+		}
+		out.Uploads = []*service.UploadsType{{Key: &key, UploadID: &id}}
+		return out, nil
+	}).Times(2)
+	tests.TestResumeUploadPage(t, &Storage{bucket: b}, "a+&%", "x+&", "second")
 }

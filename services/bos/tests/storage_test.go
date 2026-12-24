@@ -47,3 +47,10 @@ func TestMultipartRoundTrip(t *testing.T) {
 	}
 	tests.TestMultipartRoundTrip(t, setupTest(t))
 }
+
+func TestResumeListing(t *testing.T) {
+	if os.Getenv("STORAGE_BOS_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_BOS_INTEGRATION_TEST is not on")
+	}
+	tests.TestResumeListing(t, setupTest(t))
+}

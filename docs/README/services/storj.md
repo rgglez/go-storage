@@ -67,6 +67,15 @@ store, err := services.NewStoragerFromString(
 | `Storager` | Partial |
 | `Servicer` | Yes |
 
+## Resuming a listing
+
+After processing a bucket or directory entry, save `it.ContinuationToken()`
+and repeat the same `List` call with `ps.WithContinuationToken(token)`.
+Uplink resumes after that bucket or child. The object cursor is relative to
+the directory, including the trailing slash for a subdirectory. Preserve the
+same prefix and access grant. The last item also has a cursor. The next
+`Next()` returns `types.IterateDone` if there are no more entries.
+
 ## Bucket management
 
 Use a serialized [access grant](https://storj.dev/learn/concepts/access/access-grants)

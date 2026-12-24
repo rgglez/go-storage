@@ -14,7 +14,12 @@
 package minio
 
 import (
+	"context"
+	"net/http"
+	"strconv"
+
 	"github.com/minio/minio-go/v7"
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 )
 
 type storagePageStatus struct {
@@ -25,27 +30,35 @@ func (i *storagePageStatus) ContinuationToken() string {
 	return ""
 }
 
+// Core.ListObjectsV2 uses context.Background in minio-go v7.0.70.
+// Bind the caller's context only to this listing, sharing the connection pool.
+type listingTransport struct {
+	ctx  context.Context
+	base http.RoundTripper
+}
+
+func (t listingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return t.base.RoundTrip(req.WithContext(t.ctx))
+}
+
 type objectPageStatus struct {
-	bufferSize int
-	counter    int
-	options    minio.ListObjectsOptions
-
-	objChan <-chan minio.ObjectInfo
+	core                     minio.Core
+	prefix, delimiter, token string
 }
 
-func (i *objectPageStatus) ContinuationToken() string {
-	return ""
-}
+func (i *objectPageStatus) ContinuationToken() string { return i.token }
 
 type uploadPageStatus struct {
 	prefix, keyMarker, uploadIDMarker string
 }
 
-func (i *uploadPageStatus) ContinuationToken() string { return "" }
+func (i *uploadPageStatus) ContinuationToken() string {
+	return continuation.UploadToken(i.keyMarker, i.uploadIDMarker)
+}
 
 type partPageStatus struct {
 	key, uploadID string
 	marker        int
 }
 
-func (i *partPageStatus) ContinuationToken() string { return "" }
+func (i *partPageStatus) ContinuationToken() string { return strconv.Itoa(i.marker) }

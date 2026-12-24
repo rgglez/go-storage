@@ -72,6 +72,7 @@ func (s *Service) list(ctx context.Context, opt pairServiceList) (*types.Storage
 		return nil, err
 	}
 	q := url.Values{"compartmentId": {s.f.Compartment}}
+	marker := newPageMarker(q, "page", opt.ContinuationToken)
 	return types.NewStoragerIterator(ctx, func(ctx context.Context, page *types.StoragerPage) error {
 		var items []struct{ Name string }
 		h, err := s.client.json(ctx, http.MethodGet, base, q, nil, &items)
@@ -84,6 +85,6 @@ func (s *Service) list(ctx context.Context, opt pairServiceList) (*types.Storage
 			}
 			page.Data = append(page.Data, s.f.storageFor(s.client, item.Name))
 		}
-		return advance(q, "page", h.Get("opc-next-page"))
-	}, nil), nil
+		return marker.advance(h.Get("opc-next-page"))
+	}, marker), nil
 }

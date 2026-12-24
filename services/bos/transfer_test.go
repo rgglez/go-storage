@@ -47,6 +47,19 @@ func bosFixture(t *testing.T) *Storage {
 	objects := map[string][]byte{}
 	pending := map[string]upload{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("prefix") == "work/sub/" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Reqid", "test")
+			switch r.URL.Query().Get("marker") {
+			case "":
+				fmt.Fprint(w, `{"nextMarker":"a+b","isTruncated":true,"contents":[{"key":"work/sub/a","lastModified":"2020-01-01T00:00:00Z"},{"key":"work/sub/b","lastModified":"2020-01-01T00:00:00Z"}]}`)
+			case "a+b":
+				fmt.Fprint(w, `{"contents":[{"key":"work/sub/c","lastModified":"2020-01-01T00:00:00Z"}]}`)
+			default:
+				t.Errorf("unexpected marker: %v", r.URL)
+			}
+			return
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		key := strings.TrimPrefix(r.URL.Path, "/bucket/")
@@ -216,6 +229,7 @@ func TestPartSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tests.TestResumePartPage(t, s, o, 0, 1)
 	for _, expected := range []*types.Part{first, last} {
 		p, err := it.Next()
 		if err != nil || *p != *expected {
@@ -264,5 +278,15 @@ func TestConcurrentParts(t *testing.T) {
 	wg.Wait()
 	if err := s.Delete("parallel", pairs.WithMultipartID(o.MustGetMultipartID())); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestResumeObjects(t *testing.T) {
+	s := bosFixture(t)
+	if _, err := s.List("", pairs.WithListMode(types.ListModePart), pairs.WithContinuationToken("unexpected")); !errors.Is(err, types.ErrInvalidContinuationToken) {
+		t.Fatal(err)
+	}
+	for _, mode := range []types.ListMode{types.ListModeDir, types.ListModePrefix} {
+		tests.TestResumeObjectPage(t, s, "sub/", mode, [3]string{"sub/a", "sub/b", "sub/c"})
 	}
 }

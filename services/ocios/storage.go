@@ -140,7 +140,7 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (*
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (*types.ObjectIterator, error) {
 	if opt.ListMode.IsPart() {
-		return s.uploads(ctx, s.key(path))
+		return s.uploads(ctx, s.key(path), opt.ContinuationToken)
 	}
 	q := url.Values{"fields": {"name,size,etag,md5,timeModified"}}
 	prefix := s.key(path)
@@ -159,6 +159,7 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (*
 	if err != nil {
 		return nil, err
 	}
+	marker := newPageMarker(q, "start", opt.ContinuationToken)
 	return types.NewObjectIterator(ctx, func(ctx context.Context, page *types.ObjectPage) error {
 		var result struct {
 			NextStartWith string
@@ -189,8 +190,8 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (*
 			}
 			page.Data = append(page.Data, o)
 		}
-		return advance(q, "start", result.NextStartWith)
-	}, nil), nil
+		return marker.advance(result.NextStartWith)
+	}, marker), nil
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {

@@ -79,6 +79,21 @@ store, err := services.NewStoragerFromString(
 | `Appender` | Yes |
 | `Copier` | Yes |
 
+## Resuming a listing
+
+After processing the last entry on a page, save a nonempty
+`it.ContinuationToken()`. Repeat the same call with the same path and
+options and add `ps.WithContinuationToken(token)`.
+
+Object listings by prefix or directory follow `has_more`, including pages
+containing only directory prefixes. In `ListModePart` the token includes both
+the key and the upload ID. For buckets, keep the location and ordering stable
+because `Servicer.List` resumes by offset.
+
+`ListMultipart` returns no checkpoint. SDK v4.4.0 exposes a count and a list of
+parts, without a next marker. The internal offset cannot reliably identify a
+position among nonconsecutive part numbers.
+
 ## Signed requests
 
 Use `sto.QuerySignHTTPRead(key, 5*time.Minute)` to prepare a signed GET.

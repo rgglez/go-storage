@@ -393,3 +393,43 @@ func TestConcurrentReads(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+func TestResumeListing(t *testing.T) {
+	// The repeated parent crosses the internal 256-entry page boundary.
+	items := []member{{name: "nested/a"}}
+	for i := 0; i < 255; i++ {
+		items = append(items, member{name: fmt.Sprintf("file-%03d", i)})
+	}
+	items = append(items, member{name: "nested/b"}, member{name: "last"})
+	st := openTest(t, makeArchive(t, items...))
+	for _, mode := range []types.ListMode{types.ListModePrefix, types.ListModeDir} {
+		m := pairs.WithListMode(mode)
+		it, err := st.List("", m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 256; i++ {
+			if _, err := it.Next(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if it.ContinuationToken() == "" {
+			t.Fatal("missing checkpoint")
+		}
+		got := listPaths(t, st, "", m, pairs.WithContinuationToken(it.ContinuationToken()))
+		want := []string{"nested/b", "last"}
+		if mode.IsDir() {
+			want = want[1:]
+		}
+		if !slices.Equal(got, want) {
+			t.Fatal(got)
+		}
+	}
+	it, err := st.List("", pairs.WithContinuationToken("missing"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = it.Next(); !errors.Is(err, types.ErrInvalidContinuationToken) {
+		t.Fatal(err)
+	}
+}

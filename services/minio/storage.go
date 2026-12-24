@@ -25,12 +25,11 @@ import (
 	"github.com/minio/minio-go/v7"
 
 	ps "github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
-
-const defaultListObjectBufferSize = 100
 
 // S3 multipart limits. Every part except the last needs at least 5 MiB.
 const (
@@ -98,22 +97,30 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
 	rp := s.getAbsPath(path)
-	options := minio.ListObjectsOptions{}
-	if !opt.HasListMode || opt.ListMode.IsPrefix() {
-		options.Recursive = true
-	} else if opt.ListMode.IsPart() {
-		return types.NewObjectIterator(ctx, s.nextUploadPage, &uploadPageStatus{prefix: rp}), nil
-	} else if opt.ListMode.IsDir() {
-		if rp != "" && !strings.HasSuffix(rp, "/") {
-			rp += "/"
+	if opt.ListMode.IsPart() {
+		key, id, err := continuation.UploadMarkers(opt.ContinuationToken)
+		if err != nil {
+			return nil, err
 		}
-	} else {
+		return types.NewObjectIterator(ctx, s.nextUploadPage, &uploadPageStatus{prefix: rp, keyMarker: key, uploadIDMarker: id}), nil
+	}
+	input := &objectPageStatus{prefix: rp, token: opt.ContinuationToken}
+	if opt.ListMode.IsDir() {
+		input.delimiter = "/"
+		if rp != "" && !strings.HasSuffix(rp, "/") {
+			input.prefix += "/"
+		}
+	} else if opt.HasListMode && !opt.ListMode.IsPrefix() {
 		return nil, services.ListModeInvalidError{Actual: opt.ListMode}
 	}
-	options.Prefix = rp
-	input := &objectPageStatus{
-		bufferSize: defaultListObjectBufferSize,
-		options:    options,
+	input.core = s.core()
+	if ctx.Done() != nil {
+		opts := s.options
+		opts.Transport = listingTransport{ctx: ctx, base: opts.Transport}
+		input.core.Client, err = minio.New(s.client.EndpointURL().Host, &opts)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return types.NewObjectIterator(ctx, s.nextObjectPage, input), nil
 }
@@ -130,25 +137,34 @@ func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {
 
 func (s *Storage) nextObjectPage(ctx context.Context, page *types.ObjectPage) error {
 	input := page.Status.(*objectPageStatus)
-	if input.objChan == nil {
-		input.objChan = s.client.ListObjects(ctx, s.bucket, input.options)
+	// The high-level channel merges pages and emits prefixes after files.
+	// Only a complete ListObjectsV2 response has a safe boundary for both.
+	out, err := input.core.ListObjectsV2(s.bucket, input.prefix, "", input.token, input.delimiter, 200)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
 	}
-	for i := 0; i < input.bufferSize; i++ {
-		v, ok := <-input.objChan
-		if !ok {
-			return types.IterateDone
-		}
-		if v.Err != nil {
-			return v.Err
-		}
+	if err != nil {
+		return formatError(err)
+	}
+	for _, v := range out.Contents {
+		v.ETag = strings.Trim(v.ETag, `"`)
 		o, err := s.formatFileObject(v)
 		if err != nil {
 			return err
 		}
 		page.Data = append(page.Data, o)
-		input.counter++
 	}
-	return nil
+	for _, dir := range out.CommonPrefixes {
+		o, err := s.formatFileObject(minio.ObjectInfo{Key: dir.Prefix})
+		if err != nil {
+			return err
+		}
+		page.Data = append(page.Data, o)
+	}
+	if !out.IsTruncated {
+		return types.IterateDone
+	}
+	return continuation.Advance(&input.token, out.NextContinuationToken)
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {
@@ -326,7 +342,11 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 	if err != nil {
 		return nil, err
 	}
-	return types.NewPartIterator(ctx, s.nextPartPage, &partPageStatus{key: o.ID, uploadID: id}), nil
+	marker, err := continuation.PartNumber(opt.ContinuationToken, maxParts)
+	if err != nil {
+		return nil, err
+	}
+	return types.NewPartIterator(ctx, s.nextPartPage, &partPageStatus{key: o.ID, uploadID: id, marker: marker}), nil
 }
 
 func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error {
@@ -336,7 +356,7 @@ func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error 
 		return formatError(err)
 	}
 	for _, p := range output.ObjectParts {
-		if p.PartNumber < 1 || p.PartNumber > maxParts || p.ETag == "" {
+		if p.PartNumber <= status.marker || p.PartNumber > maxParts || p.ETag == "" {
 			return fmt.Errorf("invalid MinIO part %d", p.PartNumber)
 		}
 		page.Data = append(page.Data, &types.Part{Index: p.PartNumber - 1, Size: p.Size, ETag: p.ETag})
@@ -344,7 +364,7 @@ func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error 
 	if !output.IsTruncated {
 		return types.IterateDone
 	}
-	if output.NextPartNumberMarker <= status.marker {
+	if output.NextPartNumberMarker <= status.marker || output.NextPartNumberMarker >= maxParts {
 		return io.ErrNoProgress
 	}
 	status.marker = output.NextPartNumberMarker
@@ -366,11 +386,7 @@ func (s *Storage) nextUploadPage(ctx context.Context, page *types.ObjectPage) er
 	if !output.IsTruncated {
 		return types.IterateDone
 	}
-	if output.NextKeyMarker == "" || (output.NextKeyMarker == status.keyMarker && output.NextUploadIDMarker == status.uploadIDMarker) {
-		return io.ErrNoProgress
-	}
-	status.keyMarker, status.uploadIDMarker = output.NextKeyMarker, output.NextUploadIDMarker
-	return nil
+	return continuation.AdvanceUpload(&status.keyMarker, &status.uploadIDMarker, output.NextKeyMarker, output.NextUploadIDMarker)
 }
 
 func (s *Storage) completeMultipart(ctx context.Context, o *types.Object, parts []*types.Part, opt pairStorageCompleteMultipart) error {

@@ -92,6 +92,18 @@ paths start at the bucket root. Relative paths use `work_dir`. Prefix listings
 are recursive. Directory listings use the `/` delimiter. The adapter supports
 ranged reads, empty objects and writes with an explicit byte count.
 
+## Resuming a listing
+
+After processing the last entry on a page, save a nonempty
+`it.ContinuationToken()`. Repeat the same call with the same path and
+options and add `ps.WithContinuationToken(token)`.
+
+For prefix and directory listings, the token identifies the first key on
+the next page. Bucket listings, pending uploads and `ListMultipart` use
+`opc-next-page`. Keep the compartment for buckets and the key and upload
+ID for parts. OCI lists pending uploads across the bucket, so the adapter
+can read several pages before finding another matching key.
+
 ## Multipart uploads
 
 Save the object path and the upload ID returned by `CreateMultipart`. Resume

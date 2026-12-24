@@ -120,7 +120,7 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (*
 			}
 		}
 		return types.IterateDone
-	}, nil), nil
+	}, &types.ObjectPathCursor{After: opt.ContinuationToken}), nil
 }
 
 type contextReader struct {

@@ -244,3 +244,44 @@ func TestMultipartRoundTrip(t *testing.T) {
 	f := ussServer{files: map[string]ussFile{}}
 	tests.TestMultipartRoundTrip(t, f.storage(t))
 }
+
+func TestResumeStagedListings(t *testing.T) {
+	f := ussServer{files: map[string]ussFile{}}
+	s := f.storage(t)
+	const first = "00000000-0000-0000-0000-000000000001"
+	const other = "00000000-0000-0000-0000-000000000002"
+	const last = "00000000-0000-0000-0000-000000000003"
+	for id, key := range map[string]string{first: "key", other: "unrelated", last: "key"} {
+		data, err := json.Marshal(uploadManifest{Key: s.getAbsPath(key)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.files[s.uploadPath(id)+"/session"] = ussFile{data: data}
+	}
+	t.Run("uploads", func(t *testing.T) { tests.TestResumeUploadPage(t, s, "key", first, last) })
+	o, err := s.Stat("key", pairs.WithMultipartID(last))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, idx := range []int{2, 7} {
+		f.files[s.uploadPath(last)+"/"+partName(idx)] = ussFile{data: []byte("abc"), tag: "tag"}
+	}
+	it, err := s.ListMultipart(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The session manifest follows the last part in its own, filtered page.
+	for _, idx := range []int{2, 7} {
+		p, err := it.Next()
+		if err != nil || p.Index != idx || it.ContinuationToken() == "" {
+			t.Fatalf("part %d: %v, %v", idx, p, err)
+		}
+		it, err = s.ListMultipart(o, pairs.WithContinuationToken(it.ContinuationToken()))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = it.Next(); !errors.Is(err, types.IterateDone) || it.ContinuationToken() != "" {
+		t.Fatal(err)
+	}
+}

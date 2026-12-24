@@ -73,6 +73,18 @@ store, err := services.NewStoragerFromString(
 | `Servicer` | Yes |
 | `Multiparter` | Yes |
 
+## Resuming a listing
+
+After processing the last entry on a page, save a nonempty
+`it.ContinuationToken()`. Repeat the same call with the same path and
+options and add `ps.WithContinuationToken(token)`.
+
+Prefix and directory listings use the marker returned by `ListFiles`.
+`ListMultipart` resumes the parts of the same key and upload ID.
+`ListModePart` searches the current client's pending sessions. Its results
+depend on local state, so it exposes no checkpoint and rejects a nonempty
+token. The SDK returns buckets in one response.
+
 ## Multipart uploads
 
 The SDK discovers the regional [v2 upload endpoint](https://developer.qiniu.com/products/kodo/development-guidelines/upload-types/8-multipartupload).

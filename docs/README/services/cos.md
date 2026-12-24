@@ -77,6 +77,18 @@ store, err := services.NewStoragerFromString(
 
 Paths that start with `/` are taken from the bucket root; other paths are relative to `work_dir`.
 
+## Resuming a listing
+
+After processing the last entry on a page, save a nonempty
+`it.ContinuationToken()`. Repeat the same call with the same path and
+options and add `ps.WithContinuationToken(token)`.
+
+For prefix and directory listings, COS returns the next marker after a complete
+page. In `ListModePart` the token keeps the key and upload ID together, so a
+second upload of the same key can appear on the next page. `ListMultipart`
+resumes the parts of the same upload using the provider's part number. The SDK
+returns buckets in one response.
+
 ## Server-side copy
 
 `Copy` sends a single `PUT Object - Copy` request inside the same bucket and overwrites the destination. COS limits this request to objects of up to 5 GB and does not copy appendable objects. The SDK reads anything after `?` in the source key as a version ID, so `Copy` rejects such source keys with `services.ErrRestrictionDissatisfied` before sending a request.

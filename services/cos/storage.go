@@ -25,6 +25,7 @@ import (
 	"github.com/tencentyun/cos-go-sdk-v5"
 
 	ps "github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/headers"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
@@ -257,14 +258,20 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 	}
 
 	input := &objectPageStatus{
-		maxKeys: 200,
-		prefix:  rp,
+		keyMarker: opt.ContinuationToken,
+		maxKeys:   200,
+		prefix:    rp,
 	}
 
 	var nextFn types.NextObjectFunc
 
 	switch {
 	case opt.ListMode.IsPart():
+		input.uploads = true
+		input.keyMarker, input.uploadIdMarker, err = continuation.UploadMarkers(opt.ContinuationToken)
+		if err != nil {
+			return nil, err
+		}
 		nextFn = s.nextPartObjectPageByPrefix
 	case opt.ListMode.IsDir():
 		input.delimiter = "/"
@@ -279,10 +286,14 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 }
 
 func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairStorageListMultipart) (pi *types.PartIterator, err error) {
+	if _, err := continuation.PartNumber(opt.ContinuationToken, multipartNumberMaximum); err != nil {
+		return nil, err
+	}
 	input := &partPageStatus{
-		maxParts: "200",
-		key:      o.ID,
-		uploadId: o.MustGetMultipartID(),
+		partNumberMarker: opt.ContinuationToken,
+		maxParts:         "200",
+		key:              o.ID,
+		uploadId:         o.MustGetMultipartID(),
 	}
 
 	return types.NewPartIterator(ctx, s.nextPartPage, input), nil
@@ -339,8 +350,7 @@ func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPag
 		return types.IterateDone
 	}
 
-	input.keyMarker = output.NextMarker
-	return nil
+	return continuation.Advance(&input.keyMarker, output.NextMarker)
 }
 
 func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -368,8 +378,7 @@ func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.Object
 		return types.IterateDone
 	}
 
-	input.keyMarker = output.NextMarker
-	return nil
+	return continuation.Advance(&input.keyMarker, output.NextMarker)
 }
 
 func (s *Storage) nextPartObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -401,9 +410,7 @@ func (s *Storage) nextPartObjectPageByPrefix(ctx context.Context, page *types.Ob
 		return types.IterateDone
 	}
 
-	input.uploadIdMarker = output.NextUploadIDMarker
-	input.keyMarker = output.NextKeyMarker
-	return nil
+	return continuation.AdvanceUpload(&input.keyMarker, &input.uploadIdMarker, output.NextKeyMarker, output.NextUploadIDMarker)
 }
 
 func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error {
@@ -433,6 +440,11 @@ func (s *Storage) nextPartPage(ctx context.Context, page *types.PartPage) error 
 		return types.IterateDone
 	}
 
+	next, err := continuation.PartNumber(output.NextPartNumberMarker, multipartNumberMaximum)
+	current, _ := continuation.PartNumber(input.partNumberMarker, multipartNumberMaximum)
+	if err != nil || next <= current {
+		return io.ErrNoProgress
+	}
 	input.partNumberMarker = output.NextPartNumberMarker
 	return nil
 }

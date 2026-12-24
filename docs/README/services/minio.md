@@ -80,6 +80,18 @@ store, err := services.NewStoragerFromString(
 | `Multiparter` | Yes |
 | `Copier` | Yes |
 
+## Resuming a listing
+
+After processing the last entry on a page, save a nonempty
+`it.ContinuationToken()`. Repeat the same call with the same path and
+options and add `ps.WithContinuationToken(token)`.
+
+Prefix and directory listings request up to 200 entries per page. MinIO
+returns files and common prefixes separately. The checkpoint follows the last
+entry from both groups. `ListModePart` preserves the key and upload ID
+together. `ListMultipart` resumes the parts of the same upload. The SDK
+returns buckets in one response.
+
 ## Writing and reading objects
 
 `Write` accepts `ps.WithContentType`, `minio.WithStorageClass` and

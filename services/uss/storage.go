@@ -32,6 +32,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/upyun/go-sdk/v3/upyun"
 
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/headers"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/pkg/multipart"
@@ -114,10 +115,7 @@ func (s *Storage) deleteObject(ctx context.Context, cfg *upyun.DeleteObjectConfi
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
 	if opt.ListMode.IsPart() {
-		if opt.HasContinuationToken && opt.ContinuationToken != "" {
-			return nil, types.ErrInvalidContinuationToken
-		}
-		return s.uploads(ctx, s.getAbsPath(path))
+		return s.uploads(ctx, s.getAbsPath(path), opt.ContinuationToken)
 	}
 
 	dir := s.getAbsPath(path)
@@ -403,8 +401,7 @@ func (s *Storage) uploadPage(ctx context.Context, dir string, marker *string) ([
 	return files, nil
 }
 
-func (s *Storage) uploads(ctx context.Context, prefix string) (*types.ObjectIterator, error) {
-	var marker string
+func (s *Storage) uploads(ctx context.Context, prefix, marker string) (*types.ObjectIterator, error) {
 	return types.NewObjectIterator(ctx, func(ctx context.Context, page *types.ObjectPage) error {
 		files, err := s.uploadPage(ctx, s.uploadRoot(), &marker)
 		if upyun.IsNotExist(err) {
@@ -432,7 +429,7 @@ func (s *Storage) uploads(ctx context.Context, prefix string) (*types.ObjectIter
 			return types.IterateDone
 		}
 		return nil
-	}, nil), nil
+	}, continuation.TokenFunc(func() string { return marker })), nil
 }
 
 func partName(index int) string { return fmt.Sprintf("part-%05d", index) }
@@ -485,7 +482,7 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 	if _, err = s.manifest(ctx, o.ID, id); err != nil {
 		return nil, err
 	}
-	var marker string
+	marker := opt.ContinuationToken
 	return types.NewPartIterator(ctx, func(ctx context.Context, page *types.PartPage) error {
 		files, err := s.uploadPage(ctx, s.uploadPath(id), &marker)
 		if err != nil {
@@ -510,7 +507,7 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 			return types.IterateDone
 		}
 		return nil
-	}, nil), nil
+	}, continuation.TokenFunc(func() string { return marker })), nil
 }
 
 func (s *Storage) completeMultipart(ctx context.Context, o *types.Object, parts []*types.Part, opt pairStorageCompleteMultipart) error {

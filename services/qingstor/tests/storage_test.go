@@ -70,3 +70,10 @@ func TestSignedTransfers(t *testing.T) {
 	t.Run("Delete", func(t *testing.T) { tests.TestStorageHTTPSignerDelete(t, setupTest(t)) })
 	t.Run("Multipart", func(t *testing.T) { tests.TestMultipartHTTPSigner(t, setupTest(t)) })
 }
+
+func TestResumeListing(t *testing.T) {
+	if os.Getenv("STORAGE_QINGSTOR_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_QINGSTOR_INTEGRATION_TEST is not on")
+	}
+	tests.TestResumeListing(t, setupTest(t))
+}

@@ -24,6 +24,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/multipart"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
@@ -50,8 +51,18 @@ func (s *Storage) createMultipart(ctx context.Context, path string, opt pairStor
 	return multipart.Object(s, path, key, *out.UploadId), nil
 }
 
-func (s *Storage) uploads(ctx context.Context, prefix string) *types.ObjectIterator {
+func (s *Storage) uploads(ctx context.Context, prefix, token string) (*types.ObjectIterator, error) {
+	key, id, err := continuation.UploadMarkers(token)
+	if err != nil {
+		return nil, err
+	}
 	in := &s3.ListMultipartUploadsInput{Bucket: &s.bucket, Prefix: &prefix}
+	if key != "" {
+		in.KeyMarker = &key
+	}
+	if id != "" {
+		in.UploadIdMarker = &id
+	}
 	return types.NewObjectIterator(ctx, func(ctx context.Context, page *types.ObjectPage) error {
 		out, err := s.client.objects.ListMultipartUploads(ctx, in)
 		if err != nil {
@@ -67,13 +78,12 @@ func (s *Storage) uploads(ctx context.Context, prefix string) *types.ObjectItera
 		if !aws.ToBool(out.IsTruncated) {
 			return types.IterateDone
 		}
-		key, id := aws.ToString(out.NextKeyMarker), aws.ToString(out.NextUploadIdMarker)
-		if key == "" || key == aws.ToString(in.KeyMarker) && id == aws.ToString(in.UploadIdMarker) {
-			return io.ErrNoProgress
+		if err := continuation.AdvanceUpload(&key, &id, aws.ToString(out.NextKeyMarker), aws.ToString(out.NextUploadIdMarker)); err != nil {
+			return err
 		}
 		in.KeyMarker, in.UploadIdMarker = out.NextKeyMarker, out.NextUploadIdMarker
 		return nil
-	}, nil)
+	}, continuation.TokenFunc(func() string { return continuation.UploadToken(key, id) })), nil
 }
 
 func (s *Storage) writeMultipart(ctx context.Context, o *types.Object, r io.Reader, size int64, index int, opt pairStorageWriteMultipart) (n int64, p *types.Part, err error) {
@@ -107,7 +117,13 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 		return nil, err
 	}
 	in := &s3.ListPartsInput{Bucket: &s.bucket, Key: &o.ID, UploadId: &id}
-	marker := 0
+	marker, err := continuation.PartNumber(opt.ContinuationToken, maxParts)
+	if err != nil {
+		return nil, err
+	}
+	if marker != 0 {
+		in.PartNumberMarker = &opt.ContinuationToken
+	}
 	return types.NewPartIterator(ctx, func(ctx context.Context, page *types.PartPage) error {
 		out, err := s.client.objects.ListParts(ctx, in)
 		if err != nil {
@@ -123,14 +139,14 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 		if !aws.ToBool(out.IsTruncated) {
 			return types.IterateDone
 		}
-		next, err := strconv.Atoi(aws.ToString(out.NextPartNumberMarker))
-		if err != nil || next <= marker || next >= maxParts {
+		next, err := continuation.PartNumber(aws.ToString(out.NextPartNumberMarker), maxParts)
+		if err != nil || next <= marker {
 			return io.ErrNoProgress
 		}
 		marker = next
 		in.PartNumberMarker = out.NextPartNumberMarker
 		return nil
-	}, nil), nil
+	}, continuation.TokenFunc(func() string { return strconv.Itoa(marker) })), nil
 }
 
 func (s *Storage) completeMultipart(ctx context.Context, o *types.Object, parts []*types.Part, opt pairStorageCompleteMultipart) error {

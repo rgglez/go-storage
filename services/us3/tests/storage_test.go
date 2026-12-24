@@ -137,3 +137,5 @@ func TestFailedCommit(t *testing.T) {
 		t.Fatalf("content type: %q", ct)
 	}
 }
+
+func TestResumeListing(t *testing.T) { tests.TestResumeListing(t, setup(t)) }

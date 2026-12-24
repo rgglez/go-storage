@@ -35,7 +35,7 @@ var Metadata = def.Metadata{
 			Read:     true,
 			Stat:     true,
 		},
-		List: []def.Pair{def.PairListMode},
+		List: []def.Pair{def.PairListMode, def.PairContinuationToken},
 		Read: []def.Pair{def.PairOffset, def.PairSize, def.PairIoCallback},
 		Stat: []def.Pair{def.PairObjectMode},
 	},

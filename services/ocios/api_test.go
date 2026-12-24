@@ -156,7 +156,12 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(403)
 			return
 		}
-		if q.Get("page") == "" {
+		switch q.Get("page") {
+		case "":
+			w.Header().Set("opc-next-page", "skip")
+			enc.Encode([]map[string]string{{"name": "first"}})
+			return
+		case "skip":
 			w.Header().Set("opc-next-page", "p+2")
 			enc.Encode([]string{})
 			return
@@ -241,6 +246,22 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var uploads []map[string]string
 		for id, u := range f.pending {
 			uploads = append(uploads, map[string]string{"object": u.key, "uploadId": id})
+		}
+		sort.Slice(uploads, func(i, j int) bool { return uploads[i]["uploadId"] < uploads[j]["uploadId"] })
+		if len(uploads) == 2 {
+			switch q.Get("page") {
+			case "":
+				w.Header().Set("opc-next-page", "skip")
+				uploads = uploads[:1]
+			case "skip":
+				w.Header().Set("opc-next-page", "last")
+				uploads = []map[string]string{{"object": "other", "uploadId": "unrelated"}}
+			case "last":
+				uploads = uploads[1:]
+			default:
+				w.WriteHeader(400)
+				return
+			}
 		}
 		enc.Encode(uploads)
 	case strings.HasPrefix(path, base+"/test/u/"):
@@ -376,6 +397,15 @@ func TestObjectKeysAndPagination(t *testing.T) {
 			t.Fatal(err)
 		}
 		names = append(names, obj.Path)
+		if len(names) == 3 {
+			if it.ContinuationToken() == "" {
+				t.Fatal("missing object checkpoint")
+			}
+			it, err = st.List("a", pairs.WithContinuationToken(it.ContinuationToken()))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	if strings.Join(names, ",") != "a 1,a#5,a+2,a/ñ %4,a?3" {
 		t.Fatal(names)
@@ -456,5 +486,47 @@ func TestDirectoryMarker(t *testing.T) {
 	}
 	if _, err := st.Stat("dir", mode); !errors.Is(err, services.ErrObjectNotExist) {
 		t.Fatal(err)
+	}
+}
+
+func TestResumeMultipart(t *testing.T) {
+	_, s := local(t)
+	a, err := s.CreateMultipart("key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.CreateMultipart("key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("uploads", func(t *testing.T) {
+		tests.TestResumeUploadPage(t, s, "key", a.MustGetMultipartID(), b.MustGetMultipartID())
+	})
+	for _, i := range []int{2, 8} {
+		if _, _, err := s.WriteMultipart(b, strings.NewReader("x"), 1, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests.TestResumePartPage(t, s, b, 2, 8)
+}
+
+func TestResumeBuckets(t *testing.T) {
+	s, _ := local(t)
+	if _, err := s.Create("second"); err != nil {
+		t.Fatal(err)
+	}
+	it, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := it.Next(); err != nil || st.Metadata().Name != "first" || it.ContinuationToken() == "" {
+		t.Fatal(st, err)
+	}
+	it, err = s.List(pairs.WithContinuationToken(it.ContinuationToken()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := it.Next(); err != nil || st.Metadata().Name != "second" || it.ContinuationToken() != "" {
+		t.Fatal(st, err)
 	}
 }

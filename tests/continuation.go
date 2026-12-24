@@ -94,3 +94,48 @@ func TestResumeObjectPage(t *testing.T, store types.Storager, path string, mode 
 		t.Fatalf("expected end of listing, got %v", err)
 	}
 }
+
+// TestResumePartPage expects one part on each of two pages.
+func TestResumePartPage(t *testing.T, store types.Storager, upload *types.Object, first, last int) {
+	t.Helper()
+	it, err := store.ListMultipart(upload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := it.Next(); err != nil || p.Index != first || it.ContinuationToken() == "" {
+		t.Fatalf("first part %v, token %q, error %v", p, it.ContinuationToken(), err)
+	}
+	it, err = store.ListMultipart(upload, pairs.WithContinuationToken(it.ContinuationToken()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := it.Next(); err != nil || p.Index != last || it.ContinuationToken() != "" {
+		t.Fatalf("resumed part %v, token %q, error %v", p, it.ContinuationToken(), err)
+	}
+	if _, err := it.Next(); !errors.Is(err, types.IterateDone) {
+		t.Fatal(err)
+	}
+}
+
+// TestResumeUploadPage expects two sessions for the same key on separate pages.
+func TestResumeUploadPage(t *testing.T, store types.Storager, key, first, last string) {
+	t.Helper()
+	mode := pairs.WithListMode(types.ListModePart)
+	it, err := store.List(key, mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o, err := it.Next(); err != nil || o.Path != key || o.MustGetMultipartID() != first || it.ContinuationToken() == "" {
+		t.Fatalf("first upload %v, token %q, error %v", o, it.ContinuationToken(), err)
+	}
+	it, err = store.List(key, mode, pairs.WithContinuationToken(it.ContinuationToken()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o, err := it.Next(); err != nil || o.Path != key || o.MustGetMultipartID() != last || it.ContinuationToken() != "" {
+		t.Fatalf("resumed upload %v, token %q, error %v", o, it.ContinuationToken(), err)
+	}
+	if _, err := it.Next(); !errors.Is(err, types.IterateDone) {
+		t.Fatal(err)
+	}
+}

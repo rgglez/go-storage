@@ -93,7 +93,10 @@ func (b *fakeBuckets) DeleteBucket(ctx context.Context, name string) (*uplink.Bu
 	}
 	return v, err
 }
-func (b *fakeBuckets) listBuckets(ctx context.Context) bucketIterator {
+func (b *fakeBuckets) listBuckets(ctx context.Context, cursor string) bucketIterator {
+	if cursor == b.name {
+		return &fakeIterator{err: b.failure}
+	}
 	return &fakeIterator{name: b.name, err: b.failure}
 }
 
@@ -173,5 +176,24 @@ func TestGrantValidation(t *testing.T) {
 		if err = st.(*Storage).Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestResumeBuckets(t *testing.T) {
+	s := serviceFixture(t)
+	s.buckets = &fakeBuckets{name: "existing"}
+	it, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = it.Next(); err != nil || it.ContinuationToken() == "" {
+		t.Fatalf("missing bucket cursor: %v", err)
+	}
+	it, err = s.List(pairs.WithContinuationToken(it.ContinuationToken()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = it.Next(); !errors.Is(err, types.IterateDone) {
+		t.Fatal(err)
 	}
 }

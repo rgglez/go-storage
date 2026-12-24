@@ -15,9 +15,11 @@ package qingstor
 
 import (
 	"context"
+	"io"
 
 	"github.com/qingstor/qingstor-sdk-go/v4/service"
 
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
@@ -77,7 +79,12 @@ func (s *Service) get(ctx context.Context, name string, opt pairServiceGet) (sto
 }
 
 func (s *Service) list(ctx context.Context, opt pairServiceList) (it *types.StoragerIterator, err error) {
-	input := &storagePageStatus{}
+	const limit = 200
+	offset, err := continuation.Offset(opt.ContinuationToken, limit)
+	if err != nil {
+		return nil, err
+	}
+	input := &storagePageStatus{limit: limit, offset: offset}
 
 	if opt.HasLocation {
 		input.location = opt.Location
@@ -90,8 +97,8 @@ func (s *Service) nextStoragePage(ctx context.Context, page *types.StoragerPage)
 	input := page.Status.(*storagePageStatus)
 
 	serviceInput := &service.ListBucketsInput{
-		Limit:  &input.offset,
-		Offset: &input.limit,
+		Limit:  &input.limit,
+		Offset: &input.offset,
 	}
 	if input.location != "" {
 		serviceInput.Location = &input.location
@@ -113,6 +120,9 @@ func (s *Service) nextStoragePage(ctx context.Context, page *types.StoragerPage)
 		page.Data = append(page.Data, store)
 	}
 
+	if len(output.Buckets) == 0 && input.offset < service.IntValue(output.Count) {
+		return io.ErrNoProgress
+	}
 	input.offset += len(output.Buckets)
 	if input.offset >= service.IntValue(output.Count) {
 		return types.IterateDone

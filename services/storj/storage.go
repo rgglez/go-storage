@@ -21,6 +21,7 @@ import (
 
 	"storj.io/uplink"
 
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
@@ -48,35 +49,46 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 }
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
-	if !strings.HasSuffix(path, "/") {
-		path += "/"
-	}
-	rp := s.getAbsPath(path)
-	if !opt.HasListMode || opt.ListMode.IsDir() {
-		nextFn := func(ctx context.Context, page *types.ObjectPage) error {
-			options := uplink.ListObjectsOptions{Prefix: rp, System: true}
-			dirObject := s.project.ListObjects(ctx, s.name, &options)
-			for dirObject.Next() {
-				if dirObject.Item().Key == rp {
-					continue
-				}
-				o := types.NewObject(s, true)
-				o.Path = path + dirObject.Item().Key[len(rp):]
-				if dirObject.Item().IsPrefix {
-					o.Mode |= types.ModeDir
-				} else {
-					o.Mode |= types.ModeRead
-				}
-				o.SetContentLength(dirObject.Item().System.ContentLength)
-				page.Data = append(page.Data, o)
-			}
-			return types.IterateDone
-		}
-		oi = types.NewObjectIterator(ctx, nextFn, nil)
-		return oi, err
-	} else {
+	if opt.HasListMode && !opt.ListMode.IsDir() {
 		return nil, services.ListModeInvalidError{Actual: opt.ListMode}
 	}
+	if path != "" && !strings.HasSuffix(path, "/") {
+		path += "/"
+	}
+	prefix := s.getAbsPath(path)
+	opts := uplink.ListObjectsOptions{Prefix: prefix, System: true, Cursor: opt.ContinuationToken}
+	it := s.project.ListObjects(ctx, s.name, &opts)
+	// Uplink accepts the last delivered key relative to the requested prefix.
+	cursor := opts.Cursor
+	return types.NewObjectIterator(ctx, func(ctx context.Context, page *types.ObjectPage) error {
+		for it.Next() {
+			item := it.Item()
+			if item.Key == prefix {
+				continue
+			}
+			name, ok := strings.CutPrefix(item.Key, prefix)
+			if !ok {
+				return services.ErrUnexpected
+			}
+			if err := continuation.Advance(&cursor, name); err != nil {
+				return err
+			}
+			o := types.NewObject(s, true)
+			o.Path = path + name
+			if item.IsPrefix {
+				o.Mode |= types.ModeDir
+			} else {
+				o.Mode |= types.ModeRead
+			}
+			o.SetContentLength(item.System.ContentLength)
+			page.Data = append(page.Data, o)
+			return nil
+		}
+		if err := it.Err(); err != nil {
+			return s.formatError("list", err, path)
+		}
+		return types.IterateDone
+	}, continuation.TokenFunc(func() string { return cursor })), nil
 }
 
 func (s *Storage) metadata(opt pairStorageMetadata) (meta *types.StorageMeta) {

@@ -36,6 +36,7 @@ var Metadata = def.Metadata{
 		pairCompartment,
 	},
 	Service: def.Service{
+		List:     []def.Pair{def.PairContinuationToken},
 		Features: types.ServiceFeatures{Create: true, Delete: true, Get: true, List: true},
 	},
 	Storage: def.Storage{
@@ -63,8 +64,10 @@ var Metadata = def.Metadata{
 		Delete: []def.Pair{
 			def.PairObjectMode, def.PairMultipartID,
 		},
+		ListMultipart: []def.Pair{def.PairContinuationToken},
 		List: []def.Pair{
 			def.PairListMode,
+			def.PairContinuationToken,
 		},
 		Read: []def.Pair{
 			def.PairOffset,

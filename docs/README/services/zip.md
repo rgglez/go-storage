@@ -105,6 +105,15 @@ also ends in `.zip`.
 - No write, delete or bucket operations are available. Close the archive
   after all readers finish.
 
+## Resuming a listing
+
+Save `it.ContinuationToken()` after processing a member or directory.
+Repeat the same listing on the unchanged archive with the same working
+directory, prefix and mode, adding `pairs.WithContinuationToken(token)`.
+The iterator scans through the saved path again to reconstruct the set of
+directories already returned. If the path is missing, `Next()` returns
+`types.ErrInvalidContinuationToken`.
+
 ## References
 
 - [Example](../../../services/zip/examples/basic/main.go)

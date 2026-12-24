@@ -17,6 +17,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,5 +113,86 @@ func TestInterruptedWrite(t *testing.T) {
 	var got strings.Builder
 	if _, err := st.Read(key, &got); err != nil || got.String() != "old" {
 		t.Fatalf("object after failed write: %d bytes, %v", got.Len(), err)
+	}
+}
+
+func TestResumeDirectory(t *testing.T) {
+	if os.Getenv("STORAGE_STORJ_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_STORJ_INTEGRATION_TEST is not on")
+	}
+	st := setupTest(t)
+	for _, key := range []string{"sub/file", "sub/nested/child", "sub/other"} {
+		if _, err := st.Write(key, strings.NewReader("abc"), 3); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := st.Delete(key); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	it, err := st.List("sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Uplink sorts by encrypted name. Compare with uninterrupted iteration.
+	var paths []string
+	for {
+		o, err := it.Next()
+		if errors.Is(err, types.IterateDone) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, o.Path)
+	}
+	if len(paths) != 3 || !slices.Contains(paths, "sub/nested/") || !slices.Contains(paths, "sub/file") || !slices.Contains(paths, "sub/other") {
+		t.Fatal(paths)
+	}
+	it, err = st.List("sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		o, err := it.Next()
+		if err != nil || o.Path != path || it.ContinuationToken() == "" {
+			t.Fatalf("expected %s with cursor, got %v, %v", path, o, err)
+		}
+		it, err = st.List("sub", pairs.WithContinuationToken(it.ContinuationToken()))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = it.Next(); !errors.Is(err, types.IterateDone) {
+		t.Fatal(err)
+	}
+}
+
+func TestResumeBuckets(t *testing.T) {
+	srv := testService(t)
+	it, err := srv.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = it.Next(); errors.Is(err, types.IterateDone) {
+		t.Skip("requires at least one visible bucket")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	if it.ContinuationToken() == "" {
+		t.Fatal("missing bucket cursor")
+	}
+	resumed, err := srv.List(pairs.WithContinuationToken(it.ContinuationToken()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := it.Next()
+	got, resumeErr := resumed.Next()
+	if errors.Is(err, types.IterateDone) && errors.Is(resumeErr, types.IterateDone) {
+		return
+	}
+	if err != nil || resumeErr != nil || got.Metadata().Name != want.Metadata().Name {
+		t.Fatalf("resumed bucket differs: %v, %v", err, resumeErr)
 	}
 }

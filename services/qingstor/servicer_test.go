@@ -462,3 +462,32 @@ func TestService_newStorage(t *testing.T) {
 		})
 	}
 }
+
+func TestResumeBuckets(t *testing.T) {
+	m := NewMockService(gomock.NewController(t))
+	s := &Service{service: m}
+	m.EXPECT().Bucket(gomock.Any(), "zone").DoAndReturn(func(name, zone string) (*service.Bucket, error) {
+		return &service.Bucket{Config: &config.Config{}, Properties: &service.Properties{BucketName: &name, Zone: &zone}}, nil
+	}).Times(2)
+	m.EXPECT().ListBucketsWithContext(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, in *service.ListBucketsInput) (*service.ListBucketsOutput, error) {
+		if *in.Limit == 0 || *in.Location != "zone" {
+			t.Fatalf("limit %d, location %s", *in.Limit, *in.Location)
+		}
+		name := fmt.Sprintf("bucket-%d", *in.Offset)
+		return &service.ListBucketsOutput{Count: service.Int(2), Buckets: []*service.BucketType{{Name: &name, Location: in.Location}}}, nil
+	}).Times(2)
+	it, err := s.List(pairs.WithLocation("zone"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = it.Next(); err != nil || it.ContinuationToken() == "" {
+		t.Fatalf("missing offset: %v", err)
+	}
+	it, err = s.List(pairs.WithLocation("zone"), pairs.WithContinuationToken(it.ContinuationToken()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := it.Next(); err != nil || st.Metadata().Name != "bucket-1" || it.ContinuationToken() != "" {
+		t.Fatal(st, err)
+	}
+}

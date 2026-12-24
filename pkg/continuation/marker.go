@@ -6,6 +6,7 @@ package continuation
 
 import (
 	"io"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -62,4 +63,30 @@ func PartNumber(token string, limit int) (int, error) {
 		return 0, types.ErrInvalidContinuationToken
 	}
 	return n, nil
+}
+
+// TokenFunc reads the current marker from an iterator's request state.
+type TokenFunc func() string
+
+func (f TokenFunc) ContinuationToken() string { return f() }
+
+// Offset validates a positive position and leaves room for another page.
+func Offset(token string, pageSize int) (int, error) {
+	if token == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(token)
+	if err != nil || n <= 0 || strconv.Itoa(n) != token || n > math.MaxInt-pageSize {
+		return 0, types.ErrInvalidContinuationToken
+	}
+	return n, nil
+}
+
+// AdvanceUpload checks the pair, since a second upload can have the same key.
+func AdvanceUpload(key, id *string, nextKey, nextID string) error {
+	if nextKey == "" || nextKey == *key && nextID == *id {
+		return io.ErrNoProgress
+	}
+	*key, *id = nextKey, nextID
+	return nil
 }

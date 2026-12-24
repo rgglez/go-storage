@@ -19,6 +19,7 @@ import (
 
 	"storj.io/uplink"
 
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
@@ -33,13 +34,13 @@ type bucketClient interface {
 	CreateBucket(context.Context, string) (*uplink.Bucket, error)
 	StatBucket(context.Context, string) (*uplink.Bucket, error)
 	DeleteBucket(context.Context, string) (*uplink.Bucket, error)
-	listBuckets(context.Context) bucketIterator
+	listBuckets(context.Context, string) bucketIterator
 }
 
 type projectBuckets struct{ *uplink.Project }
 
-func (p projectBuckets) listBuckets(ctx context.Context) bucketIterator {
-	return p.ListBuckets(ctx, nil)
+func (p projectBuckets) listBuckets(ctx context.Context, cursor string) bucketIterator {
+	return p.ListBuckets(ctx, &uplink.ListBucketsOptions{Cursor: cursor})
 }
 
 func checkBucket(ctx context.Context, name string) error {
@@ -84,7 +85,8 @@ func (s *Service) list(ctx context.Context, opt pairServiceList) (*types.Storage
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	it := s.buckets.listBuckets(ctx)
+	cursor := opt.ContinuationToken
+	it := s.buckets.listBuckets(ctx, cursor)
 	return types.NewStoragerIterator(ctx, func(ctx context.Context, page *types.StoragerPage) error {
 		if err := ctx.Err(); err != nil {
 			return s.formatError("list", err, "")
@@ -95,7 +97,10 @@ func (s *Service) list(ctx context.Context, opt pairServiceList) (*types.Storage
 			}
 			return types.IterateDone
 		}
-		page.Data = append(page.Data, s.f.storageFor(s.project, it.Item().Name))
+		if err := continuation.Advance(&cursor, it.Item().Name); err != nil {
+			return err
+		}
+		page.Data = append(page.Data, s.f.storageFor(s.project, cursor))
 		return nil
-	}, nil), nil
+	}, continuation.TokenFunc(func() string { return cursor })), nil
 }

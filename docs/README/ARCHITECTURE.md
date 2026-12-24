@@ -510,19 +510,30 @@ previous checkpoint until a new one is available or the listing finishes.
 
 | Object listing | When a checkpoint is available | How the listing resumes |
 |---|---|---|
-| FS, HDFS, CephFS directories, USS prefix mode | After each object | Scan through the last delivered path, then return the following object. |
+| FS, HDFS and CephFS directories, ZIP prefix and directory modes, USS prefix mode | After each object | Scan through the last delivered path, then return the following object. |
 | FTP | After each entry with more entries to follow | Read the directory again and skip the number of entries already delivered. |
 | OneDrive, USS and Google Drive directories, Azure Files directories and file prefixes | After the last entry on a non-final page | Request the next page with the same directory and filter. |
 | Dropbox folders and recursive listings | After the last entry when `has_more` is true | Pass the cursor to `ListFolderContinue`. |
-| S3, OSS, OBS, Azure Blob and GCS prefix and directory modes | After the last visible entry on a non-final page | Request the next page using the provider's marker. |
-| Azure Blob and GCS pending uploads | After the last visible session on a non-final page | Resume the listing of temporary objects and filter out internal entries. |
-| S3, OSS and OBS pending multipart uploads | After consuming a page with more uploads to follow | Resume using the key and upload ID stored in one token. |
-| Other backends | Never | Start a new listing. Internal pagination markers stay private. |
+| S3, OSS, OBS, Azure Blob, GCS, COS, QingStor, BOS, Kodo, US3, MinIO and OCI prefix and directory modes | After the last visible entry on a non-final page | Request the next page using the provider's marker. |
+| Azure Blob, GCS and USS pending uploads | After the last visible session on a non-final page | Resume the listing of temporary objects and filter out internal entries. |
+| S3, OSS, OBS, COS, QingStor, US3 and MinIO pending multipart uploads | After consuming a page with more uploads to follow | Resume using the key and upload ID stored in one token. |
+| OCI pending multipart uploads | After the last matching upload on a non-final page | Resume the bucket-wide listing and apply the same prefix filter. |
+| Storj directories | After each visible child | Pass the name relative to the directory as the Uplink cursor. |
+| Other modes and backends | Never | Start a new listing. Internal pagination markers stay private. |
 
-S3, OSS, OBS and GCS also support resuming `ListMultipart` for the same key and upload ID.
-OSS and GCS bucket listings, Azure Blob containers and Azure Files shares accept the token on
-`Servicer.List`. These operations expose a checkpoint after the last item on a
-non-final page. Other part, storage and block iterators return an empty string.
+For the following iterators, repeat the same operation with `pairs.WithContinuationToken(token)`.
+
+| Operation | Providers | When a checkpoint is available |
+|---|---|---|
+| `ListMultipart` with the same key and upload ID | S3, OSS, OBS, GCS, COS, BOS, Kodo, US3, MinIO, USS and OCI | After the last part on a non-final page. |
+| `Servicer.List` | OSS, GCS, Azure Blob, Azure Files and OCI | After the last bucket, container or share on a non-final page. |
+| `Servicer.List` | QingStor and US3 | After a page with more buckets according to QingStor's count, or a full US3 page. Keep the region, project and ordering stable. |
+| `Servicer.List` | Storj | After each visible bucket. |
+
+Other part, storage and block iterators return an empty string. A Storj cursor or
+a US3 bucket offset can lead directly to `types.IterateDone`. Only `Next()` can
+confirm that the listing has ended.
+
 Restarting from the previous page boundary may
 replay objects processed since that checkpoint. Path and position tokens assume
 stable contents and ordering. If a saved path disappears or an FTP position is

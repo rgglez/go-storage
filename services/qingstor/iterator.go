@@ -13,7 +13,14 @@
 // limitations under the License.
 package qingstor
 
+import (
+	"strconv"
+
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
+)
+
 type objectPageStatus struct {
+	uploads      bool
 	delimiter    string
 	limit        int
 	marker       string
@@ -22,7 +29,10 @@ type objectPageStatus struct {
 }
 
 func (i *objectPageStatus) ContinuationToken() string {
-	return ""
+	if i.uploads {
+		return continuation.UploadToken(i.marker, i.partIdMarker)
+	}
+	return i.marker
 }
 
 type storagePageStatus struct {
@@ -32,7 +42,7 @@ type storagePageStatus struct {
 }
 
 func (i *storagePageStatus) ContinuationToken() string {
-	return ""
+	return strconv.Itoa(i.offset)
 }
 
 type partPageStatus struct {

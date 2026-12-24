@@ -174,13 +174,28 @@ func (c *client) json(ctx context.Context, method, path string, q url.Values, in
 	return resp.Header, err
 }
 
-func advance(q url.Values, key, next string) error {
+// Object listings use an inclusive start key. The other APIs use page tokens.
+type pageMarker struct {
+	query url.Values
+	key   string
+}
+
+func newPageMarker(q url.Values, key, token string) pageMarker {
+	if token != "" {
+		q.Set(key, token)
+	}
+	return pageMarker{q, key}
+}
+
+func (m pageMarker) ContinuationToken() string { return m.query.Get(m.key) }
+
+func (m pageMarker) advance(next string) error {
 	if next == "" {
 		return types.IterateDone
 	}
-	if next == q.Get(key) {
+	if next == m.ContinuationToken() {
 		return io.ErrNoProgress
 	}
-	q.Set(key, next)
+	m.query.Set(m.key, next)
 	return nil
 }

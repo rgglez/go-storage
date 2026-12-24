@@ -33,3 +33,10 @@ func TestCopier(t *testing.T) {
 	}
 	tests.TestCopier(t, setupTest(t))
 }
+
+func TestResumeListing(t *testing.T) {
+	if os.Getenv("STORAGE_MINIO_INTEGRATION_TEST") != "on" {
+		t.Skip("STORAGE_MINIO_INTEGRATION_TEST is not on")
+	}
+	tests.TestResumeListing(t, setupTest(t))
+}

@@ -56,12 +56,13 @@ func (s *Storage) createMultipart(ctx context.Context, path string, opt pairStor
 }
 
 // ListMultipartUploads accepts a page token but no prefix.
-func (s *Storage) uploads(ctx context.Context, prefix string) (*types.ObjectIterator, error) {
+func (s *Storage) uploads(ctx context.Context, prefix, token string) (*types.ObjectIterator, error) {
 	base, err := s.path(ctx, "/u")
 	if err != nil {
 		return nil, err
 	}
 	q := url.Values{}
+	marker := newPageMarker(q, "page", token)
 	return types.NewObjectIterator(ctx, func(ctx context.Context, page *types.ObjectPage) error {
 		var items []upload
 		h, err := s.client.json(ctx, http.MethodGet, base, q, nil, &items)
@@ -76,8 +77,8 @@ func (s *Storage) uploads(ctx context.Context, prefix string) (*types.ObjectIter
 				page.Data = append(page.Data, multipart.Object(s, s.relative(item.Object), item.Object, item.UploadID))
 			}
 		}
-		return advance(q, "page", h.Get("opc-next-page"))
-	}, nil), nil
+		return marker.advance(h.Get("opc-next-page"))
+	}, marker), nil
 }
 
 func (s *Storage) writeMultipart(ctx context.Context, o *types.Object, r io.Reader, size int64, index int, opt pairStorageWriteMultipart) (int64, *types.Part, error) {
@@ -110,6 +111,7 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 		return nil, err
 	}
 	q := url.Values{"uploadId": {id}}
+	marker := newPageMarker(q, "page", opt.ContinuationToken)
 	return types.NewPartIterator(ctx, func(ctx context.Context, page *types.PartPage) error {
 		var items []struct {
 			PartNumber int
@@ -126,8 +128,8 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 			}
 			page.Data = append(page.Data, &types.Part{Index: item.PartNumber - 1, ETag: item.Etag, Size: item.Size})
 		}
-		return advance(q, "page", h.Get("opc-next-page"))
-	}, nil), nil
+		return marker.advance(h.Get("opc-next-page"))
+	}, marker), nil
 }
 
 type commitPart struct {

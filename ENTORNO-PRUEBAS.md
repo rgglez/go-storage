@@ -1636,3 +1636,44 @@ Se ejecutaron las [cinco suites de integración](services/dropbox/tests/storage_
 - Sumando las ejecuciones, pasaron 34 pruebas y subpruebas distintas contra Dropbox. Por separado pasaron las siete pruebas y subpruebas HTTP simuladas y `go vet`. Tras las pruebas y sus repeticiones, una consulta independiente a `files/get_metadata` devolvió `path/not_found` para cada uno de los nueve directorios temporales.
 
 Para [repetir la integración](services/dropbox/tests/README.md) se recomienda ejecutar los paquetes en serie con `-p 1`. La recuperación del destino anterior tras una transferencia interrumpida sigue cubierta por la [simulación local](services/dropbox/transfer_test.go). Las pruebas reales de sustitución verificaron el contenido final tras operaciones satisfactorias.
+
+### 2026-12-23 · F6.4 · Cierre de la reanudación de listados
+
+Se usaron Go 1.27.5 en Linux amd64, la revisión `7df7f1a` y los cambios de F6.4. Las pruebas se ejecutaron con `-race -count=1` y las descargas de Go desactivadas. Se reutilizó el laboratorio local. No se usaron cuentas comerciales en esta ejecución.
+
+| Módulo | Aprobadas | Omitidas | Alcance |
+|---|---:|---:|---|
+| Raíz | 225 | 1 | Auditoría de constructores con FTP, HDFS e IPFS. La sonda de almacenamiento de CephFS se omitió porque el volumen no estaba montado. |
+| COS | 11 | 6 | SDK contra HTTP local. Prefijo, directorio, marcador repetido, dos cargas de una clave y partes no consecutivas. |
+| QingStor | 68 | 8 | Simulación de las interfaces del SDK. Filtro de ubicación, desplazamiento de buckets, subdirectorios, página intermedia vacía y cargas de la misma clave. |
+| BOS | 7 | 5 | SDK contra HTTP local. Marcadores de objetos y partes. Rechazo del token en el listado de cargas pendientes. |
+| Kodo | 7 | 4 | API de gestión y multipart simuladas. Listados por prefijo y directorio, partes de índices 0 y 7 y rechazo del token para sesiones locales. |
+| US3 | 44 | 2 | API de buckets simulada con 21 entradas. Integración de objetos y multipart con MinIO. Se omitieron la consulta real de buckets y el directorio vacío. |
+| MinIO | 38 | 1 | Servidor local y simulaciones XML de paginación multipart. Se omitió la prueba de directorio vacío. |
+| OCI | 39 | 5 | Receptor HTTPS local con verificación de firmas, claves especiales, buckets, cargas filtradas por prefijo y partes. |
+| Storj, ejecución sin red | 5 | 6 | Cliente de buckets simulado. Las seis pruebas de integración se ejecutaron aparte en TestPlanet. |
+| USS | 11 | 2 | Transporte HTTP simulado. Entre dos sesiones de la misma clave se descartó una de otra clave. Al reanudar tras la última parte se omitió la página del manifiesto. |
+| ZIP | 13 | 0 | Archivos temporales. Se verificaron los dos modos al cruzar el límite de 256 entradas y el error por ruta de reanudación ausente. |
+
+**MinIO y US3.** La [prueba compartida](tests/continuation.go) creó y eliminó 201 claves en prefijos aleatorios de `gostorage-test` en `127.0.0.1:9000`. Antes del cambio, ambos adaptadores terminaban el recorrido sin ofrecer un token. Después se reabrieron los listados por prefijo y directorio y se comprobaron todas las claves en orden. Las respuestas paginadas de cargas y partes se simularon por separado. En MinIO, [TestCancelObjectPage](services/minio/transfer_test.go) reprodujo la pérdida de cancelación al pasar del canal del SDK a `Core.ListObjectsV2`. Tras asociar el contexto al transporte de la consulta, pasó tres veces seguidas y también dentro de la suite.
+
+**Storj.** Con el [procedimiento de TestPlanet](#alternativa-local-con-testplanet-y-postgresql) y PostgreSQL 18 pasaron otras 31 pruebas y subpruebas del adaptador. Solo se omitió `TestListEmptyDir`. [TestResumeDirectory y TestResumeBuckets](services/storj/tests/storage_test.go) compararon la reanudación con la iteración continua por TCP. Se usaron dos archivos y un subdirectorio. El orden lo determina Uplink. La red temporal se cerró al terminar `TestLocalPlanet/Postgres`. Quedan pendientes QUIC y un satélite alojado.
+
+Para repetir las pruebas, activar únicamente las variables de [MinIO](#61-minio-server-y-aws-cli-para-s3-y-minio) y [US3](#2026-12-21--f54--us3) en sus respectivos módulos. Mantener `STORAGE_US3_SERVICE_TEST=off`. Usar las [variables de FTP, HDFS e IPFS](#2026-12-20--sondas-de-ftp-hdfs-e-ipfs) solo en la raíz. Ejecutar TestPlanet por separado.
+
+```bash
+export PATH="/usr/local/go/bin:$PATH" GOPROXY=off
+# Desde cada uno de los diez módulos de proveedor
+go generate -mod=readonly ./... && gofmt -w generated.go
+go vet -mod=readonly ./...
+go test -mod=readonly -race -count=1 -json ./...
+
+# Desde la raíz
+go vet -mod=readonly ./...
+STORAGE_AUDIT_TEST=on GOFLAGS=-race go test -mod=readonly -count=1 -timeout=4m -json ./...
+matriz=$(mktemp) &&
+  go run -mod=readonly ./internal/cmd/audit > "$matriz" &&
+  cmp docs/README/API-MATRIX.csv "$matriz"
+```
+
+No hubo fallos en las ejecuciones finales. Pasaron `go vet` y la segunda generación de los diez adaptadores. Se comprobaron también los dobles de prueba generados de QingStor. La matriz conservó sus 972 filas de datos. Las solicitudes de [verificación en los servicios reales](docs/README/CONTRIBUTING.md#checks-that-need-provider-access) distinguen los casos simulados de los probados en el laboratorio.

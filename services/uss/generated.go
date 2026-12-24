@@ -847,7 +847,9 @@ func (s *Storage) ListBlockWithContext(ctx context.Context, o *types.Object, pai
 }
 
 type pairStorageListMultipart struct {
-	pairs []types.Pair
+	pairs                []types.Pair
+	HasContinuationToken bool
+	ContinuationToken    string
 }
 
 func (s *Storage) parsePairStorageListMultipart(opts []types.Pair) (pairStorageListMultipart, error) {
@@ -856,6 +858,14 @@ func (s *Storage) parsePairStorageListMultipart(opts []types.Pair) (pairStorageL
 
 	for _, v := range opts {
 		switch v.Key {
+		case "continuation_token":
+			if result.HasContinuationToken {
+				continue
+			}
+			result.ContinuationToken, result.HasContinuationToken = v.Value.(string)
+			if !result.HasContinuationToken {
+				return pairStorageListMultipart{}, services.ErrRestrictionDissatisfied
+			}
 		default:
 			return pairStorageListMultipart{}, services.PairUnsupportedError{Pair: v}
 		}

@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/qiniu/go-sdk/v7/storagev2/uptoken"
 
 	ps "github.com/rgglez/go-storage/v5/pairs"
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/pkg/multipart"
 	"github.com/rgglez/go-storage/v5/services"
@@ -140,6 +142,9 @@ func (s *Storage) delete(ctx context.Context, path string, opt pairStorageDelete
 
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (oi *types.ObjectIterator, err error) {
 	if opt.ListMode.IsPart() {
+		if opt.ContinuationToken != "" {
+			return nil, types.ErrInvalidContinuationToken
+		}
 		return s.uploads(ctx, s.getAbsPath(path))
 	}
 
@@ -157,6 +162,7 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (o
 	}
 
 	input := &objectPageStatus{
+		marker: opt.ContinuationToken,
 		limit:  1000,
 		prefix: s.getAbsPath(path),
 	}
@@ -222,8 +228,7 @@ func (s *Storage) nextObjectPageByDir(ctx context.Context, page *types.ObjectPag
 		return types.IterateDone
 	}
 
-	input.marker = nextMarker
-	return nil
+	return continuation.Advance(&input.marker, nextMarker)
 }
 
 func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.ObjectPage) error {
@@ -253,8 +258,7 @@ func (s *Storage) nextObjectPageByPrefix(ctx context.Context, page *types.Object
 		return types.IterateDone
 	}
 
-	input.marker = nextMarker
-	return nil
+	return continuation.Advance(&input.marker, nextMarker)
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {
@@ -591,14 +595,17 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 		return nil, err
 	}
 	key := o.ID
-	var marker int64
+	marker, err := continuation.PartNumber(opt.ContinuationToken, maxParts)
+	if err != nil {
+		return nil, err
+	}
 	return types.NewPartIterator(ctx, func(ctx context.Context, page *types.PartPage) error {
-		result, err := s.partPage(ctx, key, id, marker, 1000)
+		result, err := s.partPage(ctx, key, id, int64(marker), 1000)
 		if err != nil {
 			return err
 		}
 		for _, p := range result.Parts {
-			if p.PartNumber <= marker || p.PartNumber > maxParts || p.Etag == "" {
+			if p.PartNumber <= int64(marker) || p.PartNumber > maxParts || p.Etag == "" {
 				return fmt.Errorf("invalid Kodo part %d", p.PartNumber)
 			}
 			page.Data = append(page.Data, &types.Part{Index: int(p.PartNumber) - 1, ETag: p.Etag, Size: p.Size})
@@ -606,12 +613,12 @@ func (s *Storage) listMultipart(ctx context.Context, o *types.Object, opt pairSt
 		if result.PartNumberMarker == 0 {
 			return types.IterateDone
 		}
-		if result.PartNumberMarker <= marker {
+		if result.PartNumberMarker <= int64(marker) || result.PartNumberMarker >= maxParts {
 			return io.ErrNoProgress
 		}
-		marker = result.PartNumberMarker
+		marker = int(result.PartNumberMarker)
 		return nil
-	}, nil), nil
+	}, continuation.TokenFunc(func() string { return strconv.Itoa(marker) })), nil
 }
 
 func (s *Storage) completeMultipart(ctx context.Context, o *types.Object, parts []*types.Part, opt pairStorageCompleteMultipart) error {

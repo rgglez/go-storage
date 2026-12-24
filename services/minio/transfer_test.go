@@ -1,6 +1,7 @@
 package minio
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -8,9 +9,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/rgglez/go-storage/v5/pairs"
 	"github.com/rgglez/go-storage/v5/services"
+	"github.com/rgglez/go-storage/v5/tests"
 	"github.com/rgglez/go-storage/v5/types"
 )
 
@@ -90,5 +93,63 @@ func TestInvalidInputSendsNothing(t *testing.T) {
 	}
 	if n := requests.Load(); n != 0 {
 		t.Fatalf("sent %d requests for invalid input", n)
+	}
+}
+
+func TestResumeMultipart(t *testing.T) {
+	server := httptest.NewServer(tests.MultipartListingHandler(t))
+	defer server.Close()
+	s, err := NewStorager(pairs.WithCredential("hmac:ak:sk"), pairs.WithEndpoint("http:"+strings.TrimPrefix(server.URL, "http://")), pairs.WithName("bucket"), pairs.WithWorkDir("/work/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("uploads", func(t *testing.T) { tests.TestResumeUploadPage(t, s, "file", "a+/=", "b") })
+	t.Run("parts", func(t *testing.T) { tests.TestResumePartPage(t, s, s.Create("file", pairs.WithMultipartID("b")), 2, 8) })
+}
+
+func TestCancelObjectPage(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("location") {
+			io.WriteString(w, "<LocationConstraint>us-east-1</LocationConstraint>")
+			return
+		}
+		close(started)
+		select {
+		case <-r.Context().Done():
+		case <-release:
+			io.WriteString(w, "<ListBucketResult/>")
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	s, err := NewStorager(pairs.WithCredential("hmac:ak:sk"), pairs.WithEndpoint("http:"+strings.TrimPrefix(server.URL, "http://")), pairs.WithName("bucket"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	it, err := s.ListWithContext(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := it.Next(); done <- err }()
+	select {
+	case <-started:
+		cancel()
+	case err := <-done:
+		t.Fatalf("request did not start: %v", err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("no object request")
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("listing did not cancel the HTTP request")
 	}
 }

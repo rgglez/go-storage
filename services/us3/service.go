@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/services"
 	"github.com/rgglez/go-storage/v5/types"
 )
@@ -147,7 +148,10 @@ func (s *Service) get(ctx context.Context, name string, opt pairServiceGet) (typ
 const bucketPageSize = 20
 
 func (s *Service) list(ctx context.Context, opt pairServiceList) (*types.StoragerIterator, error) {
-	offset := 0
+	offset, err := continuation.Offset(opt.ContinuationToken, bucketPageSize)
+	if err != nil {
+		return nil, err
+	}
 	previous := ""
 	return types.NewStoragerIterator(ctx, func(ctx context.Context, page *types.StoragerPage) error {
 		items, err := s.buckets(ctx, "DescribeBucket", "", offset)
@@ -169,5 +173,5 @@ func (s *Service) list(ctx context.Context, opt pairServiceList) (*types.Storage
 		previous = items[0].BucketName
 		offset += len(items)
 		return nil
-	}, nil), nil
+	}, continuation.TokenFunc(func() string { return strconv.Itoa(offset) })), nil
 }

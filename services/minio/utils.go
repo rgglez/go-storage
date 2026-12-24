@@ -33,6 +33,7 @@ type Service struct {
 	f Factory
 
 	service *minio.Client
+	options minio.Options
 
 	defaultPairs types.DefaultServicePairs
 	features     types.ServiceFeatures
@@ -48,7 +49,8 @@ func (s *Service) String() string {
 type Storage struct {
 	f Factory
 
-	client *minio.Client
+	client  *minio.Client
+	options minio.Options
 
 	bucket  string
 	workDir string
@@ -145,10 +147,15 @@ func (f *Factory) newService() (srv *Service, err error) {
 	}
 	url := fmt.Sprintf("%s:%d", host, port)
 
-	srv.service, err = minio.New(url, &minio.Options{
+	transport, err := minio.DefaultTransport(secure)
+	if err != nil {
+		return nil, err
+	}
+	srv.options = minio.Options{Transport: transport,
 		Creds:  credentials.NewStaticV4(ak, sk, ""),
 		Secure: secure,
-	})
+	}
+	srv.service, err = minio.New(url, &srv.options)
 	if err != nil {
 		return nil, err
 	}
@@ -185,6 +192,9 @@ func formatError(err error) error {
 
 func (f *Factory) newStorage() (st *Storage, err error) {
 	s, err := f.newService()
+	if err != nil {
+		return nil, err
+	}
 
 	store := &Storage{
 		defaultPairs: f.storageDefaults(),
@@ -192,6 +202,7 @@ func (f *Factory) newStorage() (st *Storage, err error) {
 		features:     f.storageFeatures(),
 
 		client:  s.service,
+		options: s.options,
 		bucket:  f.Name,
 		workDir: "/",
 	}

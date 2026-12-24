@@ -126,3 +126,41 @@ func TestBucketFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestResumeBuckets(t *testing.T) {
+	s, _ := fixture(t, func(r *http.Request) *http.Response {
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		switch r.PostForm.Get("Offset") {
+		case "0":
+			var items []bucket
+			for i := range bucketPageSize {
+				items = append(items, bucket{fmt.Sprintf("item-%d", i)})
+			}
+			data, _ := json.Marshal(items)
+			return response(200, `{"RetCode":0,"DataSet":`+string(data)+"}")
+		case "20":
+			return response(200, `{"RetCode":0,"DataSet":[{"BucketName":"last"}]}`)
+		default:
+			t.Fatal("wrong offset")
+			return nil
+		}
+	})
+	it, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range bucketPageSize {
+		if _, err = it.Next(); err != nil || (it.ContinuationToken() != "") != (i == bucketPageSize-1) {
+			t.Fatalf("item %d: %v", i, err)
+		}
+	}
+	it, err = s.List(pairs.WithContinuationToken(it.ContinuationToken()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := it.Next(); err != nil || st.Metadata().Name != "last" || it.ContinuationToken() != "" {
+		t.Fatal(st, err)
+	}
+}

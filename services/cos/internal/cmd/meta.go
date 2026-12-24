@@ -90,8 +90,10 @@ var Metadata = def.Metadata{
 			def.PairMultipartID,
 			def.PairObjectMode,
 		},
+		ListMultipart: []def.Pair{def.PairContinuationToken},
 		List: []def.Pair{
 			def.PairListMode,
+			def.PairContinuationToken,
 		},
 		Read: []def.Pair{
 			def.PairOffset,

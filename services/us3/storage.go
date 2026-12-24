@@ -25,6 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 
+	"github.com/rgglez/go-storage/v5/pkg/continuation"
 	"github.com/rgglez/go-storage/v5/pkg/iowrap"
 	"github.com/rgglez/go-storage/v5/pkg/multipart"
 	"github.com/rgglez/go-storage/v5/services"
@@ -128,9 +129,12 @@ func (s *Storage) stat(ctx context.Context, path string, opt pairStorageStat) (*
 func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (*types.ObjectIterator, error) {
 	prefix := s.key(path)
 	if opt.ListMode.IsPart() {
-		return s.uploads(ctx, prefix), nil
+		return s.uploads(ctx, prefix, opt.ContinuationToken)
 	}
-	in := &s3.ListObjectsV2Input{Bucket: &s.bucket, Prefix: &prefix}
+	in := &s3.ListObjectsV2Input{Bucket: &s.bucket, Prefix: &prefix, MaxKeys: aws.Int32(200)}
+	if opt.ContinuationToken != "" {
+		in.ContinuationToken = &opt.ContinuationToken
+	}
 	if opt.ListMode.IsDir() {
 		in.Delimiter = aws.String("/")
 		if prefix != "" && !strings.HasSuffix(prefix, "/") {
@@ -178,7 +182,7 @@ func (s *Storage) list(ctx context.Context, path string, opt pairStorageList) (*
 		}
 		in.ContinuationToken = out.NextContinuationToken
 		return nil
-	}, nil), nil
+	}, continuation.TokenFunc(func() string { return aws.ToString(in.ContinuationToken) })), nil
 }
 
 func (s *Storage) read(ctx context.Context, path string, w io.Writer, opt pairStorageRead) (n int64, err error) {

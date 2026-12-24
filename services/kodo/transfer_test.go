@@ -47,6 +47,19 @@ func kodoFixture(t *testing.T) *Storage {
 	pending := map[string]map[int][]byte{}
 	objects := map[string][]byte{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/list" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Reqid", "test")
+			switch r.URL.Query().Get("marker") {
+			case "":
+				fmt.Fprint(w, `{"marker":"a+b","items":[{"key":"work/sub/a","lastModified":"2020-01-01T00:00:00Z"},{"key":"work/sub/b","lastModified":"2020-01-01T00:00:00Z"}]}`)
+			case "a+b":
+				fmt.Fprint(w, `{"items":[{"key":"work/sub/c","lastModified":"2020-01-01T00:00:00Z"}]}`)
+			default:
+				t.Errorf("unexpected marker: %v", r.URL)
+			}
+			return
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
@@ -181,7 +194,7 @@ func kodoFixture(t *testing.T) *Storage {
 	s.domain = server.URL
 	uplog.DisableUplog()
 	t.Cleanup(uplog.EnableUplog)
-	s.bucket = qs.NewBucketManagerEx(s.bucket.Mac, &qs.Config{Region: &qs.Region{RsHost: server.URL}}, s.bucket.Client)
+	s.bucket = qs.NewBucketManagerEx(s.bucket.Mac, &qs.Config{Region: &qs.Region{RsHost: server.URL, RsfHost: server.URL}}, s.bucket.Client)
 	s.multipartAPI = apis.NewStorage(&qhttp.Options{
 		BasicHTTPClient: uploadClient{server.Client()}, UseInsecureProtocol: true,
 		Regions: &region.Region{Up: region.Endpoints{Preferred: []string{server.URL}}},
@@ -223,6 +236,7 @@ func TestListAndResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tests.TestResumePartPage(t, s, o, 0, 7)
 	for _, want := range []*types.Part{first, last} {
 		p, err := it.Next()
 		if err != nil || *p != *want {
@@ -241,3 +255,13 @@ func TestListAndResume(t *testing.T) {
 }
 
 func TestMultipartRoundTrip(t *testing.T) { tests.TestMultipartRoundTrip(t, kodoFixture(t)) }
+
+func TestResumeObjects(t *testing.T) {
+	s := kodoFixture(t)
+	if _, err := s.List("", pairs.WithListMode(types.ListModePart), pairs.WithContinuationToken("unexpected")); !errors.Is(err, types.ErrInvalidContinuationToken) {
+		t.Fatal(err)
+	}
+	for _, mode := range []types.ListMode{types.ListModeDir, types.ListModePrefix} {
+		tests.TestResumeObjectPage(t, s, "sub/", mode, [3]string{"sub/a", "sub/b", "sub/c"})
+	}
+}

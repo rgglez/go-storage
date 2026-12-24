@@ -77,7 +77,7 @@ For loopback tests both APIs use the supplied local address. MinIO only exercise
 
 - `Create` builds a local reference. `Write` accepts up to 1 GiB and prepares the declared number of bytes before sending a PUT. Inputs over 8 MiB require temporary disk space. A short source fails before the destination changes.
 - `Read` supports byte ranges. `Stat` returns the available HTTP metadata. Treat ETags as opaque values. US3 does not support S3 MD5 verification.
-- `List` follows pages internally. Use prefix mode for all matching keys, directory mode for immediate children or `types.ListModePart` for pending uploads. There is no public continuation token.
+- `List` follows pages internally. Use prefix mode for all matching keys, directory mode for immediate children or `types.ListModePart` for pending uploads.
 - Save the key and upload ID from `CreateMultipart`. Part indices start at zero. The adapter accepts at most 10,000 parts of 8 MiB each. Only the last part may be shorter. Supply the parts with their original ETags and sizes to `CompleteMultipart`.
 - Resume with `Stat(key, pairs.WithMultipartID(id))` and `ListMultipart`. Cancel with `Delete(key, pairs.WithMultipartID(id))`. Omitting the ID deletes the published object instead.
 
@@ -88,6 +88,20 @@ For loopback tests both APIs use the supplied local address. MinIO only exercise
 | `Storager` | Yes |
 | `Servicer` | Yes |
 | `Multiparter` | Yes |
+
+## Resuming a listing
+
+After processing the last entry on a page, save a nonempty
+`it.ContinuationToken()`. Repeat the same call with the same path and
+options and add `ps.WithContinuationToken(token)`.
+
+Prefix and directory listings resume with the token from `ListObjectsV2`.
+`ListModePart` preserves both the key and upload ID. For `ListMultipart`,
+repeat the request for the same upload.
+
+`Servicer.List` uses an offset after each full page of 20 buckets. Keep the
+region, project and bucket order stable. If the last page was full, the next
+request can return no buckets.
 
 ## Integration tests
 
@@ -100,11 +114,12 @@ From `services/us3`, run each check separately with the appropriate credentials.
 
 ```bash
 STORAGE_US3_SERVICE_TEST=on go test -mod=readonly -race -count=1 -v -run '^TestBucketLookup$' ./tests
-STORAGE_US3_INTEGRATION_TEST=on go test -mod=readonly -race -count=1 -v -run '^Test(Storager|Multiparter|MultipartRoundTrip|FailedCommit)$' ./tests
+STORAGE_US3_INTEGRATION_TEST=on go test -mod=readonly -race -count=1 -v -run '^Test(Storager|Multiparter|MultipartRoundTrip|FailedCommit|ResumeListing)$' ./tests
 ```
 
 The first command only reads bucket information. The second writes and deletes test objects
 under random `audit-` prefixes and intentionally tries an incorrect part ETag.
+`TestResumeListing` creates and removes 201 empty objects.
 Check for leftover objects and unfinished uploads after interruptions.
 Requests, storage and transfers can incur charges. See the [local MinIO results](../../../ENTORNO-PRUEBAS.md#2026-12-21--f54--us3).
 
